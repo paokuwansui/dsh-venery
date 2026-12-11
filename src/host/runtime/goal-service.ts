@@ -1,0 +1,67 @@
+/** Goal consumer: writes exploration outcomes from QA facts, never from model claims. */
+
+import type { ServiceEnv } from '../services/types.js'
+import type { AnyEvent } from '../contracts/events.js'
+import type { RuntimeKernel } from '../runtime/kernel.js'
+import type { ExplorationService } from '../services/exploration-service.js'
+
+export class GoalService {
+  private readonly env: ServiceEnv
+  private readonly kernel: RuntimeKernel
+  private readonly exploration: ExplorationService
+
+  constructor(env: ServiceEnv, kernel: RuntimeKernel, exploration: ExplorationService) {
+    this.env = env
+    this.kernel = kernel
+    this.exploration = exploration
+  }
+
+  async handleEvent(event: AnyEvent): Promise<void> {
+    if (event.type === 'task.accepted') {
+      await this.kernel.onTaskAccepted(event.payload.taskId)
+      return
+    }
+    if (event.type === 'task.rejected') {
+      if (event.payload.reworkTaskId === null) {
+        const task = this.env.store.state.tasks.get(event.payload.taskId)
+        if (task?.explorationEdgeId !== null && task?.explorationEdgeId !== undefined) {
+          await this.exploration.markOutcome(task.explorationEdgeId, 'dead', this.system(), `QA rejected without rework: ${event.payload.reason}`)
+        }
+      }
+      return
+    }
+    if (event.type === 'task.failed') {
+      const task = this.env.store.state.tasks.get(event.payload.taskId)
+      if (task?.explorationEdgeId !== null && task?.explorationEdgeId !== undefined) {
+        await this.exploration.markOutcome(task.explorationEdgeId, 'dead', this.system(), `Task failed: ${event.payload.reason}`)
+      }
+      return
+    }
+    if (event.type === 'task.blocked') {
+      const reason = event.payload.reason
+      if (reason === 'paused') return
+      const authorization = reason.startsWith('scope') || reason.startsWith('directive') || reason.startsWith('authorization') || reason === 'risk_blocked'
+      const task = this.env.store.state.tasks.get(event.payload.taskId)
+      if (task?.explorationEdgeId !== null && task?.explorationEdgeId !== undefined) {
+        await this.exploration.markOutcome(task.explorationEdgeId, authorization ? 'blocked' : 'dead', this.system(), reason)
+      }
+      return
+    }
+    if (event.type === 'task.canceled') {
+      const task = this.env.store.state.tasks.get(event.payload.taskId)
+      if (task?.explorationEdgeId !== null && task?.explorationEdgeId !== undefined) {
+        await this.exploration.markOutcome(task.explorationEdgeId, 'candidate', this.system(), 'Task canceled; edge returned to candidates')
+      }
+    }
+  }
+
+  private system(): import('../../shared/entities.js').Actor {
+    return {
+      kind: 'system',
+      id: 'system',
+      name: 'runtime',
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+    }
+  }
+}

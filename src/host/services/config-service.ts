@@ -1,0 +1,526 @@
+/** Settings read/write. Secrets are never accepted here; only credential references. */
+
+import type { Actor, Trace } from '../../shared/entities.js'
+import type { ServiceEnv } from './types.js'
+import { obj, openObject, str } from '../validation/v.js'
+import { SettingsPatchSchema } from './schemas.js'
+import { buildCommandTrace } from './trace-text.js'
+import { basePromptFor, SECURITY_PROTOCOL } from '../agent/roles.js'
+import { SPECIALIST_ROLES } from '../../shared/specialist-roles.js'
+import { defaultCapabilitySettings, DEFAULT_EXCLUDED_DIRS } from '../../shared/capability-types.js'
+import { DEFAULT_PROMPTS } from '../../shared/prompt-defaults.js'
+
+const GetSchema = obj({ keys: str({ max: 500 }).default('') })
+const SetSchema = SettingsPatchSchema
+
+let customModelsSynced = false
+
+export class ConfigService {
+  private readonly env: ServiceEnv
+
+  constructor(env: ServiceEnv) {
+    this.env = env
+  }
+
+  register(): void {
+    this.env.bus.register({
+      op: 'config.get',
+      capability: 'config.read',
+      write: false,
+      schema: GetSchema,
+      execute: async () => {
+        const settings = this.env.settings.get()
+        const customModels = await Promise.all(settings.customModels.map(async (row) => ({
+          ...row,
+          hasKey: await keyConfigured(this.env, row.keyRef),
+        })))
+        return {
+          data: {
+            schemaVersion: settings.schemaVersion,
+            revision: settings.revision,
+            updatedAt: settings.updatedAt,
+            models: settings.models,
+            modelTiers: settings.modelTiers,
+            roleTiers: settings.roleTiers,
+            customModels,
+            rolePrompts: settings.rolePrompts,
+            commonPrompt: settings.commonPrompt,
+            prompts: settings.prompts,
+            promptDefaults: defaultPromptSettings(settings),
+            board: settings.board,
+            operator: settings.operator,
+            agents: settings.agents,
+            security: settings.security,
+            exploration: settings.exploration,
+            memory: settings.memory,
+            report: settings.report,
+            appearance: settings.appearance,
+            agentDefaults: settings.agentDefaults,
+            capability: settings.capability,
+            automation: { rules: settings.automation.rules },
+            plugin: {
+              maxConcurrentSpecialists: this.env.config.maxConcurrentSpecialists,
+              commandTimeoutMs: this.env.config.commandTimeoutMs,
+              taskLeaseMs: this.env.config.taskLeaseMs,
+              frontierLimit: this.env.config.frontierLimit,
+              boardLimit: this.env.config.boardLimit,
+              memoryMaxEntries: this.env.config.memoryMaxEntries,
+              memoryMaxChars: this.env.config.memoryMaxChars,
+            },
+            credentials: [],
+          },
+          events: [],
+        }
+      },
+    })
+
+    this.env.bus.register({
+      op: 'config.set',
+      capability: 'config.write',
+      write: true,
+      schema: SetSchema,
+      execute: async (ctx) => {
+        if (ctx.payload.expectedRevision !== undefined && ctx.payload.expectedRevision !== this.env.settings.get().revision) {
+          throw new (await import('../contracts/errors.js')).VeneryError('CONFLICT', '设置已被其他请求修改，请刷新后重试', {
+            currentRevision: this.env.settings.get().revision,
+            expectedRevision: ctx.payload.expectedRevision,
+          })
+        }
+        const patch = {
+          models: ctx.payload.models,
+          modelTiers: ctx.payload.modelTiers,
+          roleTiers: ctx.payload.roleTiers,
+          customModels: ctx.payload.customModels,
+          rolePrompts: ctx.payload.rolePrompts,
+          commonPrompt: ctx.payload.commonPrompt,
+          prompts: ctx.payload.prompts,
+          appearance: ctx.payload.appearance,
+          operator: ctx.payload.operator,
+          agents: ctx.payload.agents,
+          security: ctx.payload.security,
+          exploration: ctx.payload.exploration,
+          memory: ctx.payload.memory,
+          report: ctx.payload.report,
+          agentDefaults: ctx.payload.agentDefaults,
+          board: ctx.payload.board,
+        }
+        const previousModels = this.env.settings.get().customModels
+        let nextModels = previousModels
+        if (ctx.payload.customModels !== undefined) {
+          nextModels = await applyCustomModels(this.env, ctx.payload.customModels)
+        }
+        await this.env.settings.update((current) => {
+          const replaceRoutes = ctx.payload.replaceModelRoutes === true
+          if (ctx.payload.models !== undefined) current.models = replaceRoutes ? asModels(ctx.payload.models) : { ...current.models, ...asModels(ctx.payload.models) }
+          if (ctx.payload.modelTiers !== undefined) {
+            current.modelTiers = replaceRoutes ? asTiers(ctx.payload.modelTiers) : { ...current.modelTiers, ...asTiers(ctx.payload.modelTiers) }
+          }
+          current.customModels = nextModels
+          const refs = new Set(nextModels.map((row) => row.id))
+          for (const [key, tier] of Object.entries(current.modelTiers)) {
+            if (tier.modelRef.length > 0 && !refs.has(tier.modelRef)) {
+              current.modelTiers[key] = { ...tier, modelRef: '', provider: '', model: '' }
+            }
+          }
+          if (ctx.payload.roleTiers !== undefined) current.roleTiers = replaceRoutes ? asRoleTiers(ctx.payload.roleTiers) : { ...current.roleTiers, ...asRoleTiers(ctx.payload.roleTiers) }
+          if (ctx.payload.rolePrompts !== undefined) current.rolePrompts = { ...current.rolePrompts, ...asStrings(ctx.payload.rolePrompts) }
+          if (typeof ctx.payload.commonPrompt === 'string') current.commonPrompt = ctx.payload.commonPrompt.slice(0, 8000)
+          if (ctx.payload.prompts !== undefined) current.prompts = asPrompts(ctx.payload.prompts)
+          if (ctx.payload.appearance !== undefined) current.appearance = { ...current.appearance, ...asAppearance(ctx.payload.appearance) }
+          if (ctx.payload.operator !== undefined) current.operator = { ...current.operator, ...asOperator(ctx.payload.operator) }
+          if (ctx.payload.agents !== undefined) current.agents = asAgents(ctx.payload.agents, current.agents)
+          if (ctx.payload.security !== undefined) current.security = { ...current.security, ...asSecurity(ctx.payload.security) }
+          if (ctx.payload.exploration !== undefined) current.exploration = { ...current.exploration, ...asExploration(ctx.payload.exploration) }
+          if (ctx.payload.memory !== undefined) current.memory = { ...current.memory, ...asMemory(ctx.payload.memory) }
+          if (ctx.payload.report !== undefined) current.report = { ...current.report, ...asReport(ctx.payload.report) }
+          if (ctx.payload.agentDefaults !== undefined) current.agentDefaults = { ...current.agentDefaults, ...asAgentDefaults(ctx.payload.agentDefaults) }
+          if (ctx.payload.board !== undefined) current.board = { limit: ctx.payload.board.limit }
+          if (ctx.payload.capability !== undefined) current.capability = asCapability(ctx.payload.capability)
+        }, ctx.payload.expectedRevision)
+        return {
+          data: { revision: this.env.settings.get().revision },
+          suppressTrace: true,
+          events: [this.traceEvent(ctx.actor, ctx.now, 'config.set', summarizePatch(patch))],
+        }
+      },
+    })
+    this.syncSavedModels()
+  }
+
+  /** Re-register saved custom model routes after a DSH restart (once per process). */
+  private syncSavedModels(): void {
+    if (customModelsSynced || this.env.settings.get().customModels.length === 0) return
+    customModelsSynced = true
+    void applyCustomModels(this.env, this.env.settings.get().customModels.map((row) => ({ ...row })))
+      .catch((error: unknown) => {
+        this.env.log('warn', 'custom model re-registration failed', { error: error instanceof Error ? error.message : String(error) })
+      })
+  }
+
+  private traceEvent(actor: Actor, now: number, op: string, subject: string): { type: 'trace.recorded'; payload: { trace: Trace }; actor: Actor } {
+    return {
+      type: 'trace.recorded',
+      payload: {
+        trace: buildCommandTrace({
+          traceId: this.env.ids.trace(),
+          missionId: this.env.store.missionId,
+          actor,
+          op,
+          payload: { subject },
+          data: { ok: true },
+          now,
+        }),
+      },
+      actor,
+    }
+  }
+}
+
+function summarizePatch(patch: Record<string, unknown>): string {
+  const keys = Object.keys(patch).filter((key) => patch[key] !== undefined)
+  return keys.length === 0 ? '无变更' : keys.join(', ')
+}
+
+function asModels(input: Record<string, unknown>): Record<string, { provider: string; model: string }> {
+  const output: Record<string, { provider: string; model: string }> = {}
+  for (const [role, value] of Object.entries(input)) {
+    if (typeof value !== 'object' || value === null) continue
+    const record = value as Record<string, unknown>
+    if (typeof record.provider !== 'string' || typeof record.model !== 'string') continue
+    output[role] = { provider: record.provider, model: record.model }
+  }
+  return output
+}
+
+function asStrings(input: Record<string, unknown>): Record<string, string> {
+  const output: Record<string, string> = {}
+  for (const [key, value] of Object.entries(input)) if (typeof value === 'string') output[key] = value
+  return output
+}
+
+function asPrompts(input: Record<string, unknown>): import('../contracts/config.js').PromptSettings {
+  const text = (value: unknown, max = 16000): string => typeof value === 'string' ? value.slice(0, max) : ''
+  const object = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  const core = object(input.coreRoles)
+  const specialist = object(input.specialistRoles)
+  const templates = object(input.templates)
+  const planner = object(input.capabilityPlanner)
+  return {
+    common: text(input.common),
+    securityProtocol: text(input.securityProtocol),
+    capabilityPlanner: { system: text(planner.system), user: text(planner.user) },
+    runtime: { commanderTurn: text(object(input.runtime).commanderTurn), specialistTurn: text(object(input.runtime).specialistTurn), qaTurn: text(object(input.runtime).qaTurn) },
+    coreRoles: { commander: text(core.commander), staff: text(core.staff), specialist: text(core.specialist), qa: text(core.qa) },
+    specialistRoles: {
+      recon: text(specialist.recon), vuln: text(specialist.vuln), exploit: text(specialist.exploit),
+      reverse: text(specialist.reverse), privesc: text(specialist.privesc), lateral: text(specialist.lateral), report: text(specialist.report),
+    },
+    templates: {
+      missionContext: text(templates.missionContext), taskContext: text(templates.taskContext), qaReview: text(templates.qaReview),
+      reportInjection: text(templates.reportInjection), boardContext: text(templates.boardContext), assetContext: text(templates.assetContext),
+      explorationContext: text(templates.explorationContext), traceContext: text(templates.traceContext),
+      memoryContext: text(templates.memoryContext), specialistCatalog: text(templates.specialistCatalog), skillInjection: text(templates.skillInjection), chatDigest: text(templates.chatDigest), agentExtra: text(templates.agentExtra),
+    },
+    version: 1,
+    updatedAt: Date.now(),
+  }
+}
+
+function asAgentDefaults(input: Record<string, unknown>): Record<string, import('../../shared/entities.js').AgentSpec> {
+  const output: Record<string, import('../../shared/entities.js').AgentSpec> = {}
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value !== 'object' || value === null) continue
+    const record = value as Record<string, unknown>
+    output[key] = {
+      name: typeof record.name === 'string' ? record.name : '',
+      prompt: typeof record.prompt === 'string' ? record.prompt : '',
+      skills: Array.isArray(record.skills) ? record.skills.filter((item): item is string => typeof item === 'string') : [],
+      mcp: Array.isArray(record.mcp) ? record.mcp.filter((item): item is string => typeof item === 'string') : [],
+      tier: typeof record.tier === 'string' ? record.tier.slice(0, 80) : '',
+    }
+  }
+  return output
+}
+
+void openObject
+
+
+const stringOr = (value: unknown, fallback: string): string => typeof value === 'string' ? value : fallback
+const boolOr = (value: unknown, fallback: boolean): boolean => typeof value === 'boolean' ? value : fallback
+const numberOr = (value: unknown, fallback: number, min: number, max: number): number =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+
+function asOperator(input: Record<string, unknown>): import('../contracts/config.js').OperatorSettings {
+  return {
+    displayName: stringOr(input.displayName, '人类指挥官').slice(0, 80),
+    organization: stringOr(input.organization, '').slice(0, 120),
+    authorizationNote: stringOr(input.authorizationNote, '').slice(0, 4000),
+    defaultScope: stringOr(input.defaultScope, '').slice(0, 2000),
+    confirmDestructive: boolOr(input.confirmDestructive, true),
+  }
+}
+
+function asAgents(input: Record<string, unknown>, current: import('../contracts/config.js').AgentSettings): import('../contracts/config.js').AgentSettings {
+  const timeout = typeof input.timeoutMs === 'object' && input.timeoutMs !== null
+    ? input.timeoutMs as Record<string, unknown>
+    : {}
+  return {
+    maxConcurrentSpecialists: Math.round(numberOr(input.maxConcurrentSpecialists, current.maxConcurrentSpecialists, 1, 32)),
+    maxAutomationAgents: Math.round(numberOr(input.maxAutomationAgents, current.maxAutomationAgents, 0, 32)),
+    enableAgents: boolOr(input.enableAgents, current.enableAgents),
+    timeoutMs: {
+      commander: Math.round(numberOr(timeout.commander, current.timeoutMs.commander, 10_000, 3_600_000)),
+      staff: Math.round(numberOr(timeout.staff, current.timeoutMs.staff, 10_000, 3_600_000)),
+      specialist: Math.round(numberOr(timeout.specialist, current.timeoutMs.specialist, 10_000, 3_600_000)),
+      qa: Math.round(numberOr(timeout.qa, current.timeoutMs.qa, 10_000, 3_600_000)),
+    },
+    maxStepsPerSpecialist: Math.round(numberOr(input.maxStepsPerSpecialist, current.maxStepsPerSpecialist, 1, 200)),
+    maxMinutesPerSpecialist: Math.round(numberOr(input.maxMinutesPerSpecialist, current.maxMinutesPerSpecialist, 1, 1440)),
+  }
+}
+
+function asSecurity(input: Record<string, unknown>): Partial<import('../contracts/config.js').SecuritySettings> {
+  const output: Partial<import('../contracts/config.js').SecuritySettings> = {
+    commandMode: input.commandMode === 'host' ? 'host' : 'sandbox',
+    commandTimeoutMs: Math.round(numberOr(input.commandTimeoutMs, 300_000, 1000, 3_600_000)),
+    allowDockerFull: boolOr(input.allowDockerFull, true),
+    allowSudoListing: boolOr(input.allowSudoListing, true),
+  }
+  if (typeof input.extraExecutables === 'object' && input.extraExecutables !== null) {
+    const extra: Record<string, string[]> = {}
+    for (const [role, value] of Object.entries(input.extraExecutables)) {
+      if (Array.isArray(value)) extra[role] = value.filter((item): item is string => typeof item === 'string').slice(0, 50)
+    }
+    output.extraExecutables = extra
+  }
+  return output
+}
+
+function asExploration(input: Record<string, unknown>): Partial<import('../contracts/config.js').ExplorationSettings> {
+  return {
+    frontierLimit: Math.round(numberOr(input.frontierLimit, 200, 1, 1000)),
+    autoExpand: boolOr(input.autoExpand, true),
+    riskCeiling: Math.round(numberOr(input.riskCeiling, 5, 0, 5)),
+  }
+}
+
+function asMemory(input: Record<string, unknown>): Partial<import('../contracts/config.js').MemorySettings> {
+  return {
+    maxEntries: Math.round(numberOr(input.maxEntries, 20, 1, 100)),
+    maxChars: Math.round(numberOr(input.maxChars, 4000, 200, 4000)),
+  }
+}
+
+function asReport(input: Record<string, unknown>): Partial<import('../contracts/config.js').ReportSettings> {
+  return {
+    titlePrefix: stringOr(input.titlePrefix, '红队评估报告').slice(0, 200),
+    footer: stringOr(input.footer, '').slice(0, 4000),
+    language: stringOr(input.language, 'zh') === 'en' ? 'en' : 'zh',
+    includeEvidence: boolOr(input.includeEvidence, true),
+  }
+}
+
+function asAppearance(input: Record<string, unknown>): Partial<import('../contracts/config.js').AppearanceSettings> {
+  const accent = /^#[0-9a-fA-F]{6}$/.test(stringOr(input.accent, '')) ? stringOr(input.accent, '') : undefined
+  const accent2 = /^#[0-9a-fA-F]{6}$/.test(stringOr(input.accent2, '')) ? stringOr(input.accent2, '') : undefined
+  const density = stringOr(input.density, 'normal')
+  return {
+    ...(accent === undefined ? {} : { accent }),
+    ...(accent2 === undefined ? {} : { accent2 }),
+    scanlines: boolOr(input.scanlines, true),
+    grid: boolOr(input.grid, true),
+    minimap: boolOr(input.minimap, true),
+    labels: boolOr(input.labels, true),
+    density: density === 'compact' || density === 'comfortable' ? density : 'normal',
+  }
+}
+
+
+function asTiers(input: Record<string, unknown>): Record<string, import('../contracts/config.js').ModelTierSetting> {
+  const output: Record<string, import('../contracts/config.js').ModelTierSetting> = {}
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value !== 'object' || value === null) continue
+    const record = value as Record<string, unknown>
+    const effort = stringOr(record.reasoningEffort, '')
+    output[key] = {
+      label: stringOr(record.label, key).slice(0, 40),
+      modelRef: stringOr(record.modelRef, '').slice(0, 80),
+      provider: stringOr(record.provider, '').slice(0, 80),
+      model: stringOr(record.model, '').slice(0, 160),
+      reasoningEffort: ['', 'off', 'low', 'medium', 'high', 'max'].includes(effort) ? effort : '',
+      maxTokens: Math.round(numberOr(record.maxTokens, 0, 0, 1_000_000)),
+    }
+  }
+  return output
+}
+
+function asRoleTiers(input: Record<string, unknown>): Record<string, string> {
+  const output: Record<string, string> = {}
+  for (const [role, value] of Object.entries(input)) {
+    if (typeof value === 'string' && value.length > 0) output[role] = value
+  }
+  return output
+}
+
+
+interface DshCredentialsLike {
+  set(ref: string, key: string): Promise<void>
+  unset?(ref: string): Promise<void>
+  describe?(ref: string): Promise<{ configured?: boolean } | undefined>
+}
+
+interface DshSettingsLike {
+  update(ns: string, patch: object): Promise<void>
+  mutate?(ns: string, ops: Array<{ op: 'set' | 'unset'; path: string[] }>): Promise<void>
+}
+
+interface DshLlmLike {
+  listProviders?(): Promise<Array<{ id: string }>>
+}
+
+const MODEL_PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages']
+const MODEL_REASONING = ['off', 'low', 'medium', 'high', 'max']
+
+function modelIdOf(seed: number): string {
+  return `cm_${seed.toString(36)}`
+}
+
+/** Register custom models into DSH: credentials + llm-pi-ai provider routes. */
+export async function applyCustomModels(env: import('./types.js').ServiceEnv, incoming: Array<Record<string, unknown>>): Promise<import('../contracts/config.js').CustomModelSetting[]> {
+  const ctx = env.ctx
+  if (ctx === undefined) {
+    if (incoming.length > 0) throw new (await import('../contracts/errors.js')).VeneryError('FORBIDDEN', '当前环境没有 DSH ctx，无法注册自定义模型')
+    return []
+  }
+  const settings = ctx.get('settings') as unknown as DshSettingsLike | undefined
+  const credentials = ctx.get('credentials') as unknown as DshCredentialsLike | undefined
+  if (settings === undefined || credentials === undefined) {
+    throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', 'DSH settings/credentials 服务不可用，无法注册自定义模型')
+  }
+  const previous = env.settings.get().customModels
+  const previousById = new Map(previous.map((row) => [row.id, row]))
+  const rows: import('../contracts/config.js').CustomModelSetting[] = []
+  const names = new Set<string>()
+  const providers: Record<string, unknown> = {}
+  let seed = env.clock.now()
+  for (const raw of incoming) {
+    const id = (typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : modelIdOf(seed++)).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)
+    const prior = previousById.get(id)
+    const name = String(raw.name ?? '').trim()
+    if (name.length === 0) throw new (await import('../contracts/errors.js')).VeneryError('VALIDATION', '自定义模型缺少名称')
+    if (names.has(name.toLowerCase())) throw new (await import('../contracts/errors.js')).VeneryError('VALIDATION', `模型名称重复：${name}`)
+    names.add(name.toLowerCase())
+    const baseURL = String(raw.baseURL ?? '').trim().replace(/\/+$/, '')
+    if (!/^https?:\/\//i.test(baseURL)) throw new (await import('../contracts/errors.js')).VeneryError('VALIDATION', `模型「${name}」的 Base URL 必须以 http(s):// 开头`)
+    const model = String(raw.model ?? '').trim()
+    if (model.length === 0) throw new (await import('../contracts/errors.js')).VeneryError('VALIDATION', `模型「${name}」缺少 API model id`)
+    const protocol = MODEL_PROTOCOLS.includes(String(raw.protocol ?? '')) ? String(raw.protocol) : 'openai-completions'
+    const reasoning = MODEL_REASONING.includes(String(raw.reasoning ?? '')) ? String(raw.reasoning) : 'medium'
+    const provider = prior?.provider ?? `venery-${id}`
+    const keyRef = prior?.keyRef ?? `VENERY_MODEL_${id.toUpperCase()}`
+    const apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : ''
+    if (apiKey.length > 0) {
+      if (typeof credentials.set !== 'function') throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', 'credentials 服务不可用')
+      await credentials.set(keyRef, apiKey)
+    } else if (prior === undefined) {
+      const info = await credentials.describe?.(keyRef).catch(() => undefined)
+      if (info?.configured !== true) throw new (await import('../contracts/errors.js')).VeneryError('VALIDATION', `模型「${name}」缺少 API Key`)
+    }
+    rows.push({
+      id, name, provider, keyRef, baseURL, protocol, model, reasoning,
+      createdAt: prior?.createdAt ?? env.clock.now(),
+    })
+    providers[provider] = {
+      displayName: name,
+      api: protocol,
+      baseURL,
+      apiKeyEnv: keyRef,
+      models: [{
+        id: model,
+        name,
+        reasoningEfforts: Object.fromEntries(MODEL_REASONING.map((level) => [level, level === 'off' ? null : level])),
+      }],
+    }
+  }
+  if (Object.keys(providers).length > 0) {
+    await settings.update('llm-pi-ai', { providers })
+    const llm = ctx.get('llm') as unknown as DshLlmLike | undefined
+    if (llm?.listProviders !== undefined) {
+      const missing = new Set(Object.keys(providers))
+      const deadline = Date.now() + 8000
+      while (missing.size > 0 && Date.now() < deadline) {
+        const ids = new Set((await llm.listProviders()).map((row) => row.id))
+        for (const provider of [...missing]) if (ids.has(provider)) missing.delete(provider)
+        if (missing.size > 0) await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      if (missing.size > 0) {
+        throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', `模型 provider 注册未生效：${[...missing].join(', ')}`)
+      }
+    }
+  }
+  const nextIds = new Set(rows.map((row) => row.id))
+  const removed = previous.filter((row) => !nextIds.has(row.id))
+  if (removed.length > 0 && settings.mutate !== undefined) {
+    await settings.mutate('llm-pi-ai', removed.map((row) => ({ op: 'unset' as const, path: ['providers', row.provider] })))
+    for (const row of removed) await credentials.unset?.(row.keyRef).catch(() => undefined)
+  }
+  return rows
+}
+
+
+async function keyConfigured(env: import('./types.js').ServiceEnv, ref: string): Promise<boolean> {
+  try {
+    const credentials = env.ctx?.get('credentials') as unknown as DshCredentialsLike | undefined
+    if (credentials?.describe === undefined) return false
+    const info = await credentials.describe(ref)
+    return info?.configured === true
+  } catch {
+    return false
+  }
+}
+
+
+function asCapability(input: Record<string, unknown>): import('../../shared/capability-types.js').CapabilitySettings {
+  const base = defaultCapabilitySettings()
+  const object = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 20) : []
+  const skillsRaw = object(input.skills)
+  const mcpRaw = object(input.mcp)
+  const aiRaw = object(input.ai)
+  const skillAssignments = { ...base.skills.assignments }
+  for (const key of Object.keys(skillAssignments) as Array<keyof typeof skillAssignments>) skillAssignments[key] = strings(object(skillsRaw.assignments)[key])
+  const mcpAssignments = { ...base.mcp.assignments }
+  for (const key of Object.keys(mcpAssignments) as Array<keyof typeof mcpAssignments>) mcpAssignments[key] = strings(object(mcpRaw.assignments)[key])
+  return {
+    skills: {
+      directories: Array.isArray(skillsRaw.directories) ? skillsRaw.directories.filter((row): row is { path: string; enabled: boolean } => typeof row === 'object' && row !== null && typeof (row as { path?: unknown }).path === 'string').slice(0, 20).map((row) => ({ path: String(row.path).slice(0, 1024), enabled: (row as { enabled?: boolean }).enabled !== false, recursive: (row as { recursive?: boolean }).recursive !== false, maxDepth: Math.round(numberOr((row as { maxDepth?: unknown }).maxDepth, 8, 1, 32)), followSymlinks: (row as { followSymlinks?: boolean }).followSymlinks === true, excludeDirs: Array.isArray((row as { excludeDirs?: unknown }).excludeDirs) ? (((row as unknown as { excludeDirs: unknown[] }).excludeDirs).filter((item): item is string => typeof item === 'string').slice(0, 50)) : DEFAULT_EXCLUDED_DIRS })) : [],
+      assignments: skillAssignments,
+      progressive: {
+        enabled: (skillsRaw.progressive as Record<string, unknown> | undefined)?.enabled !== false,
+        catalogSize: Math.round(numberOr((skillsRaw.progressive as Record<string, unknown> | undefined)?.catalogSize, base.skills.progressive.catalogSize, 1, 128)),
+        maxLoadedSkillsPerRun: Math.round(numberOr((skillsRaw.progressive as Record<string, unknown> | undefined)?.maxLoadedSkillsPerRun, base.skills.progressive.maxLoadedSkillsPerRun, 1, 128)),
+        maxLoadedBytesPerRun: Math.round(numberOr((skillsRaw.progressive as Record<string, unknown> | undefined)?.maxLoadedBytesPerRun, base.skills.progressive.maxLoadedBytesPerRun, 1024, 8 * 1024 * 1024)),
+        maxSkillBytes: Math.round(numberOr((skillsRaw.progressive as Record<string, unknown> | undefined)?.maxSkillBytes, base.skills.progressive.maxSkillBytes, 1024, 4 * 1024 * 1024)),
+        autoIncludeUnassigned: (skillsRaw.progressive as Record<string, unknown> | undefined)?.autoIncludeUnassigned === true,
+        includeCatalogInPrompt: (skillsRaw.progressive as Record<string, unknown> | undefined)?.includeCatalogInPrompt !== false,
+        showLoadedSkillsInTrace: (skillsRaw.progressive as Record<string, unknown> | undefined)?.showLoadedSkillsInTrace !== false,
+      },
+      maxFileBytes: Math.round(numberOr(skillsRaw.maxFileBytes, base.skills.maxFileBytes, 1024, 4 * 1024 * 1024)),
+      maxSkills: Math.round(numberOr(skillsRaw.maxSkills, base.skills.maxSkills, 1, 128)),
+      lastScanAt: typeof skillsRaw.lastScanAt === 'number' ? skillsRaw.lastScanAt : null,
+    },
+    mcp: { assignments: mcpAssignments, servers: Array.isArray(mcpRaw.servers) ? mcpRaw.servers.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null).slice(0, 20).map((row) => ({ name: String(row.name ?? '').slice(0, 64), enabled: row.enabled !== false, transport: row.transport === 'stdio' ? 'stdio' as const : 'streamable-http' as const, command: String(row.command ?? '').slice(0, 1024), args: Array.isArray(row.args) ? row.args.filter((v): v is string => typeof v === 'string').slice(0, 50) : [], env: Object.fromEntries(Object.entries(typeof row.env === 'object' && row.env !== null ? row.env as Record<string, unknown> : {}).filter(([, v]) => typeof v === 'string').slice(0, 50).map(([k, v]) => [k, String(v)])), cwd: String(row.cwd ?? '').slice(0, 1024), url: String(row.url ?? '').slice(0, 2048), headers: Object.fromEntries(Object.entries(typeof row.headers === 'object' && row.headers !== null ? row.headers as Record<string, unknown> : {}).filter(([, v]) => typeof v === 'string').slice(0, 50).map(([k, v]) => [k, String(v)])), startupTimeoutMs: Math.round(numberOr(row.startupTimeoutMs, 30000, 1000, 300000)) })) : [] },
+    ai: {
+      tier: typeof aiRaw.tier === 'string' ? aiRaw.tier.slice(0, 80) : '',
+      maxSkillsPerRole: Math.round(numberOr(aiRaw.maxSkillsPerRole, 8, 1, 20)),
+      maxMcpPerRole: Math.round(numberOr(aiRaw.maxMcpPerRole, 4, 1, 10)),
+      mode: aiRaw.mode === 'replace' ? 'replace' : 'merge',
+    },
+  }
+}
+
+
+/** Effective defaults shown in Prompt Center when a field has not been saved. */
+export function defaultPromptSettings(_settings: import('../contracts/config.js').VenerySettings): import('../contracts/config.js').PromptSettings {
+  return JSON.parse(JSON.stringify(DEFAULT_PROMPTS)) as import('../contracts/config.js').PromptSettings
+}

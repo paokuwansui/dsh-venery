@@ -1,25 +1,48 @@
 {
   "name": "dsh-venery",
-  "version": "0.51.5",
+  "version": "1.34.2",
   "private": true,
   "type": "module",
-  "description": "狩猎：红队信息收集驾驶舱——AI 驾驶舱对话 + 资产/关系/漏洞节点图 + 命令与漏洞实时流 + 密钥/模型/角色/记忆/技能/MCP 控制台。",
+  "description": "DSH 红队探索驾驶舱：事件溯源任务系统、资产/探索图、证据链与多智能体验收",
   "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
-    "index.js",
-    "client.js",
-    "browser_runner.py",
-    "cordis.patch.yml",
-    "locale/*.json",
+    "dist/",
+    "locale/",
     "icon.svg",
-    "README.md",
-    "CHANGELOG.md"
+    "cordis.patch.yml",
+    "docs",
+    "README.md"
   ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "lint": "node scripts/lint.mjs",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:integration": "vitest run test/integration",
+    "test:replay": "vitest run test/replay",
+    "test:concurrency": "vitest run test/concurrency",
+    "test:security": "vitest run test/security",
+    "test:performance": "vitest run test/performance",
+    "test:acceptance": "vitest run test/acceptance",
+    "test:e2e": "vitest run test/e2e",
+    "test:coverage": "vitest run --coverage",
+    "format:check": "node scripts/lint.mjs --format",
+    "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run test:integration && npm run test:replay && npm run test:concurrency && npm run test:security && npm run test:performance && npm run build && npm run test:e2e && npm run test:acceptance"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -28,10 +51,12 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-runtime",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-slots"
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
-  }
+  },
+  "dependencies": {},
+  "license": "MIT"
 }

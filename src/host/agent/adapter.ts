@@ -1,0 +1,620 @@
+/**
+ * Agent runner: the single execution surface between the kernel and DSH agents.
+ *
+ * Completion is event-driven: `turn/end`, `agent/status=idle`, `agent/error`,
+ * or the run timeout. A run closes exactly once; late events are ignored.
+ */
+
+import type { Agent, TokenUsageTotals } from '../../shared/entities.js'
+import type { ServiceEnv } from '../services/types.js'
+import type { DshAgent, DshAgentContext, DshAgents, DshAgentStatusPayload, DshContext, DshSessionEvent, DshSessionLike, DshTools } from '../contracts/dsh.js'
+import type { RunBinding, RunServices } from './role-api.js'
+import { RoleApi } from './role-api.js'
+import { registerRunTools } from './tools.js'
+import { resolveModelRoute } from './model-routing.js'
+import { ROLE_TIMEOUT_MS, type ExecRole } from './roles.js'
+import { emptyUsage } from '../domain/state.js'
+import { VeneryError } from '../contracts/errors.js'
+import { ensureDir } from '../storage/util.js'
+import { readFile } from 'node:fs/promises'
+import { scanSkills } from '../skills/skill-catalog.js'
+import { routeSkills, RunSkillRuntime } from '../skills/skill-router.js'
+import { CAPABILITY_ROLE_KEYS, type CapabilityRoleKey } from '../../shared/capability-types.js'
+import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
+
+
+const MAX_RUN_TEXT = 200_000
+
+export interface RunInput {
+  binding: RunBinding
+  systemPrompt: string
+  prompt: string
+  allowedMcpServers?: string[]
+  assignedSkills?: string[]
+  taskText?: string
+  actionCode?: string
+  assetKinds?: string[]
+  cwd: string
+  timeoutMs?: number
+}
+
+export interface RunOutcome {
+  runId: string
+  agentId: string
+  status: 'completed' | 'failed' | 'timeout'
+  text: string
+  usage: TokenUsageTotals
+  error?: string
+}
+
+export interface AgentRunner {
+  install(): () => void
+  run(input: RunInput): Promise<RunOutcome>
+  abortRun(runId: string, reason: string): void
+  abortAll(reason: string): void
+  activeRuns(): string[]
+  isRunning(runId: string): boolean
+  dispose(): void
+}
+
+interface ActiveRun {
+  runId: string
+  sessionId: string
+  agentId: string
+  agent: Agent
+  role: ExecRole
+  done: boolean
+  abortedReason: string | null
+  text: string
+  usage: TokenUsageTotals
+  resolve: (outcome: RunOutcome) => void
+  handle?: { agent: DshAgent; dispose(): Promise<void> }
+  timeoutHandle?: number
+  timeoutMs: number
+  toolDispose?: () => void
+  skillRuntime?: RunSkillRuntime
+}
+
+export class DshAgentRunner implements AgentRunner {
+  private readonly ctx: DshContext
+  private readonly env: ServiceEnv
+  private readonly services: RunServices
+  private readonly runs = new Map<string, ActiveRun>()
+  private readonly bySession = new Map<string, string>()
+  private disposed = false
+  private generation = 0
+
+  constructor(ctx: DshContext, env: ServiceEnv, services: RunServices) {
+    this.ctx = ctx
+    this.env = env
+    this.services = services
+  }
+
+  install(): () => void {
+    const offSession = this.ctx.on('session/event', ((session: DshSessionLike, event: DshSessionEvent) => {
+      this.onSessionEvent(session, event)
+    }) as never)
+    const offStatus = this.ctx.on('agent/status', ((payload: DshAgentStatusPayload) => {
+      this.onAgentStatus(payload)
+    }) as never)
+    const offError = this.ctx.on('agent/error', ((payload: unknown) => {
+      this.onAgentError(payload)
+    }) as never)
+    return () => {
+      offSession()
+      offStatus()
+      offError()
+      this.abortAll('adapter_disposed')
+    }
+  }
+
+  async run(input: RunInput): Promise<RunOutcome> {
+    if (this.disposed) throw new VeneryError('INTERNAL', 'AgentRunner 已销毁')
+    let skillRuntime: RunSkillRuntime | undefined
+    if ((input.assignedSkills?.length ?? 0) > 0) {
+      const settings = this.env.settings.get()
+      const progressive = settings.capability.skills.progressive
+      const scan = await scanSkills(settings.capability.skills.directories, { maxFileBytes: settings.capability.skills.maxFileBytes, maxSkills: settings.capability.skills.maxSkills })
+      const allowed = new Set(input.assignedSkills ?? [])
+      const candidates = scan.skills.filter((skill) => allowed.has(skill.name))
+      const taskRole = this.env.store.state.tasks.get(input.binding.taskId ?? '')?.role
+      const roleKey = (input.binding.role === 'specialist' && taskRole !== undefined ? (canonicalSpecialistRole(taskRole) ?? taskRole) : input.binding.role) as CapabilityRoleKey
+      const catalog = routeSkills({ candidates, allowed, roleKey, taskText: input.taskText ?? '', actionCode: input.actionCode ?? '', assetKinds: input.assetKinds ?? [], settings: progressive })
+      if (!progressive.enabled) {
+        for (const skill of candidates) {
+          try {
+            const content = await readFile(skill.path, 'utf8')
+            input.systemPrompt = `${input.systemPrompt}\n\n${settings.prompts.templates.skillInjection.replace(/\{\{skillName\}\}/g, skill.name).replace(/\{\{skillDescription\}\}/g, skill.description).replace(/\{\{skillContent\}\}/g, content)}`
+          } catch { /* missing skill is non-fatal */ }
+        }
+      } else {
+        skillRuntime = new RunSkillRuntime(scan.skills, catalog, allowed, progressive)
+      }
+      if (progressive.enabled && progressive.includeCatalogInPrompt && catalog.length > 0) {
+        input.systemPrompt = `${input.systemPrompt}\n\n## 可用技能目录（按需加载，不要假设正文）\n${catalog.map((entry) => `- ${entry.name}：${entry.description}${entry.whenToUse.length > 0 ? `（${entry.whenToUse}）` : ''}`).join('\n')}\n需要正文时调用 venery_skill_load；需要更多候选时调用 venery_skill_search。`
+      }
+      for (const entry of catalog) {
+        if (skillRuntime === undefined) break
+        if (!scan.skills.find((skill) => skill.name === entry.name)?.routing.preload) continue
+        const loaded = await skillRuntime.load(entry.name)
+        if (loaded !== null) input.systemPrompt = `${input.systemPrompt}\n\n## 预加载技能：${loaded.name}\n${loaded.content}`
+      }
+    }
+    const runId = input.binding.runId
+    const sessionId = `venery-${this.env.store.projectId}-${runId}`
+    const usage = emptyUsage()
+    const timeoutMs = input.timeoutMs ?? ROLE_TIMEOUT_MS[input.binding.role]
+    const actor = {
+      kind: input.binding.role,
+      id: input.binding.agent.id,
+      name: input.binding.agent.name,
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+      ...(input.binding.taskId === null ? {} : { taskId: input.binding.taskId }),
+      runId,
+    }
+    await this.env.store.append([{
+      type: 'agent.run.started',
+      payload: {
+        runId,
+        agentId: input.binding.agent.id,
+        role: input.binding.role,
+        taskId: input.binding.taskId,
+        modelTier: input.binding.modelTier,
+      },
+      actor,
+    }])
+
+    const promise = new Promise<RunOutcome>((resolve) => {
+      const active: ActiveRun = {
+      ...(skillRuntime === undefined ? {} : { skillRuntime }),
+        runId,
+        sessionId,
+        agentId: input.binding.agent.id,
+        agent: input.binding.agent,
+        role: input.binding.role,
+        done: false,
+        abortedReason: null,
+        text: '',
+        usage,
+        resolve,
+        timeoutMs,
+      }
+      this.runs.set(runId, active)
+      this.bySession.set(sessionId, runId)
+    })
+    const active = this.runs.get(runId)
+    if (active === undefined) throw new VeneryError('INTERNAL', 'run context missing')
+
+    try {
+      await ensureDir(input.cwd)
+      const agents = this.ctx.get('agents') as DshAgents | undefined
+      if (agents === undefined) throw new VeneryError('INTERNAL', 'DSH agents 服务不可用')
+      const modelSelection = this.modelSelectionFor(input.binding.role, input.binding.modelTier)
+      const roleApi = new RoleApi(this.env, this.services, input.binding)
+      const handle = await agents.create({
+        sessionId,
+        meta: { cwd: input.cwd },
+        ...(modelSelection === undefined ? {} : { agentOptions: modelSelection }),
+        setup: (agentCtx: DshAgentContext) => {
+          this.setupAgent(agentCtx, active, input, roleApi)
+        },
+      })
+      active.handle = handle
+      active.timeoutHandle = this.env.clock.setTimeout(timeoutMs, () => {
+        this.timeout(active, timeoutMs)
+      })
+      handle.agent.followup({
+        id: `${runId}-input` as never,
+        role: 'user',
+        content: [{ type: 'text', text: input.prompt }],
+        source: { kind: 'user' },
+      })
+      return await promise
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.finish(active, 'failed', message)
+      return await promise
+    } finally {
+      if (active.timeoutHandle !== undefined) this.env.clock.clearTimeout(active.timeoutHandle)
+      active.toolDispose?.()
+      this.runs.delete(runId)
+      this.bySession.delete(sessionId)
+      if (active.handle !== undefined) {
+        await active.handle.dispose().catch(() => undefined)
+      }
+    }
+  }
+
+  private setupAgent(agentCtx: DshAgentContext, active: ActiveRun, input: RunInput, roleApi: RoleApi): void {
+    try {
+      const systemPrompt = agentCtx.get('systemPrompt') as
+        | { section(section: { name: string; order: number; text: string }): () => void }
+        | undefined
+      if (systemPrompt !== undefined) {
+        systemPrompt.section({ name: `venery-${active.role}`, order: 4902, text: input.systemPrompt })
+      }
+    } catch {
+      // A missing systemPrompt service changes prompt placement only, never permissions.
+    }
+    const tools = agentCtx.get('tools') as DshTools | undefined
+    if (tools === undefined) {
+      throw new VeneryError('INTERNAL', '工具服务不可用：无法建立 Agent 工具隔离，已拒绝启动该 run')
+    }
+    // Deny every globally registered tool by its real name (never a guessed blacklist).
+    // Scoped venery_* tools live in this agent's own layer and stay visible.
+    restrictToVeneryTools(tools, input.allowedMcpServers ?? [])
+    const boundTask = input.binding.taskId === null ? undefined : this.env.store.state.tasks.get(input.binding.taskId)
+    active.toolDispose = registerRunTools(agentCtx, {
+      role: active.role,
+      taskId: input.binding.taskId,
+      ...(boundTask === undefined ? {} : { specialistRole: canonicalSpecialistRole(boundTask.role) ?? boundTask.role }),
+      ...(active.skillRuntime === undefined ? {} : { skillRuntime: active.skillRuntime }),
+      api: roleApi,
+    })
+  }
+
+  private modelSelectionFor(role: ExecRole, modelTier: string): { provider: string; model: string; reasoningEffort?: string; maxTokens?: number } | undefined {
+    const routed = resolveModelRoute(this.env.settings.get(), role, modelTier)
+    if (routed !== undefined) return routed
+    try {
+      const service = this.ctx.get('agentDefaultModel') as { currentSelection?(): { provider?: string; model?: string } | undefined } | undefined
+      const selection = service?.currentSelection?.()
+      if (selection?.provider !== undefined && selection.model !== undefined) {
+        return { provider: selection.provider, model: selection.model }
+      }
+    } catch {
+      // Fall back to Host defaults.
+    }
+    return undefined
+  }
+
+  private onSessionEvent(session: DshSessionLike, event: DshSessionEvent): void {
+    const sessionId = session.id
+    const runId = this.bySession.get(sessionId)
+    if (runId === undefined) return
+    const active = this.runs.get(runId)
+    if (active === undefined || active.done) return
+    if (event.type === 'assistant/message') {
+      const text = extractAssistantText(event)
+      if (text.length > 0) {
+        active.text = (active.text + text).slice(-MAX_RUN_TEXT)
+      }
+      const usage = extractUsage(event)
+      if (usage !== null) {
+        active.usage.input += usage.input
+        active.usage.output += usage.output
+        active.usage.cacheRead += usage.cacheRead
+        active.usage.cacheWrite += usage.cacheWrite
+        active.usage.reasoning += usage.reasoning
+      }
+      return
+    }
+    if (event.type === 'turn/end') {
+      const kind = turnEndKind(event)
+      if (active.abortedReason !== null) {
+        this.finish(active, 'failed', active.abortedReason)
+      } else if (kind === 'error' || kind === 'blocked') {
+        const data = recordOf(event.data)
+        const errorRecord = recordOf(data?.reason)
+        this.finish(active, 'failed', typeof errorRecord?.message === 'string' ? errorRecord.message : `turn_${kind ?? 'unknown'}`)
+      } else if (kind === 'aborted') {
+        this.finish(active, 'failed', 'turn_aborted')
+      } else {
+        this.finish(active, 'completed')
+      }
+    }
+  }
+
+  private onAgentStatus(payload: DshAgentStatusPayload): void {
+    if (payload.status !== 'idle') return
+    const agentId = payload.agent.id
+    // DSH's agent.id is the session id on this surface; resolve through the session map first.
+    const runId = this.bySession.get(agentId) ?? [...this.runs.values()].find((run) => run.agentId === agentId)?.runId
+    if (runId === undefined) return
+    const active = this.runs.get(runId)
+    if (active === undefined || active.done) return
+    if (active.abortedReason !== null) this.finish(active, 'failed', active.abortedReason)
+    else this.finish(active, 'completed')
+  }
+
+  private onAgentError(payload: unknown): void {
+    const record = typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : {}
+    const agentId = typeof record.agent === 'object' && record.agent !== null
+      ? (record.agent as Record<string, unknown>).id
+      : undefined
+    const sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
+    const message = record.error instanceof Error
+      ? record.error.message
+      : typeof record.error === 'string' ? record.error : 'agent error'
+    for (const active of this.runs.values()) {
+      if (active.done) continue
+      if (active.agentId === agentId || active.sessionId === sessionId) {
+        this.finish(active, 'failed', message)
+        return
+      }
+    }
+  }
+
+  private timeout(active: ActiveRun, timeoutMs: number): void {
+    if (active.done) return
+    active.abortedReason = `timeout:${timeoutMs}`
+    try {
+      active.handle?.agent.cancel({ kind: 'user' })
+    } catch {
+      // Cancellation is best-effort; the run still closes as timeout.
+    }
+    this.finish(active, 'timeout', `agent timeout after ${timeoutMs}ms`)
+  }
+
+  private finish(active: ActiveRun, status: RunOutcome['status'], error?: string): void {
+    if (active.done) return
+    active.done = true
+    const actor = {
+      kind: active.role,
+      id: active.agentId,
+      name: active.agent.name,
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+      ...(active.agent.currentTaskId === null ? {} : { taskId: active.agent.currentTaskId }),
+      runId: active.runId,
+    }
+    const write = status === 'completed'
+      ? this.env.store.append([{
+          type: 'agent.run.completed',
+          payload: { runId: active.runId, text: active.text, usage: active.usage },
+          actor,
+        }])
+      : status === 'timeout'
+        ? this.env.store.append([{
+            type: 'agent.run.timeout',
+            payload: { runId: active.runId, timeoutMs: active.timeoutMs },
+            actor,
+          }])
+        : this.env.store.append([{
+            type: 'agent.run.failed',
+            payload: { runId: active.runId, error: error ?? status },
+            actor,
+          }])
+    void write.catch(() => undefined)
+    if (status === 'completed' && active.usage.input + active.usage.output > 0) {
+      void this.env.bus.dispatch('exploration.account', {
+        actor: {
+          kind: 'system', id: 'system', name: 'runtime',
+          projectId: this.env.store.projectId, missionId: this.env.store.missionId,
+        },
+        projectId: this.env.store.projectId,
+        missionId: this.env.store.missionId,
+        payload: { tokens: active.usage.input + active.usage.output },
+        idempotencyKey: `sys:budget:tokens:${active.runId}`,
+      }).catch(() => undefined)
+    }
+    const outcome: RunOutcome = {
+      runId: active.runId,
+      agentId: active.agentId,
+      status,
+      text: active.text,
+      usage: active.usage,
+    }
+    if (error !== undefined) outcome.error = error
+    active.resolve(outcome)
+  }
+
+  abortRun(runId: string, reason: string): void {
+    const active = this.runs.get(runId)
+    if (active === undefined || active.done) return
+    active.abortedReason = reason
+    try {
+      active.handle?.agent.cancel({ kind: 'user' })
+    } catch {
+      // Ignore cancellation errors.
+    }
+    this.finish(active, 'failed', reason)
+  }
+
+  abortAll(reason: string): void {
+    for (const active of [...this.runs.values()]) {
+      this.abortRun(active.runId, reason)
+    }
+  }
+
+  activeRuns(): string[] {
+    return [...this.runs.values()].filter((run) => !run.done).map((run) => run.runId)
+  }
+
+  isRunning(runId: string): boolean {
+    const active = this.runs.get(runId)
+    return active !== undefined && !active.done
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.generation++
+    this.abortAll('runner_disposed')
+  }
+}
+
+export function extractAssistantText(event: DshSessionEvent): string {
+  const data = recordOf(event.data)
+  const message = data?.message ?? event.message
+  if (typeof message === 'string') return message
+  if (typeof message === 'object' && message !== null) {
+    const content = (message as Record<string, unknown>).content
+    if (typeof content === 'string') return content
+    if (Array.isArray(content)) {
+      let text = ''
+      for (const block of content) {
+        if (typeof block === 'string') { text += block; continue }
+        if (typeof block !== 'object' || block === null) continue
+        const record = block as Record<string, unknown>
+        if (typeof record.text === 'string' && (record.type === 'text' || record.type === 'output_text')) text += record.text
+        else if (typeof record.delta === 'string') text += record.delta
+        else if (typeof record.delta === 'object' && record.delta !== null && typeof (record.delta as Record<string, unknown>).text === 'string') text += (record.delta as Record<string, unknown>).text as string
+      }
+      return text
+    }
+  }
+  const delta = data?.delta
+  if (typeof delta === 'string') return delta
+  return ''
+}
+
+export function extractUsage(event: DshSessionEvent): TokenUsageTotals | null {
+  const data = recordOf(event.data)
+  const candidate = data?.usage ?? event.usage ?? (typeof event.message === 'object' && event.message !== null
+    ? recordOf((event.message as Record<string, unknown>).usage)
+    : undefined)
+  const record = recordOf(candidate)
+  if (record === null) return null
+  const pick = (keys: string[]): number => {
+    for (const key of keys) {
+      const value = record[key]
+      if (typeof value === 'number' && Number.isFinite(value)) return value
+    }
+    return 0
+  }
+  return {
+    input: pick(['inputTokens', 'input', 'promptTokens']),
+    output: pick(['outputTokens', 'output', 'completionTokens']),
+    cacheRead: pick(['cacheReadTokens', 'cacheRead']),
+    cacheWrite: pick(['cacheWriteTokens', 'cacheWrite']),
+    reasoning: pick(['reasoningTokens', 'reasoning']),
+  }
+}
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+export function turnEndKind(event: DshSessionEvent): string | null {
+  const data = recordOf(event.data)
+  const reason = recordOf(data?.reason)
+  return typeof reason?.kind === 'string' ? reason.kind : null
+}
+
+/**
+ * Deny every real global tool by its registered name, then add an execution-time
+ * guard. Exported so the isolation contract can be regression-tested.
+ */
+export function restrictToVeneryTools(tools: DshTools, allowedMcpServers: string[] = []): void {
+  const prefixes = allowedMcpServers.filter((name) => /^[A-Za-z0-9_-]{1,64}$/.test(name)).map((name) => `mcp__${name}__`)
+  const globals = tools.definitions().map((definition) => definition.name).filter((name) => !name.startsWith('venery_') && !prefixes.some((prefix) => name.startsWith(prefix)))
+  if (globals.length > 0) tools.restrict({ deny: globals })
+  tools.guard((execution) => execution.name.startsWith('venery_') || prefixes.some((prefix) => execution.name.startsWith(prefix))
+    ? undefined
+    : `工具 ${execution.name} 不在狩猎白名单内`)
+}
+
+/* ------------------------------------------------------------------ fake runner */
+
+export interface FakeRunnerBehaviour {
+  onStart?: (input: RunInput) => Promise<void> | void
+  status?: 'completed' | 'failed' | 'timeout'
+}
+
+/** Deterministic runner for tests and the acceptance suite. */
+export class FakeAgentRunner implements AgentRunner {
+  readonly inputs: RunInput[] = []
+  private readonly pending = new Map<string, { input: RunInput; resolve: (outcome: RunOutcome) => void }>()
+  private behaviour: FakeRunnerBehaviour = {}
+
+  setBehaviour(behaviour: FakeRunnerBehaviour): void {
+    this.behaviour = behaviour
+  }
+
+  install(): () => void {
+    return () => undefined
+  }
+
+  async run(input: RunInput): Promise<RunOutcome> {
+    this.inputs.push(input)
+    const outcome = await new Promise<RunOutcome>((resolve) => {
+      this.pending.set(input.binding.runId, { input, resolve })
+    })
+    return outcome
+  }
+
+  /** Complete a pending run by id; when omitted, the oldest pending run. */
+  complete(runId?: string, text = 'fake run completed'): boolean {
+    const entry = this.take(runId)
+    if (entry === undefined) return false
+    entry.resolve({
+      runId: entry.input.binding.runId,
+      agentId: entry.input.binding.agent.id,
+      status: 'completed',
+      text,
+      usage: emptyUsage(),
+    })
+    return true
+  }
+
+  fail(runId?: string, error = 'fake run failed'): boolean {
+    const entry = this.take(runId)
+    if (entry === undefined) return false
+    entry.resolve({
+      runId: entry.input.binding.runId,
+      agentId: entry.input.binding.agent.id,
+      status: 'failed',
+      text: '',
+      usage: emptyUsage(),
+      error,
+    })
+    return true
+  }
+
+  timeout(runId?: string): boolean {
+    const entry = this.take(runId)
+    if (entry === undefined) return false
+    entry.resolve({
+      runId: entry.input.binding.runId,
+      agentId: entry.input.binding.agent.id,
+      status: 'timeout',
+      text: '',
+      usage: emptyUsage(),
+      error: 'timeout',
+    })
+    return true
+  }
+
+  pendingRunIds(): string[] {
+    return [...this.pending.keys()]
+  }
+
+  abortRun(runId: string, reason: string): void {
+    const entry = this.pending.get(runId)
+    if (entry === undefined) return
+    this.pending.delete(runId)
+    entry.resolve({
+      runId,
+      agentId: entry.input.binding.agent.id,
+      status: 'failed',
+      text: '',
+      usage: emptyUsage(),
+      error: reason,
+    })
+  }
+
+  abortAll(reason: string): void {
+    for (const runId of [...this.pending.keys()]) this.abortRun(runId, reason)
+  }
+
+  activeRuns(): string[] {
+    return [...this.pending.keys()]
+  }
+
+  isRunning(runId: string): boolean {
+    return this.pending.has(runId)
+  }
+
+  dispose(): void {
+    this.abortAll('runner_disposed')
+  }
+
+  private take(runId?: string): { input: RunInput; resolve: (outcome: RunOutcome) => void } | undefined {
+    const id = runId ?? [...this.pending.keys()][0]
+    if (id === undefined) return undefined
+    const entry = this.pending.get(id)
+    this.pending.delete(id)
+    return entry
+  }
+}
