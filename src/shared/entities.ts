@@ -156,6 +156,7 @@ export type TaskStatus =
 
 export interface TaskEvidence {
   commandIds: CommandId[]
+  sourceTaskIds?: TaskId[]
   nodeIds: AssetId[]
   vulnIds: FindingId[]
   paths: string[]
@@ -203,6 +204,17 @@ export interface Task {
   ruleId: string | null
   createdBy: string
   qaAttempts: number
+  lastSubmissionSummary?: string
+  lastRejectionReason?: string | null
+  lastRejectedAt?: EpochMs | null
+  reworkRootId?: TaskId | null
+  reworkFeedback?: string | null
+  reworkRequiredEvidence?: string[]
+  reworkSuggestedRole?: string | null
+  lastRejectionRequiredEvidence?: string[]
+  lastRejectionSuggestedRole?: string | null
+  lastRejectionRecoverable?: boolean
+  lastRejectionEscalated?: boolean
   createdAt: EpochMs
   updatedAt: EpochMs
 }
@@ -352,6 +364,17 @@ export interface CommandRecord {
   finishedAt: EpochMs | null
 }
 
+export interface AgentRunArtifactMeta {
+  schemaVersion: 1
+  launchPath: string
+  transcriptPath: string
+  transcriptSha256: string
+  transcriptBytes: number
+  transcriptEntries: number
+  complete: boolean
+  savedAt: EpochMs
+}
+
 export interface AgentRunRecord {
   runId: RunId
   agentId: AgentId
@@ -363,6 +386,7 @@ export interface AgentRunRecord {
   usage: TokenUsageTotals
   startedAt: EpochMs
   endedAt: EpochMs | null
+  artifact?: AgentRunArtifactMeta
 }
 
 export interface TokenUsageTotals {
@@ -409,9 +433,10 @@ export interface Plan {
   taskIds: TaskId[]
   assumptions: string[]
   risks: string[]
-  status: 'proposed' | 'approved'
+  status: 'proposed' | 'approved' | 'superseded'
   approvedBy: string
   approvedAt: EpochMs | null
+  presentedAt?: EpochMs | null
   createdAt: EpochMs
 }
 
@@ -473,6 +498,19 @@ export interface ExplorationNode {
   status: 'known' | 'dead' | 'blocked'
   assetId?: AssetId
   findingId?: FindingId
+  /** Original asset semantics retained for target-aware candidate generation. */
+  assetKind?: AssetKind
+  tags?: string[]
+  tech?: string[]
+  findingType?: string
+  findingSeverity?: Severity
+  findingEndpoint?: string
+  findingCommandCount?: number
+  /** Target fingerprint last reviewed by staff; changes when target semantics change. */
+  staffReviewHash?: string
+  staffReviewedAt?: EpochMs
+  staffReviewRunId?: string
+  staffReviewActionCount?: number
   createdAt: EpochMs
 }
 
@@ -495,6 +533,13 @@ export interface ExplorationEdge {
   commandIds: CommandId[]
   agentSpec?: AgentSpec
   note: string
+  origin?: 'rule' | 'staff' | 'legacy'
+  rationale?: string
+  goal?: string
+  acceptance?: string
+  requiredEvidence?: string[]
+  proposedBy?: string
+  proposedAt?: EpochMs
   createdAt: EpochMs
   updatedAt: EpochMs
 }
@@ -519,6 +564,21 @@ export interface ExplorationBudgetState {
   startedAt: EpochMs
 }
 
+export interface ExplorationPatch {
+  nodes?: ExplorationNode[]
+  removedNodeIds?: string[]
+  edges?: ExplorationEdge[]
+  removedEdgeIds?: EdgeId[]
+  frontier?: EdgeId[]
+  cursor?: string | null
+  bestPath?: EdgeId[]
+  deadEnds?: EdgeId[]
+  budget?: ExplorationBudgetState
+  termination?: TerminationReason | null
+  goal?: Exploration['goal']
+  updatedAt: EpochMs
+}
+
 export interface Exploration {
   goal: { text: string; condition: string; status: 'open' | 'reached' | 'blocked' }
   nodes: ExplorationNode[]
@@ -529,6 +589,8 @@ export interface Exploration {
   deadEnds: EdgeId[]
   budget: ExplorationBudgetState
   termination: TerminationReason | null
+  /** Monotonic optimistic-lock version; reducer-owned. */
+  version?: number
   updatedAt: EpochMs
 }
 
@@ -558,6 +620,7 @@ export interface AutomationRule {
   skills: string[]
   mcp: string[]
   cooldownMs: number
+  intervalMs?: number
   dedupeKey: string
   requiresApproval: boolean
   maxAutomationDepth: number

@@ -93,7 +93,7 @@ export class ProjectionHub {
     const scheduleHeartbeat = (): void => {
       if (client.closed || this.disposed) return
       client.heartbeat = this.options.clock.setTimeout(this.options.heartbeatMs, () => {
-        this.send(client, ': ping\n\n')
+        this.send(client, 'event: heartbeat\ndata: {}\n\n')
         scheduleHeartbeat()
       })
     }
@@ -118,28 +118,37 @@ export class ProjectionHub {
     if (client.closed) return
     if (client.backpressured) {
       client.queue.push(frame)
-      if (client.queue.length > this.options.queueLimit) {
-        this.closeClient(client, 'slow_consumer')
-      }
+      if (client.queue.length > this.options.queueLimit) this.closeClient(client, 'slow_consumer')
       return
     }
     try {
-      const ok = client.res.write(frame)
-      if (!ok) {
+      if (!client.res.write(frame)) {
         client.backpressured = true
         client.res.once('drain', () => {
           client.backpressured = false
-          const pending = client.queue.splice(0)
-          for (const queued of pending) {
-            if (client.closed) return
-            const written = client.res.write(queued)
-            if (!written) {
-              client.queue.push(...pending.slice(pending.indexOf(queued) + 1))
-              client.backpressured = true
-              break
-            }
-          }
+          this.flushQueue(client)
         })
+      }
+    } catch {
+      this.closeClient(client, 'write_failed')
+    }
+  }
+
+  private flushQueue(client: SseClient): void {
+    if (client.closed) return
+    const pending = client.queue.splice(0)
+    try {
+      for (const queued of pending) {
+        if (client.closed) return
+        if (!client.res.write(queued)) {
+          client.queue.push(...pending.slice(pending.indexOf(queued) + 1))
+          client.backpressured = true
+          client.res.once('drain', () => {
+            client.backpressured = false
+            this.flushQueue(client)
+          })
+          return
+        }
       }
     } catch {
       this.closeClient(client, 'write_failed')

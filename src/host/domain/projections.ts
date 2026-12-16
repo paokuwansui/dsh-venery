@@ -112,7 +112,9 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
     case 'mission.created':
     case 'mission.updated':
     case 'plan.proposed':
-    case 'plan.approved': {
+    case 'plan.approved':
+    case 'plan.presented':
+    case 'plan.superseded': {
       return message(seq, 'mission.updated', { mission: state.mission ?? undefined })
     }
     case 'task.created':
@@ -166,7 +168,7 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
       return message(seq, 'asset.updated', { changes: { assets: asset === undefined ? [] : [asset] } })
     }
     case 'node.removed':
-      return message(seq, 'asset.updated', { changes: { removedAssetIds: [event.payload.assetId] } })
+      return message(seq, 'asset.updated', { changes: { removedAssetIds: [event.payload.assetId], ...(event.payload.removedEdgeIds === undefined ? {} : { removedEdgeIds: event.payload.removedEdgeIds }), ...(event.payload.removedFindingIds === undefined ? {} : { removedFindingIds: event.payload.removedFindingIds }) } })
     case 'edge.created':
     case 'edge.updated': {
       const edge = state.assetEdges.get(event.payload.assetEdge.id)
@@ -205,6 +207,8 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
       const meeting = state.meetings.get(meetingId)
       return message(seq, 'meeting.updated', { changes: { meetings: meeting === undefined ? [] : [toMeetingView(meeting)] } })
     }
+    case 'exploration.budgeted':
+    case 'exploration.patched':
     case 'exploration.updated':
       return message(seq, 'exploration.updated', { exploration: state.exploration ?? undefined })
     case 'runtime.paused':

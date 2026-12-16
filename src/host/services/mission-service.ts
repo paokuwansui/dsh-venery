@@ -3,7 +3,7 @@
 import type { Goal, Mission } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
 import { obj, str, oneOf, arr, bool, int } from '../validation/v.js'
-import { allTasksPassed, requireMission } from '../domain/queries.js'
+import { allDeliverableChainsResolved, requireMission, tasksOfMission } from '../domain/queries.js'
 import { conflict } from '../contracts/errors.js'
 import { hashId } from '../domain/exploration.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
@@ -88,13 +88,34 @@ export class MissionService {
       execute: async (ctx) => {
         const mission = requireMission(this.env.store.state)
         if (mission.status === 'done') throw conflict('Mission 已结束')
-        if (!allTasksPassed(this.env.store.state)) {
+        const reportPath = ctx.payload.report.trim().length > 0
+          ? (await this.env.blobs.write('artifacts', `mission-report-${mission.id}-${ctx.now}.md`, ctx.payload.report)).path
+          : ''
+        if (!allDeliverableChainsResolved(this.env.store.state)) {
           if (!ctx.payload.force) throw conflict('仍有 Task 未通过验收；人类可强制收尾')
           if (ctx.actor.kind !== 'human') throw conflict('只有人类可以强制收尾')
         }
         return {
-          data: { ...mission, status: 'done' },
-          after: async () => { this.env.hooks.abortAllRuns?.('mission_closed') },
+          data: { ...mission, status: 'done', reportPath },
+          after: async () => {
+            this.env.hooks.abortAllRuns?.('mission_closed')
+            for (const task of tasksOfMission(this.env.store.state)) {
+              if (!['proposed', 'approved', 'ready', 'running', 'blocked', 'review'].includes(task.status)) continue
+              if (task.status === 'review') {
+                await this.env.bus.dispatch('task.failed', {
+                  actor: { kind: 'system', id: 'system', name: 'system', projectId: this.env.store.projectId, missionId: this.env.store.missionId },
+                  projectId: this.env.store.projectId, missionId: this.env.store.missionId,
+                  payload: { taskId: task.id, reason: 'mission_closed' }, idempotencyKey: `sys:mission-close-fail:${task.id}`,
+                }).catch(() => undefined)
+              } else {
+                await this.env.bus.dispatch('task.cancel', {
+                  actor: { kind: 'system', id: 'system', name: 'system', projectId: this.env.store.projectId, missionId: this.env.store.missionId },
+                  projectId: this.env.store.projectId, missionId: this.env.store.missionId,
+                  payload: { taskId: task.id, reason: 'mission_closed' }, idempotencyKey: `sys:mission-close-cancel:${task.id}`,
+                }).catch(() => undefined)
+              }
+            }
+          },
           events: [{
             type: 'mission.updated',
             payload: { missionId: mission.id, patch: { status: 'done' } },

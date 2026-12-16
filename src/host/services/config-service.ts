@@ -39,7 +39,6 @@ export class ConfigService {
             schemaVersion: settings.schemaVersion,
             revision: settings.revision,
             updatedAt: settings.updatedAt,
-            models: settings.models,
             modelTiers: settings.modelTiers,
             roleTiers: settings.roleTiers,
             customModels,
@@ -57,6 +56,7 @@ export class ConfigService {
             appearance: settings.appearance,
             agentDefaults: settings.agentDefaults,
             capability: settings.capability,
+            wechat: settings.wechat,
             automation: { rules: settings.automation.rules },
             plugin: {
               maxConcurrentSpecialists: this.env.config.maxConcurrentSpecialists,
@@ -87,7 +87,6 @@ export class ConfigService {
           })
         }
         const patch = {
-          models: ctx.payload.models,
           modelTiers: ctx.payload.modelTiers,
           roleTiers: ctx.payload.roleTiers,
           customModels: ctx.payload.customModels,
@@ -111,7 +110,6 @@ export class ConfigService {
         }
         await this.env.settings.update((current) => {
           const replaceRoutes = ctx.payload.replaceModelRoutes === true
-          if (ctx.payload.models !== undefined) current.models = replaceRoutes ? asModels(ctx.payload.models) : { ...current.models, ...asModels(ctx.payload.models) }
           if (ctx.payload.modelTiers !== undefined) {
             current.modelTiers = replaceRoutes ? asTiers(ctx.payload.modelTiers) : { ...current.modelTiers, ...asTiers(ctx.payload.modelTiers) }
           }
@@ -136,12 +134,50 @@ export class ConfigService {
           if (ctx.payload.agentDefaults !== undefined) current.agentDefaults = { ...current.agentDefaults, ...asAgentDefaults(ctx.payload.agentDefaults) }
           if (ctx.payload.board !== undefined) current.board = { limit: ctx.payload.board.limit }
           if (ctx.payload.capability !== undefined) current.capability = asCapability(ctx.payload.capability)
+          if (ctx.payload.wechat !== undefined) current.wechat = { ...current.wechat, ...asWechat(ctx.payload.wechat) }
         }, ctx.payload.expectedRevision)
         return {
           data: { revision: this.env.settings.get().revision },
           suppressTrace: true,
           events: [this.traceEvent(ctx.actor, ctx.now, 'config.set', summarizePatch(patch))],
         }
+      },
+    })
+    this.env.bus.register({
+      op: 'wechat.login.start', capability: 'config.write', write: false, schema: obj({}),
+      execute: async () => {
+        if (this.env.wechat === undefined) throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', '微信 ClawBot 服务不可用')
+        return { data: await this.env.wechat.beginQrLogin(), events: [] }
+      },
+    })
+    this.env.bus.register({
+      op: 'wechat.login.poll', capability: 'config.write', write: false, schema: obj({ qrcode: str({ min: 1, max: 500 }), verifyCode: str({ max: 20 }).default('') }),
+      execute: async (ctx) => {
+        if (this.env.wechat === undefined) throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', '微信 ClawBot 服务不可用')
+        return { data: await this.env.wechat.pollQrLogin(ctx.payload.qrcode, ctx.payload.verifyCode), events: [] }
+      },
+    })
+    this.env.bus.register({
+      op: 'wechat.reconnect', capability: 'config.write', write: false, schema: obj({}),
+      execute: async () => {
+        if (this.env.wechat === undefined) throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', '微信 ClawBot 服务不可用')
+        await this.env.wechat.reconnect()
+        return { data: { ok: true }, events: [] }
+      },
+    })
+    this.env.bus.register({
+      op: 'wechat.testHelp', capability: 'config.write', write: false, schema: obj({}),
+      execute: async () => {
+        if (this.env.wechat === undefined) throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', '微信 ClawBot 服务不可用')
+        return { data: await this.env.wechat.sendTestHelp(), events: [] }
+      },
+    })
+    this.env.bus.register({
+      op: 'wechat.logout', capability: 'config.write', write: false, schema: obj({}),
+      execute: async () => {
+        if (this.env.wechat === undefined) throw new (await import('../contracts/errors.js')).VeneryError('INTERNAL', '微信 ClawBot 服务不可用')
+        await this.env.wechat.logout()
+        return { data: { ok: true }, events: [] }
       },
     })
     this.syncSavedModels()
@@ -181,16 +217,6 @@ function summarizePatch(patch: Record<string, unknown>): string {
   return keys.length === 0 ? '无变更' : keys.join(', ')
 }
 
-function asModels(input: Record<string, unknown>): Record<string, { provider: string; model: string }> {
-  const output: Record<string, { provider: string; model: string }> = {}
-  for (const [role, value] of Object.entries(input)) {
-    if (typeof value !== 'object' || value === null) continue
-    const record = value as Record<string, unknown>
-    if (typeof record.provider !== 'string' || typeof record.model !== 'string') continue
-    output[role] = { provider: record.provider, model: record.model }
-  }
-  return output
-}
 
 function asStrings(input: Record<string, unknown>): Record<string, string> {
   const output: Record<string, string> = {}
@@ -269,23 +295,26 @@ function asAgents(input: Record<string, unknown>, current: import('../contracts/
     maxAutomationAgents: Math.round(numberOr(input.maxAutomationAgents, current.maxAutomationAgents, 0, 32)),
     enableAgents: boolOr(input.enableAgents, current.enableAgents),
     timeoutMs: {
-      commander: Math.round(numberOr(timeout.commander, current.timeoutMs.commander, 10_000, 3_600_000)),
-      staff: Math.round(numberOr(timeout.staff, current.timeoutMs.staff, 10_000, 3_600_000)),
-      specialist: Math.round(numberOr(timeout.specialist, current.timeoutMs.specialist, 10_000, 3_600_000)),
-      qa: Math.round(numberOr(timeout.qa, current.timeoutMs.qa, 10_000, 3_600_000)),
+      commander: Math.round(numberOr(timeout.commander, current.timeoutMs.commander, 10_000, 86_400_000)),
+      staff: Math.round(numberOr(timeout.staff, current.timeoutMs.staff, 10_000, 86_400_000)),
+      specialist: Math.round(numberOr(timeout.specialist, current.timeoutMs.specialist, 10_000, 86_400_000)),
+      qa: Math.round(numberOr(timeout.qa, current.timeoutMs.qa, 10_000, 86_400_000)),
     },
-    maxStepsPerSpecialist: Math.round(numberOr(input.maxStepsPerSpecialist, current.maxStepsPerSpecialist, 1, 200)),
-    maxMinutesPerSpecialist: Math.round(numberOr(input.maxMinutesPerSpecialist, current.maxMinutesPerSpecialist, 1, 1440)),
+    maxStepsPerSpecialist: Math.round(numberOr(input.maxStepsPerSpecialist, current.maxStepsPerSpecialist, 1, 1000)),
+    maxMinutesPerSpecialist: Math.round(numberOr(input.maxMinutesPerSpecialist, current.maxMinutesPerSpecialist, 1, 2880)),
+    maxCommandsPerSpecialist: Math.round(numberOr(input.maxCommandsPerSpecialist, current.maxCommandsPerSpecialist, 1, 2000)),
+    maxTokensPerSpecialist: Math.round(numberOr(input.maxTokensPerSpecialist, current.maxTokensPerSpecialist, 1000, 5_000_000)),
+    maxReworkDepth: Math.round(numberOr(input.maxReworkDepth, current.maxReworkDepth, 0, 5)),
+    maxQaNoConclusionAttempts: Math.round(numberOr(input.maxQaNoConclusionAttempts, current.maxQaNoConclusionAttempts, 1, 5)),
   }
 }
 
 function asSecurity(input: Record<string, unknown>): Partial<import('../contracts/config.js').SecuritySettings> {
-  const output: Partial<import('../contracts/config.js').SecuritySettings> = {
-    commandMode: input.commandMode === 'host' ? 'host' : 'sandbox',
-    commandTimeoutMs: Math.round(numberOr(input.commandTimeoutMs, 300_000, 1000, 3_600_000)),
-    allowDockerFull: boolOr(input.allowDockerFull, true),
-    allowSudoListing: boolOr(input.allowSudoListing, true),
-  }
+  const output: Partial<import('../contracts/config.js').SecuritySettings> = {}
+  if (input.commandMode !== undefined) output.commandMode = input.commandMode === 'sandbox' ? 'sandbox' : 'host'
+  if (input.commandTimeoutMs !== undefined) output.commandTimeoutMs = Math.round(numberOr(input.commandTimeoutMs, 3_600_000, 0, 86_400_000))
+  if (input.allowDockerFull !== undefined) output.allowDockerFull = boolOr(input.allowDockerFull, true)
+  if (input.allowSudoListing !== undefined) output.allowSudoListing = boolOr(input.allowSudoListing, true)
   if (typeof input.extraExecutables === 'object' && input.extraExecutables !== null) {
     const extra: Record<string, string[]> = {}
     for (const [role, value] of Object.entries(input.extraExecutables)) {
@@ -297,44 +326,48 @@ function asSecurity(input: Record<string, unknown>): Partial<import('../contract
 }
 
 function asExploration(input: Record<string, unknown>): Partial<import('../contracts/config.js').ExplorationSettings> {
-  return {
-    frontierLimit: Math.round(numberOr(input.frontierLimit, 200, 1, 1000)),
-    autoExpand: boolOr(input.autoExpand, true),
-    riskCeiling: Math.round(numberOr(input.riskCeiling, 5, 0, 5)),
-  }
+  const output: Partial<import('../contracts/config.js').ExplorationSettings> = {}
+  if (input.frontierLimit !== undefined) output.frontierLimit = Math.round(numberOr(input.frontierLimit, 200, 1, 1000))
+  if (input.autoExpand !== undefined) output.autoExpand = boolOr(input.autoExpand, true)
+  if (input.riskCeiling !== undefined) output.riskCeiling = Math.round(numberOr(input.riskCeiling, 5, 0, 5))
+  if (input.autoApproveRisk !== undefined) output.autoApproveRisk = Math.round(numberOr(input.autoApproveRisk, 1, 0, 5))
+  if (input.parallelBatchMax !== undefined) output.parallelBatchMax = Math.round(numberOr(input.parallelBatchMax, 4, 1, 8))
+  if (input.maxInlineCandidatesPerNode !== undefined) output.maxInlineCandidatesPerNode = Math.round(numberOr(input.maxInlineCandidatesPerNode, 5, 1, 20))
+  if (input.staffReviewEnabled !== undefined) output.staffReviewEnabled = boolOr(input.staffReviewEnabled, true)
+  if (input.staffReviewBatchMax !== undefined) output.staffReviewBatchMax = Math.round(numberOr(input.staffReviewBatchMax, 4, 1, 12))
+  return output
 }
 
 function asMemory(input: Record<string, unknown>): Partial<import('../contracts/config.js').MemorySettings> {
-  return {
-    maxEntries: Math.round(numberOr(input.maxEntries, 20, 1, 100)),
-    maxChars: Math.round(numberOr(input.maxChars, 4000, 200, 4000)),
-  }
+  const output: Partial<import('../contracts/config.js').MemorySettings> = {}
+  if (input.maxEntries !== undefined) output.maxEntries = Math.round(numberOr(input.maxEntries, 20, 1, 100))
+  if (input.maxChars !== undefined) output.maxChars = Math.round(numberOr(input.maxChars, 4000, 200, 4000))
+  return output
 }
 
 function asReport(input: Record<string, unknown>): Partial<import('../contracts/config.js').ReportSettings> {
-  return {
-    titlePrefix: stringOr(input.titlePrefix, '红队评估报告').slice(0, 200),
-    footer: stringOr(input.footer, '').slice(0, 4000),
-    language: stringOr(input.language, 'zh') === 'en' ? 'en' : 'zh',
-    includeEvidence: boolOr(input.includeEvidence, true),
-  }
+  const output: Partial<import('../contracts/config.js').ReportSettings> = {}
+  if (input.titlePrefix !== undefined) output.titlePrefix = stringOr(input.titlePrefix, '红队评估报告').slice(0, 200)
+  if (input.footer !== undefined) output.footer = stringOr(input.footer, '').slice(0, 4000)
+  if (input.language !== undefined) output.language = stringOr(input.language, 'zh') === 'en' ? 'en' : 'zh'
+  if (input.includeEvidence !== undefined) output.includeEvidence = boolOr(input.includeEvidence, true)
+  return output
 }
 
 function asAppearance(input: Record<string, unknown>): Partial<import('../contracts/config.js').AppearanceSettings> {
-  const accent = /^#[0-9a-fA-F]{6}$/.test(stringOr(input.accent, '')) ? stringOr(input.accent, '') : undefined
-  const accent2 = /^#[0-9a-fA-F]{6}$/.test(stringOr(input.accent2, '')) ? stringOr(input.accent2, '') : undefined
-  const density = stringOr(input.density, 'normal')
-  return {
-    ...(accent === undefined ? {} : { accent }),
-    ...(accent2 === undefined ? {} : { accent2 }),
-    scanlines: boolOr(input.scanlines, true),
-    grid: boolOr(input.grid, true),
-    minimap: boolOr(input.minimap, true),
-    labels: boolOr(input.labels, true),
-    density: density === 'compact' || density === 'comfortable' ? density : 'normal',
-  }
+  const output: Partial<import('../contracts/config.js').AppearanceSettings> = {}
+  if (input.accent !== undefined) { const accent = stringOr(input.accent, ''); if (/^#[0-9a-fA-F]{6}$/.test(accent)) output.accent = accent }
+  if (input.accent2 !== undefined) { const accent2 = stringOr(input.accent2, ''); if (/^#[0-9a-fA-F]{6}$/.test(accent2)) output.accent2 = accent2 }
+  if (input.scanlines !== undefined) output.scanlines = boolOr(input.scanlines, true)
+  if (input.grid !== undefined) output.grid = boolOr(input.grid, true)
+  if (input.minimap !== undefined) output.minimap = boolOr(input.minimap, true)
+  if (input.labels !== undefined) output.labels = boolOr(input.labels, true)
+  if (input.graphAnimation !== undefined) output.graphAnimation = input.graphAnimation === 'off' || input.graphAnimation === 'subtle' || input.graphAnimation === 'full' ? input.graphAnimation : 'full'
+  if (input.density !== undefined) output.density = input.density === 'compact' || input.density === 'comfortable' ? input.density : 'normal'
+  if (input.traceLimit !== undefined) output.traceLimit = Math.round(numberOr(input.traceLimit, 500, 100, 5000))
+  if (input.followTheme !== undefined) output.followTheme = boolOr(input.followTheme, false)
+  return output
 }
-
 
 function asTiers(input: Record<string, unknown>): Record<string, import('../contracts/config.js').ModelTierSetting> {
   const output: Record<string, import('../contracts/config.js').ModelTierSetting> = {}
@@ -523,4 +556,23 @@ function asCapability(input: Record<string, unknown>): import('../../shared/capa
 /** Effective defaults shown in Prompt Center when a field has not been saved. */
 export function defaultPromptSettings(_settings: import('../contracts/config.js').VenerySettings): import('../contracts/config.js').PromptSettings {
   return JSON.parse(JSON.stringify(DEFAULT_PROMPTS)) as import('../contracts/config.js').PromptSettings
+}
+
+
+function asWechat(input: Record<string, unknown>): Partial<import('../contracts/config.js').WeChatSettings> {
+  const output: Partial<import('../contracts/config.js').WeChatSettings> = {}
+  if (input.enabled !== undefined) output.enabled = input.enabled === true
+  if (input.baseUrl !== undefined) output.baseUrl = stringOr(input.baseUrl, 'https://ilinkai.weixin.qq.com').slice(0, 300)
+  if (input.botId !== undefined) output.botId = stringOr(input.botId, '').slice(0, 200)
+  if (input.ilinkUserId !== undefined) output.ilinkUserId = stringOr(input.ilinkUserId, '').slice(0, 200)
+  if (input.defaultTo !== undefined) output.defaultTo = stringOr(input.defaultTo, '').slice(0, 200)
+  if (input.projectId !== undefined) output.projectId = stringOr(input.projectId, '').slice(0, 200)
+  if (input.lastError !== undefined) output.lastError = stringOr(input.lastError, '').slice(0, 1000)
+  if (input.boundAt !== undefined) output.boundAt = numberOr(input.boundAt, 0, 0, 9_000_000_000_000)
+  if (input.bridgeStatus !== undefined) output.bridgeStatus = input.bridgeStatus === 'online' || input.bridgeStatus === 'connecting' || input.bridgeStatus === 'awaiting_first_message' || input.bridgeStatus === 'degraded' || input.bridgeStatus === 'disabled' || input.bridgeStatus === 'binding' || input.bridgeStatus === 'unbound' ? input.bridgeStatus : 'unbound'
+  if (input.lastPollAt !== undefined) output.lastPollAt = numberOr(input.lastPollAt, 0, 0, 9_000_000_000_000)
+  if (input.lastMessageAt !== undefined) output.lastMessageAt = numberOr(input.lastMessageAt, 0, 0, 9_000_000_000_000)
+  if (input.lastSendAt !== undefined) output.lastSendAt = numberOr(input.lastSendAt, 0, 0, 9_000_000_000_000)
+  if (input.helpDeliveredAt !== undefined) output.helpDeliveredAt = numberOr(input.helpDeliveredAt, 0, 0, 9_000_000_000_000)
+  return output
 }

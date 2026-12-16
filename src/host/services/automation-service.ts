@@ -35,10 +35,67 @@ const SEVERITY_RANK: Record<string, number> = { info: 1, low: 2, medium: 3, high
 export class AutomationService {
   private readonly env: ServiceEnv
   private readonly tasks: import('./task-service.js').TaskService
+  private intervalTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly intervalLastFired = new Map<string, number>()
 
   constructor(env: ServiceEnv, tasks: import('./task-service.js').TaskService) {
     this.env = env
     this.tasks = tasks
+  }
+
+  start(): void { this.scheduleInterval() }
+
+  private scheduleInterval(): void {
+    if (this.intervalTimer !== null) return
+    this.intervalTimer = setTimeout(() => {
+      this.intervalTimer = null
+      void this.fireIntervals().finally(() => { if (this.intervalTimer === null) this.scheduleInterval() })
+    }, 15_000)
+    this.intervalTimer.unref?.()
+  }
+
+  dispose(): void {
+    if (this.intervalTimer !== null) {
+      clearTimeout(this.intervalTimer)
+      this.intervalTimer = null
+    }
+  }
+
+  private async fireIntervals(): Promise<void> {
+    if (this.env.store.state.mission?.status !== 'running') return
+    const rules = this.env.settings.get().automation.rules.filter((rule) => rule.enabled && rule.eventType === 'interval.tick')
+    const now = this.env.clock.now()
+    for (const rule of rules) {
+      const intervalMs = rule.intervalMs ?? 60_000
+      const last = this.intervalLastFired.get(rule.id) ?? 0
+      if (now - last < intervalMs) continue
+      this.intervalLastFired.set(rule.id, now)
+      const entity = { kind: 'interval', id: rule.id, value: new Date(now).toISOString(), tags: [], severity: null, status: null }
+      if (!this.matches(rule, {} as AnyEvent, entity)) continue
+      const dedupeKey = `auto:${hashId([rule.id, 'interval', String(Math.floor(now / intervalMs)), rule.dedupeKey].join('|'))}`
+      if (this.env.store.state.automationFired.has(dedupeKey)) continue
+      const cooldownKey = `cd:${hashId(`${rule.id}|${rule.id}|interval.tick`)}`
+      const previous = this.env.store.state.automationFired.get(cooldownKey)
+      if (previous !== undefined && now - previous < rule.cooldownMs) continue
+      const requiresApproval = rule.requiresApproval || rule.riskLevel >= 2
+      const agentSpec = rule.agentSpec ?? (((rule.modelTier ?? '').length > 0 || rule.skills.length > 0 || rule.mcp.length > 0)
+        ? { name: '', prompt: '', skills: rule.skills, mcp: rule.mcp, tier: rule.modelTier ?? '' }
+        : undefined)
+      const system: Actor = { kind: 'system', id: 'system', name: '自动化', projectId: this.env.store.projectId, missionId: this.env.store.missionId }
+      await this.env.bus.dispatch('automation.fire', {
+        actor: system, projectId: this.env.store.projectId, missionId: this.env.store.missionId,
+        payload: {
+          ruleId: rule.id, dedupeKey, cooldownKey, depth: 1,
+          status: requiresApproval ? 'proposed' : 'approved',
+          title: render(rule.taskTemplate.titleTemplate, entity),
+          goal: render(rule.taskTemplate.goalTemplate, entity),
+          acceptance: render(rule.taskTemplate.acceptanceTemplate, entity),
+          role: rule.role, sourceEventId: `interval:${rule.id}:${Math.floor(now / intervalMs)}`,
+          ...(agentSpec === undefined ? {} : { agentSpec }),
+        },
+        idempotencyKey: `sys:automation:${dedupeKey}`,
+      }).catch((error: unknown) => { this.env.log('warn', 'automation interval fire failed', { error: String(error), ruleId: rule.id }) })
+    }
   }
 
   register(): void {

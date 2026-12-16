@@ -1,4 +1,4 @@
-import { h, useEffect, useState } from '../react.js'
+import { h, useEffect, useRef, useState } from '../react.js'
 import type { ReactNode } from 'react'
 import type { AutomationRule } from '../../shared/entities.js'
 import type { ConfigView, SettingsTab, UiState, UiStore } from '../store/ui-store.js'
@@ -8,11 +8,12 @@ import { ASSET_KIND_LABEL, AUTOMATION_EVENT_LABEL, SEVERITY_LABEL, roleLabel } f
 import { SPECIALIST_ROLE_KEYS, canonicalSpecialistRole } from '../../shared/specialist-roles.js'
 import { previewRoute, routeSummary } from '../model-routing-preview.js'
 import { CapabilityPanel } from './CapabilityPanel.js'
+import { WechatPanel } from './WechatPanel.js'
 
-const TABS: SettingsTab[] = ['operator', 'custom', 'models', 'roles', 'prompts', 'agents', 'capability', 'security', 'exploration', 'memory', 'report', 'automation', 'board', 'appearance']
+const TABS: SettingsTab[] = ['operator', 'custom', 'models', 'roles', 'prompts', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'security', 'exploration', 'memory', 'report', 'automation', 'board', 'appearance']
 const TAB_GROUPS: Array<{ id: string; label: string; icon: string; tabs: SettingsTab[] }> = [
   { id: 'identity', label: '身份与授权', icon: '◇', tabs: ['operator', 'security'] },
-  { id: 'models', label: '模型与 Agent', icon: '⬡', tabs: ['custom', 'models', 'roles', 'agents', 'capability', 'prompts'] },
+  { id: 'models', label: '模型与 Agent', icon: '⬡', tabs: ['custom', 'models', 'roles', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'prompts'] },
   { id: 'runtime', label: '运行与自动化', icon: '☰', tabs: ['exploration', 'automation'] },
   { id: 'content', label: '内容与报告', icon: '▤', tabs: ['memory', 'board', 'report'] },
   { id: 'system', label: '界面与系统', icon: '▣', tabs: ['appearance'] },
@@ -26,6 +27,7 @@ const TAB_DESC: Record<SettingsTab, string> = {
   prompts: '全部系统提示词、上下文与模板',
   agents: 'Agent 默认身份与运行时参数',
   capability: '技能目录、MCP 状态、角色挂载与 AI 自动配置',
+  wechat: '扫码对接微信 ClawBot，与总指挥实时对话',
   skills: '按专员角色配置默认技能',
   mcp: '按专员角色配置 MCP 服务名',
   exploration: '前沿上限、风险上限与自动扩展',
@@ -46,7 +48,7 @@ function confidenceLabel(value: number): string {
 }
 const TAB_LABEL: Record<SettingsTab, string> = {
   operator: '操作者身份', security: '命令与安全', custom: '模型注册表', models: '模型档位', roles: '角色路由', prompts: '提示词中心',
-  agents: 'Agent 默认配置', capability: '技能与 MCP', skills: '技能', mcp: 'MCP', exploration: '探索策略', memory: '记忆', report: '报告输出',
+  agents: 'Agent 默认配置', capability: '技能与 MCP', wechat: '微信 ClawBot', skills: '技能', mcp: 'MCP', exploration: '探索策略', memory: '记忆', report: '报告输出',
   automation: '自动化规则', board: '看板与会议', appearance: '外观与主题',
 }
 
@@ -150,12 +152,25 @@ export function SettingsDrawer({ state, store, t }: SettingsProps): ReactNode {
   const config = state.settings
   const [visited, setVisited] = useState<Set<SettingsTab>>(() => new Set([state.settingsTab]))
   const [dirty, setDirty] = useState(false)
+  const [draftRevision, setDraftRevision] = useState<number | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
+  const markDirty = (): void => {
+    setDirty((current) => { if (!current) setDraftRevision(state.settings?.revision ?? null); return true })
+  }
   useEffect(() => { setVisited((current) => current.has(state.settingsTab) ? current : new Set([...current, state.settingsTab])) }, [state.settingsTab])
-  useEffect(() => { setDirty(false) }, [state.settings?.revision])
+  const wasSavingRef = useRef(false)
+  useEffect(() => {
+    const saving = state.pending.has('config.set')
+    if (wasSavingRef.current && !saving && state.lastError === null) { setDirty(false); setDraftRevision(null) }
+    wasSavingRef.current = saving
+  }, [state.pending, state.lastError])
   const requestClose = (): void => { if (dirty) setConfirmClose(true); else store.closeSettings() }
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') requestClose() }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      if (confirmClose) setConfirmClose(false)
+      else requestClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
@@ -190,10 +205,16 @@ export function SettingsDrawer({ state, store, t }: SettingsProps): ReactNode {
           h('div', { className: 'v-settings-page-head' },
             h('h3', null, t(TAB_LABEL[state.settingsTab] as never)),
             h('p', null, TAB_DESC[state.settingsTab])),
-          h('div', { className: 'v-settings-page-body', onChange: () => setDirty(true), onInput: () => setDirty(true) },
+          h('div', { className: 'v-settings-page-body', onChange: markDirty, onInput: markDirty },
             config === null ? h(Empty, { text: t('common.loading') }) : TABS.filter((tab) => visited.has(tab)).map((tab) => h('div', {
               key: tab, className: 'v-settings-page', style: { display: tab === state.settingsTab ? 'block' : 'none' },
-            }, h(ErrorBoundary, null, h(SettingsPageContent, { tab, config, state, store, t })))))))))
+            }, h(ErrorBoundary, null, h(SettingsPageContent, { key: `${tab}:${dirty ? draftRevision ?? config.revision : config.revision}`, tab, config, state, store, t })))))))),
+    confirmClose ? h(Modal, {
+      title: '未保存修改', onClose: () => setConfirmClose(false),
+      actions: h('div', { className: 'v-inline' },
+        h(Button, { label: '继续编辑', onClick: () => setConfirmClose(false) }),
+        h(Button, { label: '放弃修改', variant: 'danger', onClick: () => { setConfirmClose(false); setDirty(false); setDraftRevision(null); store.closeSettings() } })),
+    }, h('p', null, '当前设置页有未保存修改，关闭后这些修改会丢失。')) : null)
 }
 
 function SettingsPageContent({ tab, config, state, store, t }: SettingsProps & { tab: SettingsTab; config: ConfigView }): ReactNode {
@@ -202,6 +223,7 @@ function SettingsPageContent({ tab, config, state, store, t }: SettingsProps & {
     case 'operator': return h(OperatorTab, { config, store, t })
     case 'agents': return h(AgentsTab, { config, store, t })
     case 'capability': return h(CapabilityPanel, { config, store, t })
+    case 'wechat': return h(WechatPanel, { config, store, t })
     case 'security': return h(SecurityTab, { config, store, t })
     case 'exploration': return h(ExplorationTab, { config, store, t })
     case 'report': return h(ReportTab, { config, store, t })
@@ -274,6 +296,10 @@ function AgentsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
     qa: String(config.agents.timeoutMs.qa),
     maxStepsPerSpecialist: String(config.agents.maxStepsPerSpecialist),
     maxMinutesPerSpecialist: String(config.agents.maxMinutesPerSpecialist),
+    maxCommandsPerSpecialist: String(config.agents.maxCommandsPerSpecialist),
+    maxTokensPerSpecialist: String(config.agents.maxTokensPerSpecialist),
+    maxReworkDepth: String(config.agents.maxReworkDepth),
+    maxQaNoConclusionAttempts: String(config.agents.maxQaNoConclusionAttempts),
   }))
   const [defaults, setDefaults] = useState<Record<string, { name: string; prompt: string; skills: string; mcp: string; tier: string }>>(() => {
     const initial: Record<string, { name: string; prompt: string; skills: string; mcp: string; tier: string }> = {}
@@ -312,6 +338,10 @@ function AgentsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
         },
         maxStepsPerSpecialist: num(form.maxStepsPerSpecialist, config.agents.maxStepsPerSpecialist),
         maxMinutesPerSpecialist: num(form.maxMinutesPerSpecialist, config.agents.maxMinutesPerSpecialist),
+        maxCommandsPerSpecialist: num(form.maxCommandsPerSpecialist, config.agents.maxCommandsPerSpecialist),
+        maxTokensPerSpecialist: num(form.maxTokensPerSpecialist, config.agents.maxTokensPerSpecialist),
+        maxReworkDepth: num(form.maxReworkDepth, config.agents.maxReworkDepth),
+        maxQaNoConclusionAttempts: num(form.maxQaNoConclusionAttempts, config.agents.maxQaNoConclusionAttempts),
       },
     })
   }
@@ -327,9 +357,14 @@ function AgentsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
       h(Field, { label: '参谋' }, h(TextInput, { value: form.staff, onChange: (value) => setForm({ ...form, staff: value }), ariaLabel: '参谋超时' })),
       h(Field, { label: '专员' }, h(TextInput, { value: form.specialist, onChange: (value) => setForm({ ...form, specialist: value }), ariaLabel: '专员超时' })),
       h(Field, { label: 'QA' }, h(TextInput, { value: form.qa, onChange: (value) => setForm({ ...form, qa: value }), ariaLabel: 'QA 超时' }))),
-    h('div', { className: 'v-inline' },
-      h(Field, { label: '专员最大步数' }, h(TextInput, { value: form.maxStepsPerSpecialist, onChange: (value) => setForm({ ...form, maxStepsPerSpecialist: value }), ariaLabel: '最大步数' })),
-      h(Field, { label: '专员最大分钟' }, h(TextInput, { value: form.maxMinutesPerSpecialist, onChange: (value) => setForm({ ...form, maxMinutesPerSpecialist: value }), ariaLabel: '最大分钟' }))),
+    h(SectionTitle, { text: '专员 Task 预算（新建 Task 默认值）' }),
+    h('div', { className: 'v-form-grid' },
+      h(Field, { label: '专员最大步数（1-1000）' }, h(TextInput, { value: form.maxStepsPerSpecialist, onChange: (value) => setForm({ ...form, maxStepsPerSpecialist: value }), ariaLabel: '最大步数' })),
+      h(Field, { label: '专员最大分钟（1-2880）' }, h(TextInput, { value: form.maxMinutesPerSpecialist, onChange: (value) => setForm({ ...form, maxMinutesPerSpecialist: value }), ariaLabel: '最大分钟' })),
+      h(Field, { label: '专员最大命令数（1-2000）' }, h(TextInput, { value: form.maxCommandsPerSpecialist, onChange: (value) => setForm({ ...form, maxCommandsPerSpecialist: value }), ariaLabel: '最大命令数' })),
+      h(Field, { label: '专员最大 Tokens（1k-5M）' }, h(TextInput, { value: form.maxTokensPerSpecialist, onChange: (value) => setForm({ ...form, maxTokensPerSpecialist: value }), ariaLabel: '最大 Tokens' })),
+      h(Field, { label: '最大返工轮次（0-5）' }, h(TextInput, { value: form.maxReworkDepth, onChange: (value) => setForm({ ...form, maxReworkDepth: value }), ariaLabel: '最大返工轮次' })),
+      h(Field, { label: 'QA 无结论上限（1-5）' }, h(TextInput, { value: form.maxQaNoConclusionAttempts, onChange: (value) => setForm({ ...form, maxQaNoConclusionAttempts: value }), ariaLabel: 'QA 无结论上限' }))),
     h(SectionTitle, { text: '专员默认配置（新建 Agent 时应用）' }),
     ...SPECIALIST_ROLE_KEYS.map((role) => {
       const row = defaults[role]
@@ -351,7 +386,7 @@ function AgentsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
 
 function SecurityTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
   const [form, setForm] = useState(() => ({
-    commandMode: config.security.commandMode ?? 'sandbox',
+    commandMode: config.security.commandMode ?? 'host',
     commandTimeoutMs: String(config.security.commandTimeoutMs),
 
   }))
@@ -373,7 +408,8 @@ function SecurityTab({ config, store, t }: { config: ConfigView; store: UiStore;
     h('p', { className: 'v-muted' }, form.commandMode === 'host'
       ? '跟随主机：DSH 以哪个系统用户运行，就拥有该用户能执行的全部命令权限。'
       : '沙箱：只允许 Docker，可下载镜像、创建/运行容器、在容器内以 root 安装和执行命令；禁止任何宿主目录挂载、特权容器和宿主命名空间。'),
-    h(Field, { label: '命令超时（毫秒）' }, h(TextInput, { value: form.commandTimeoutMs, onChange: (value) => setForm({ ...form, commandTimeoutMs: value }), ariaLabel: '命令超时' })),
+    h(Field, { label: '命令超时（毫秒；0 = 不超时，最大 86400000）' }, h(TextInput, { value: form.commandTimeoutMs, onChange: (value) => setForm({ ...form, commandTimeoutMs: value }), ariaLabel: '命令超时' })),
+    h(Check, { label: '不限制命令超时（等同于 0，适合长时间扫描）', checked: Number(form.commandTimeoutMs) === 0, onChange: (value: boolean) => setForm({ ...form, commandTimeoutMs: value ? '0' : String(config.security.commandTimeoutMs || 3_600_000) }) }),
     h(Button, { label: t('settings.save'), variant: 'primary', onClick: save, state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, 'config.set'), disabledReason: null } }))
 }
 
@@ -382,15 +418,25 @@ function ExplorationTab({ config, store, t }: { config: ConfigView; store: UiSto
     frontierLimit: String(config.exploration.frontierLimit),
     riskCeiling: String(config.exploration.riskCeiling),
     autoExpand: config.exploration.autoExpand,
+    autoApproveRisk: String(config.exploration.autoApproveRisk),
+    parallelBatchMax: String(config.exploration.parallelBatchMax),
+    maxInlineCandidatesPerNode: String(config.exploration.maxInlineCandidatesPerNode),
+    staffReviewEnabled: config.exploration.staffReviewEnabled,
+    staffReviewBatchMax: String(config.exploration.staffReviewBatchMax),
   }))
   return h('div', null,
     h('p', { className: 'v-muted' }, 'frontier 上限、风险上限与是否自动扩展探索。'),
     h('div', { className: 'v-inline' },
       h(Field, { label: '前沿上限' }, h(TextInput, { value: form.frontierLimit, onChange: (value) => setForm({ ...form, frontierLimit: value }), ariaLabel: '前沿上限' })),
-      h(Field, { label: '风险上限 0..5' }, h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: '风险上限' }))),
+      h(Field, { label: '风险上限 0..5' }, h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: '风险上限' })),
+      h(Field, { label: '自动批准风险 0..5' }, h(TextInput, { value: form.autoApproveRisk, onChange: (value) => setForm({ ...form, autoApproveRisk: value }), ariaLabel: '自动批准风险' })),
+      h(Field, { label: '并行批次上限' }, h(TextInput, { value: form.parallelBatchMax, onChange: (value) => setForm({ ...form, parallelBatchMax: value }), ariaLabel: '并行批次上限' })),
+      h(Field, { label: '每节点候选卡上限' }, h(TextInput, { value: form.maxInlineCandidatesPerNode, onChange: (value) => setForm({ ...form, maxInlineCandidatesPerNode: value }), ariaLabel: '每节点候选卡上限' })),
+      h(Field, { label: '参谋评审批次上限' }, h(TextInput, { value: form.staffReviewBatchMax, onChange: (value) => setForm({ ...form, staffReviewBatchMax: value }), ariaLabel: '参谋评审批次上限' }))),
+    h(Check, { label: '允许参谋为目标补充候选动作', checked: form.staffReviewEnabled, onChange: (value) => setForm({ ...form, staffReviewEnabled: value }) }),
     h(Check, { label: '自动扩展探索前沿', checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
     h('div', { className: 'v-form-actions' },
-      h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand } } })))
+      h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand, autoApproveRisk: num(form.autoApproveRisk, config.exploration.autoApproveRisk), parallelBatchMax: num(form.parallelBatchMax, config.exploration.parallelBatchMax), maxInlineCandidatesPerNode: num(form.maxInlineCandidatesPerNode, config.exploration.maxInlineCandidatesPerNode), staffReviewEnabled: form.staffReviewEnabled, staffReviewBatchMax: num(form.staffReviewBatchMax, config.exploration.staffReviewBatchMax) } } })))
 }
 
 function ReportTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
@@ -417,6 +463,7 @@ function AppearanceTab({ config, store, t }: { config: ConfigView; store: UiStor
       h(Check, { label: '导航小地图', checked: form.minimap, onChange: (value) => setForm({ ...form, minimap: value }) }),
       h(Check, { label: '节点标签', checked: form.labels, onChange: (value) => setForm({ ...form, labels: value }) }),
       h(Check, { label: '跟随 DSH 主题', checked: form.followTheme === true, onChange: (value) => setForm({ ...form, followTheme: value }) })),
+    h(Field, { label: '图谱动画' }, h('select', { className: 'v-select', value: form.graphAnimation ?? 'full', onChange: (event: { target: { value: string } }) => setForm({ ...form, graphAnimation: event.target.value === 'off' ? 'off' : event.target.value === 'subtle' ? 'subtle' : 'full' }) }, h('option', { value: 'off' }, '关闭'), h('option', { value: 'subtle' }, '轻微'), h('option', { value: 'full' }, '完整'))),
     h(Field, { label: '密度' }, h('select', { className: 'v-select', value: form.density, onChange: (event: { target: { value: string } }) => setForm({ ...form, density: event.target.value === 'compact' ? 'compact' : event.target.value === 'comfortable' ? 'comfortable' : 'normal' }) },
       h('option', { value: 'compact' }, '紧凑'), h('option', { value: 'normal' }, '标准'), h('option', { value: 'comfortable' }, '宽松'))),
     h(Field, { label: '轨迹显示上限（100–5000）' }, h(TextInput, { value: String(form.traceLimit ?? 500), onChange: (value) => setForm({ ...form, traceLimit: Math.max(100, Math.min(5000, Number.parseInt(value, 10) || 500)) }), ariaLabel: '轨迹显示上限' })),
@@ -688,8 +735,8 @@ function ModelsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
 
 
 function RolesTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
-  const [prompts, setPrompts] = useState<Record<string, string>>(() => ({ ...config.rolePrompts }))
-  const [common, setCommon] = useState(config.commonPrompt ?? '')
+  const [prompts, setPrompts] = useState<Record<string, string>>(() => ({ ...config.prompts.coreRoles }))
+  const [common, setCommon] = useState(config.prompts.common)
   return h('div', null,
     h('p', { className: 'v-muted' }, '角色硬约束不可覆盖；这里只追加指引。'),
     h(SectionTitle, { text: '通用指引（所有角色）' }),
@@ -706,7 +753,7 @@ function RolesTab({ config, store, t }: { config: ConfigView; store: UiStore; t:
     h(Button, {
       label: t('settings.save'),
       variant: 'primary',
-      onClick: () => { void store.saveConfig({ rolePrompts: prompts, commonPrompt: common }) },
+      onClick: () => { void store.saveConfig({ prompts: { ...config.prompts, common, coreRoles: prompts } }) },
       state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, 'config.set'), disabledReason: null },
     }))
 }
@@ -834,6 +881,7 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
   const [acceptance, setAcceptance] = useState('给出 commandId 与结论')
   const [risk, setRisk] = useState('1')
   const [cooldown, setCooldown] = useState('45')
+  const [interval, setInterval] = useState('60')
   const [modelTier, setModelTier] = useState('')
   const [depth, setDepth] = useState('2')
   const [filterKind, setFilterKind] = useState('')
@@ -887,6 +935,7 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
     h(Field, { label: t('settings.automation.acceptanceTemplate') }, h(TextInput, { value: acceptance, onChange: setAcceptance, ariaLabel: t('settings.automation.acceptanceTemplate') })),
     h('div', { className: 'v-inline' },
       h(Field, { label: '冷却（秒）' }, h(TextInput, { value: cooldown, onChange: setCooldown, ariaLabel: '冷却秒' })),
+      h(Field, { label: '间隔（秒，interval.tick 用）' }, h(TextInput, { value: interval, onChange: setInterval, ariaLabel: '间隔秒' })),
       h(Field, { label: '递归上限' }, h(TextInput, { value: depth, onChange: setDepth, ariaLabel: '递归上限' })),
       h(Field, { label: '过滤资产类型' }, h('select', {
         className: 'v-select', value: filterKind, ariaLabel: '过滤类型',
@@ -918,6 +967,7 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
           skills: skills.split(',').map((item) => item.trim()).filter(Boolean),
           mcp: mcp.split(',').map((item) => item.trim()).filter(Boolean),
           cooldownMs: Math.max(0, Number.parseInt(cooldown, 10) || 0) * 1000,
+          intervalMs: Math.max(1, Number.parseInt(interval, 10) || 60) * 1000,
           dedupeKey: '',
           requiresApproval,
           maxAutomationDepth: Math.max(0, Math.min(10, Number.parseInt(depth, 10) || 0)),

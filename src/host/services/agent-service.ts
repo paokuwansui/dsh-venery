@@ -42,6 +42,7 @@ export class AgentService {
         if (agent.core) throw conflict('常设席位不能停止', { agentId: agent.id })
         if (agent.status === 'offboarded') throw conflict('Agent 已离岗')
         const events: UnsequencedEvent[] = []
+        const runId = agent.currentRunId ?? undefined
         const task = agent.currentTaskId === null ? undefined : state.tasks.get(agent.currentTaskId)
         if (task !== undefined && task.status === 'running') {
           events.push({
@@ -56,7 +57,7 @@ export class AgentService {
           actor: ctx.actor,
         })
         return { data: { agentId: agent.id, stopped: true }, events, after: async () => {
-          this.env.hooks.stopAgent(agent.id, ctx.payload.reason)
+          this.env.hooks.stopAgent(agent.id, ctx.payload.reason, runId)
         } }
       },
     })

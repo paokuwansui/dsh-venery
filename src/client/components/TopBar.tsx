@@ -19,9 +19,11 @@ export interface TopBarProps {
   onNewProject: () => void
   onEditScope: () => void
   onDeleteProject: () => void
+  auditOpen: boolean
+  onOpenAudit: () => void
 }
 
-function TopIcon({ name }: { name: 'plus' | 'edit' | 'trash' | 'full' | 'export' | 'pause' | 'play' | 'settings' }): ReactNode {
+function TopIcon({ name }: { name: 'plus' | 'edit' | 'trash' | 'full' | 'export' | 'pause' | 'play' | 'settings' | 'audit' }): ReactNode {
   const paths: Record<string, string> = {
     plus: 'M8 3v10M3 8h10',
     edit: 'M3 13l1-4 7-7 3 3-7 7-4 1z',
@@ -32,10 +34,11 @@ function TopIcon({ name }: { name: 'plus' | 'edit' | 'trash' | 'full' | 'export'
     play: 'M6 4l7 4-7 4z',
     settings: 'M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 2v2M8 12v2M2 8h2M12 8h2M3.8 3.8l1.4 1.4M10.8 10.8l1.4 1.4M12.2 3.8l-1.4 1.4M5.2 10.8l-1.4 1.4',
   }
+  if (name === 'audit') return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, h('path', { d: 'M2 8s2.5-4 6-4 6 4 6 4-2.5 4-6 4S2 8 2 8z' }), h('circle', { cx: 8, cy: 8, r: 2 }))
   return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, h('path', { d: paths[name] ?? '' }))
 }
 
-export function TopBar({ state, store, t, onNewProject, onEditScope, onDeleteProject }: TopBarProps): ReactNode {
+export function TopBar({ state, store, t, onNewProject, onEditScope, onDeleteProject, auditOpen, onOpenAudit }: TopBarProps): ReactNode {
   const paused = state.runtime.status === 'paused'
   const projectOptions = state.projects.map((project) => ({ value: project.id, label: project.name }))
   return h('header', { className: 'v-top' },
@@ -95,6 +98,7 @@ export function TopBar({ state, store, t, onNewProject, onEditScope, onDeletePro
     h('div', { className: 'v-group v-actions', role: 'group', 'aria-label': '项目与视图操作' },
       h(Button, { label: t('view.assets'), onClick: () => store.setView('assets'), active: state.view === 'assets', variant: 'ghost' }),
       h(Button, { label: t('view.exploration'), onClick: () => store.setView('exploration'), active: state.view === 'exploration', variant: 'ghost' }),
+      h(Button, { label: '审计', title: '角色审计：查看总指挥/参谋/QA/专员从创建到生命周期结束的完整上下文', leadingIcon: h(TopIcon, { name: 'audit' }), variant: 'ghost', active: auditOpen, onClick: onOpenAudit, auditTrigger: true, state: { visible: state.project !== null, enabled: state.project !== null, loading: false, disabledReason: null } }),
       h(Button, { label: t('view.fullscreen'), title: t('view.fullscreen'), leadingIcon: h(TopIcon, { name: 'full' }), iconOnly: true, onClick: () => store.setFullscreen(!state.fullscreen), state: selectFullscreen(state) }),
       h(Button, { label: t('view.export'), title: t('view.export'), leadingIcon: h(TopIcon, { name: 'export' }), iconOnly: true, onClick: () => { void store.exportGraph('json') }, state: selectExport(state) }),
       paused

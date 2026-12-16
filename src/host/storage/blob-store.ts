@@ -1,6 +1,6 @@
 /** Command output and artifact blobs. Only relative, whitelisted paths are exposed. */
 
-import { lstat, open, readFile, realpath } from 'node:fs/promises'
+import { appendFile, lstat, open, readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { MissionPaths } from './mission-store.js'
@@ -14,7 +14,7 @@ export interface BlobWriteResult {
   bytes: number
 }
 
-export type BlobDir = 'commands' | 'browser' | 'artifacts'
+export type BlobDir = 'commands' | 'browser' | 'artifacts' | 'runs'
 
 export class BlobStore {
   private readonly paths: MissionPaths
@@ -26,6 +26,7 @@ export class BlobStore {
   private dirOf(subdir: BlobDir): string {
     if (subdir === 'commands') return this.paths.commands
     if (subdir === 'browser') return this.paths.browser
+    if (subdir === 'runs') return this.paths.runs
     return this.paths.artifacts
   }
 
@@ -46,6 +47,26 @@ export class BlobStore {
       path: relative,
       sha256: createHash('sha256').update(buffer).digest('hex'),
       bytes: buffer.byteLength,
+    }
+  }
+
+  async append(subdir: BlobDir, name: string, data: string): Promise<{ path: string; bytes: number }> {
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new VeneryError('VALIDATION', '非法 blob 文件名')
+    await ensureDir(this.dirOf(subdir))
+    const absolute = join(this.dirOf(subdir), name)
+    await appendFile(absolute, data, 'utf8')
+    return { path: `${subdir}/${name}`, bytes: Buffer.byteLength(data, 'utf8') }
+  }
+
+  async stat(relative: string): Promise<{ bytes: number; exists: boolean }> {
+    const absolute = this.resolveSafe(relative)
+    try {
+      const info = await lstat(absolute)
+      if (info.isSymbolicLink()) return { bytes: 0, exists: false }
+      return { bytes: info.size, exists: true }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { bytes: 0, exists: false }
+      throw error
     }
   }
 

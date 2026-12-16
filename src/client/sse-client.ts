@@ -60,6 +60,9 @@ export class SseClient {
         // Malformed frames are ignored; the next gap triggers a snapshot.
       }
     })
+    source.addEventListener('heartbeat', () => {
+      this.armWatchdog()
+    })
     source.addEventListener('reset', (event) => {
       this.armWatchdog()
       try {

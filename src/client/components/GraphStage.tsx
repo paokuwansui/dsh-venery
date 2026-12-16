@@ -21,7 +21,7 @@ interface ContextMenuState {
   y: number
 }
 
-const ASSET_KINDS = ['all', 'root', 'domain', 'ip', 'cidr', 'service', 'url', 'endpoint', 'tech', 'cert', 'finding', 'asset']
+const ASSET_KINDS = ['all', 'root', 'domain', 'ip', 'cidr', 'service', 'url', 'endpoint', 'tech', 'cert', 'asset']
 const EDGE_STATUSES = ['all', 'candidate', 'active', 'known', 'dead', 'blocked']
 
 export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
@@ -50,15 +50,16 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
     } catch { return new Set() }
   })
   const [highlightKind, setHighlightKind] = useState<string | null>(() => {
-    try { return window.localStorage.getItem(`venery.highlight.${store.getSnapshot().projectId ?? ''}`) } catch { return null }
+    try { return window.localStorage.getItem(`venery.highlight.${store.getSnapshot().projectId ?? ''}.${store.getSnapshot().view}`) } catch { return null }
   })
-  const [stats, setStats] = useState<GraphStats>({ mode: 'assets', nodes: 0, edges: 0, alpha: 0 })
+  const [stats, setStats] = useState<GraphStats>({ mode: 'assets', nodes: 0, realNodes: 0, candidateCards: 0, edges: 0, alpha: 0, candidateActions: 0, activeActions: 0, knownActions: 0, deadActions: 0, blockedActions: 0, frontier: 0, findings: 0, affectedAssets: 0, unboundFindings: 0 })
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
   const fittedRef = useRef(false)
   const lastViewRef = useRef<string | null>(null)
   const projectIdRef = useRef<string | null>(state.projectId)
   const pendingSnapshotRef = useRef<GraphSnapshot | null>(null)
   const lastAssetCountRef = useRef<number>(0)
+  const previousViewRef = useRef(state.view)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -68,6 +69,11 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
     const renderer = new GraphCanvas(canvas, {
       onSelect: (kind, id) => {
         store.select(kind === 'edge' ? { kind: 'edge', id } : { kind: 'asset', id })
+        setMenu(null)
+      },
+      onClear: () => {
+        const selected = store.getSnapshot().selected
+        if (selected?.kind === 'asset' || selected?.kind === 'edge') store.select(null)
         setMenu(null)
       },
       onContextMenu: (kind, id, x, y) => {
@@ -150,6 +156,17 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
       highlightKind,
       foldedIds: [...collapsed],
       vulnAssetIds: [...new Set([...state.findings.values()].map((finding) => finding.assetId).filter((id) => id.length > 0))],
+      vulnCounts: Object.fromEntries([...state.findings.values()].reduce<Array<[string, number]>>((rows, finding) => {
+        if (finding.assetId.length > 0) {
+          const existing = rows.find(([id]) => id === finding.assetId)
+          if (existing !== undefined) existing[1] += 1
+          else rows.push([finding.assetId, 1])
+        }
+        return rows
+      }, [])),
+      findingCount: state.findings.size,
+      unboundFindingCount: [...state.findings.values()].filter((finding) => finding.assetId.length === 0).length,
+      maxInlineCandidates: state.settings?.exploration.maxInlineCandidatesPerNode ?? 5,
     })
     if (pendingSnapshotRef.current !== null && pendingSnapshotRef.current.mode === state.view) {
       if (renderer.restore(pendingSnapshotRef.current)) fittedRef.current = true
@@ -196,27 +213,45 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
 
   useEffect(() => {
     try {
-      const key = `venery.highlight.${state.projectId ?? ''}`
+      const key = `venery.highlight.${state.projectId ?? ''}.${state.view}`
       if (highlightKind === null) window.localStorage.removeItem(key)
       else window.localStorage.setItem(key, highlightKind)
     } catch {
       // Best-effort UI preference.
     }
-  }, [highlightKind, state.projectId])
+  }, [highlightKind, state.projectId, state.view])
 
   useEffect(() => {
     try {
-      setHighlightKind(window.localStorage.getItem(`venery.highlight.${state.projectId ?? ''}`))
+      setHighlightKind(window.localStorage.getItem(`venery.highlight.${state.projectId ?? ''}.${state.view}`))
     } catch {
       setHighlightKind(null)
     }
-  }, [state.projectId])
+  }, [state.projectId, state.view])
+
+  useEffect(() => {
+    if (highlightKind === null) return
+    if (state.view === 'assets') {
+      if (highlightKind !== '__vuln__' && ![...state.assets.values()].some((asset) => asset.kind === highlightKind)) setHighlightKind(null)
+    } else if (highlightKind !== 'action' && !(state.exploration?.nodes.some((node) => node.kind === highlightKind) ?? false)) {
+      setHighlightKind(null)
+    }
+  }, [highlightKind, state.view, state.assets, state.exploration])
+
+  useEffect(() => {
+    if (previousViewRef.current === state.view) return
+    previousViewRef.current = state.view
+    const selected = store.getSnapshot().selected
+    if (selected?.kind === 'asset' || selected?.kind === 'edge') store.select(null)
+    setMenu(null)
+  }, [state.view, store])
 
   useEffect(() => {
     const appearance = state.settings?.appearance
     if (appearance === undefined) return
     setLabels(appearance.labels)
     rendererRef.current?.setMinimap(appearance.minimap)
+    rendererRef.current?.setAnimationMode(appearance.graphAnimation ?? 'full')
   }, [state.settings?.appearance])
 
   useEffect(() => {
@@ -323,6 +358,17 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
         'aria-label': state.view === 'assets' ? t('view.assets') : t('view.exploration'),
         role: 'img',
         tabIndex: 0,
+        onKeyDown: (event: { key: string; shiftKey?: boolean; preventDefault: () => void }) => {
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            rendererRef.current?.selectRelative(1)
+          } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            rendererRef.current?.selectRelative(-1)
+          } else if (event.key === 'ContextMenu' || (event.shiftKey === true && event.key === 'F10')) {
+            if (rendererRef.current?.openContextForSelected() === true) event.preventDefault()
+          }
+        },
       }),
       (state.view === 'assets' ? state.assets.size === 0 : explorationEmpty(exploration))
         ? h('div', { className: 'v-graph-empty' }, h('strong', null, state.view === 'assets' ? '还没有登记资产' : '还没有探索节点'), h('span', null, state.view === 'assets' ? '信息收集专员执行 DNS、端口或指纹任务后，资产会出现在这里。' : '批准计划后，任务和可执行动作会出现在探索图中。'))
@@ -434,11 +480,16 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
           h('em', null, state.view === 'assets' ? '资产图谱 · 节点类型' : '探索图 · 节点 / 动作'),
           h('b', { className: 'v-legend-toggle' }, legendCollapsed ? '展开 ▸' : '折叠 ▾')),
         legendCollapsed ? null : h('div', { className: 'v-legend-body' },
+          h('div', { className: 'v-legend-stats' }, state.view === 'assets'
+            ? `资产 ${visibleAssets.length} · 关系 ${stats.edges} · 漏洞 ${stats.findings}（影响资产 ${stats.affectedAssets}，未绑定 ${stats.unboundFindings}）`
+            : `真实节点 ${stats.realNodes} · 候选动作 ${stats.candidateActions} · 前沿 ${stats.frontier} · 执行中 ${stats.activeActions}`),
           h('div', { className: 'v-legend-types' },
             legendKinds(state).map((kind) => {
               const count = state.view === 'assets'
-                ? [...state.assets.values()].filter((asset) => asset.kind === kind).length
-                : (state.exploration?.nodes ?? []).filter((node) => node.kind === kind).length
+                ? visibleAssets.filter((asset) => asset.kind === kind).length
+                : kind === 'action'
+                  ? stats.candidateActions
+                  : (state.exploration?.nodes ?? []).filter((node) => node.kind === kind).length
               return h('button', {
                 type: 'button', className: 'v-legend-type', key: kind,
                 'data-active': highlightKind === kind ? 'true' : 'false',
@@ -546,19 +597,6 @@ function AssetMenu({ state, store, t, id }: { state: UiState; store: UiStore; t:
       },
     }, `${t('common.copy')} ${asset.value.slice(0, 24)}`),
     h('button', {
-      key: 'task',
-      type: 'button',
-      role: 'menuitem',
-      onClick: () => {
-        void store.createTask({
-          title: `资产检查：${asset.value}`,
-          goal: `对 ${asset.value} 做授权范围内的只读核查，取证据`,
-          acceptance: '给出 commandId/节点证据或明确阻塞原因',
-          role: 'vuln',
-        })
-      },
-    }, '派 Task'),
-    h('button', {
       key: 'delete',
       type: 'button',
       role: 'menuitem',
@@ -646,6 +684,8 @@ function EdgeDetail({ state, store, t, id }: { state: UiState; store: UiStore; t
         relation.commandId.length === 0 ? null : h('dt', null, '命令'),
         relation.commandId.length === 0 ? null : h('dd', null, resolveEntity(state, 'command', relation.commandId)?.title ?? '执行记录')))
   }
+  const terminal = edge.status === 'dead' || edge.status === 'blocked'
+  const canMark = state.capabilities.includes('exploration.mark') && !terminal
   return h('div', { className: 'v-node-detail', role: 'region', 'aria-label': '探索边详情' },
     h('h4', null, actionText(edge)),
     h('dl', { className: 'v-kv' },
@@ -657,5 +697,5 @@ function EdgeDetail({ state, store, t, id }: { state: UiState; store: UiStore; t
       h('dt', null, '信息收益'), h('dd', null, `${edge.infoGain}/5`),
       h('dt', null, '置信度'), h('dd', null, `${Math.round(edge.confidence * 100)}%`)),
     h('div', { className: 'v-task-actions', style: { marginTop: '6px' } },
-      h(Button, { label: '死路', onClick: () => { void store.explorationMark(id, 'dead', 'ui') }, variant: 'ghost' })))
+      h(Button, { label: '死路', onClick: () => { void store.explorationMark(id, 'dead', 'human_marked_dead') }, variant: 'ghost', disabled: !canMark, disabledReason: !canMark ? t('reason.permission') : null })))
 }

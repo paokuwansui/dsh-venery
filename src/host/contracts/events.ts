@@ -65,6 +65,8 @@ export interface EventPayloads {
   'mission.updated': { missionId: MissionId; patch: MissionPatch }
   'plan.proposed': { plan: Plan }
   'plan.approved': { planId: string; approvedBy: string; approvedAt: EpochMs }
+  'plan.presented': { planId: string; presentedAt: EpochMs }
+  'plan.superseded': { planId: string; reason: string; supersededAt: EpochMs }
   'task.created': { task: Task }
   'task.approved': { taskId: TaskId; approvedBy: string; approvedAt: EpochMs; explorationEdgeId?: EdgeId | null }
   'task.ready': { taskId: TaskId }
@@ -73,7 +75,7 @@ export interface EventPayloads {
   'task.assigned': TaskAssignedPayload
   'task.submitted': { taskId: TaskId; evidence: TaskEvidence; summary: string }
   'task.accepted': { taskId: TaskId; by: string; note: string; acceptedAt: EpochMs }
-  'task.rejected': { taskId: TaskId; by: string; reason: string; reworkTaskId: TaskId | null }
+  'task.rejected': { taskId: TaskId; by: string; reason: string; reworkTaskId: TaskId | null; requiredEvidence?: string[]; suggestedRole?: string | null; recoverableBySameRole?: boolean; escalated?: boolean }
   'task.blocked': { taskId: TaskId; reason: string; pausedFromStatus: TaskStatus | null }
   'task.reopened': { taskId: TaskId; by: string; reason: string }
   'task.canceled': { taskId: TaskId; reason: string }
@@ -81,9 +83,9 @@ export interface EventPayloads {
   'agent.upserted': { agent: Agent }
   'agent.offboarded': { agentId: string; handoffId: string | null }
   'agent.run.started': { runId: RunId; agentId: string; role: string; taskId: TaskId | null; modelTier: string }
-  'agent.run.completed': { runId: RunId; text: string; usage: TokenUsageTotals }
-  'agent.run.failed': { runId: RunId; error: string }
-  'agent.run.timeout': { runId: RunId; timeoutMs: number }
+  'agent.run.completed': { runId: RunId; text: string; usage: TokenUsageTotals; artifact?: import('../../shared/entities.js').AgentRunArtifactMeta }
+  'agent.run.failed': { runId: RunId; error: string; artifact?: import('../../shared/entities.js').AgentRunArtifactMeta }
+  'agent.run.timeout': { runId: RunId; timeoutMs: number; artifact?: import('../../shared/entities.js').AgentRunArtifactMeta }
   'command.started': { commandId: CommandId; taskId: TaskId; agentId: string; command: string; purpose: string; startedAt: EpochMs }
   'command.finished': {
     commandId: CommandId
@@ -98,7 +100,7 @@ export interface EventPayloads {
   }
   'node.created': { asset: Asset }
   'node.updated': { asset: Asset }
-  'node.removed': { assetId: string; reason: string; kind?: string; value?: string }
+  'node.removed': { assetId: string; reason: string; kind?: string; value?: string; removedEdgeIds?: string[]; removedFindingIds?: string[] }
   'edge.created': { assetEdge: AssetEdge }
   'edge.updated': { assetEdge: AssetEdge }
   'edge.removed': { edgeId: string; reason: string }
@@ -114,6 +116,8 @@ export interface EventPayloads {
   'meeting.briefed': { meetingId: string; brief: MeetingBrief }
   'meeting.closed': { meetingId: string; decision: string; closedAt: EpochMs }
   'exploration.updated': { exploration: Exploration }
+  'exploration.patched': { patch: import('../../shared/entities.js').ExplorationPatch; baseVersion?: number }
+  'exploration.budgeted': { commands: number; tokens: number; steps: number }
   'automation.task_created': {
     ruleId: string
     eventId: EventId

@@ -65,15 +65,20 @@ const DONE_WRITABLE = new Set([
   'config.set', 'automation.upsert', 'automation.toggle',
   'runtime.pause', 'runtime.resume', 'runtime.deadline',
   'chat.send', 'chat.stop', 'chat.clear', 'agent.stop',
+  'task.cancel', 'task.block', 'task.failed', 'meeting.close',
 ])
 
 export class CommandBus {
   private readonly registry = new Map<string, AnyDefinition>()
   private readonly pendingWrites = new Map<string, Promise<DispatchResult<unknown>>>()
+  private readonly pendingHashes = new Map<string, string>()
+  /** Serializes write execute+append; after-hooks run after the lock is released. */
+  private writeTail: Promise<void> = Promise.resolve()
   private readonly store: MissionStore
   private readonly clock: Clock
   private readonly ids: IdGenerator
   private readonly settings: () => VenerySettings
+  private readonly restoreSettings: ((value: VenerySettings) => void) | undefined
   private readonly onAfterError: (error: unknown, op: string) => void
 
   constructor(options: {
@@ -81,12 +86,14 @@ export class CommandBus {
     clock: Clock
     ids: IdGenerator
     settings: () => VenerySettings
+    restoreSettings?: (value: VenerySettings) => void
     onAfterError?: (error: unknown, op: string) => void
   }) {
     this.store = options.store
     this.clock = options.clock
     this.ids = options.ids
     this.settings = options.settings
+    this.restoreSettings = options.restoreSettings
     this.onAfterError = options.onAfterError ?? (() => undefined)
   }
 
@@ -155,7 +162,10 @@ export class CommandBus {
         return { data: cached.result as R, eventSeq: cached.eventSeq, replayed: true }
       }
     }
-    const work = async (): Promise<DispatchResult<R>> => {
+    const execute = async (): Promise<{
+      result: DispatchResult<R>
+      after?: (() => Promise<void>) | undefined
+    }> => {
       const outcome = await definition.execute({
         actor: input.actor,
         payload: payload as never,
@@ -164,7 +174,7 @@ export class CommandBus {
         now: this.clock.now(),
       })
       if (!definition.write) {
-        return { data: outcome.data as R, eventSeq: this.store.state.seq, replayed: false }
+        return { result: { data: outcome.data as R, eventSeq: this.store.state.seq, replayed: false } }
       }
       if (outcome.events.length === 0) {
         throw new VeneryError('INTERNAL', `写操作 ${op} 没有产生任何事件`)
@@ -199,25 +209,77 @@ export class CommandBus {
       }
       const appended = await this.store.append(recorded)
       const eventSeq = appended[appended.length - 1]?.seq ?? this.store.state.seq
-      if (outcome.after !== undefined) {
+      return {
+        result: { data: outcome.data as R, eventSeq, replayed: false },
+        ...(outcome.after === undefined ? {} : { after: outcome.after }),
+      }
+    }
+    const runWrite = async (): Promise<DispatchResult<R>> => {
+      const previousSettings = this.restoreSettings === undefined ? undefined : this.settings()
+      // A previous queued write may have completed the same idempotency key or
+      // advanced the sequence. Re-check both inside the serialized section.
+      let committed: { result: DispatchResult<R>; after?: (() => Promise<void>) | undefined }
+      try {
+        committed = await this.enqueueWrite(async () => {
+        const cached = this.store.state.idempotency.get(cacheKey)
+        if (cached !== undefined) {
+          if (cached.requestHash !== requestHash) {
+            throw conflict('幂等键已用于不同请求', { op })
+          }
+          return { result: { data: cached.result as R, eventSeq: cached.eventSeq, replayed: true } }
+        }
+        if (input.expectedSeq !== undefined && input.expectedSeq !== this.store.state.seq) {
+          throw conflict('状态已变化，请刷新后重试', { expectedSeq: input.expectedSeq, currentSeq: this.store.state.seq })
+        }
+        const mission = this.store.state.mission
+        if (mission !== null && mission.status === 'done' && !DONE_WRITABLE.has(op)) {
+          throw conflict('Mission 已结束，禁止写入', { op })
+        }
+          return execute()
+        })
+      } catch (error) {
+        if (this.restoreSettings !== undefined && previousSettings !== undefined) this.restoreSettings(previousSettings)
+        throw error
+      }
+      // After-hooks may dispatch another write (e.g. exploration.refresh), so
+      // they MUST run after the write lock is released to avoid deadlock.
+      if (committed.after !== undefined) {
         try {
-          await outcome.after()
+          await committed.after()
         } catch (error) {
           this.onAfterError(error, op)
         }
       }
-      return { data: outcome.data as R, eventSeq, replayed: false }
+      return committed.result
     }
-    if (!definition.write) return work()
+    if (!definition.write) return (await execute()).result
     const running = this.pendingWrites.get(cacheKey)
-    if (running !== undefined) return running as Promise<DispatchResult<R>>
-    const promise = work()
+    if (running !== undefined) {
+      if (this.pendingHashes.get(cacheKey) !== requestHash) throw conflict('幂等键已用于不同请求', { op })
+      return running as Promise<DispatchResult<R>>
+    }
+    const promise = runWrite()
     this.pendingWrites.set(cacheKey, promise as Promise<DispatchResult<unknown>>)
+    this.pendingHashes.set(cacheKey, requestHash)
     try {
       return await promise
     } finally {
       this.pendingWrites.delete(cacheKey)
+      this.pendingHashes.delete(cacheKey)
     }
+  }
+
+  /**
+   * FIFO write gate. It covers command execution and durable append only;
+   * callers must run side-effect hooks after this promise settles.
+   */
+  private enqueueWrite<T>(work: () => Promise<T>): Promise<T> {
+    const previous = this.writeTail
+    let release: () => void = () => undefined
+    this.writeTail = new Promise<void>((resolve) => {
+      release = () => resolve()
+    })
+    return previous.then(work).finally(() => release())
   }
 
   /** Idempotency diagnostics used by tests: returns the persisted record. */

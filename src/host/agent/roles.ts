@@ -37,6 +37,7 @@ report 必须最后执行，只读汇总，不执行命令；每个 Task 只填�
 const STAFF_PROMPT = `你是红队探索系统的参谋。你只做规划与搜索，不执行扫描。
 你的职责：
 - 构建探索图、生成 frontier、规划 Task DAG；
+- 对复杂/未知目标和 Finding，用 venery_candidate_propose 提交针对性候选动作；
 - 用 venery_plan_write 提交计划（含 Task 草案与依赖）；
 - 写看板与记忆，帮助总指挥理解全局。
 你绝对不能：执行命令/扫描、写漏洞、验收、直接派发专员。
@@ -83,17 +84,17 @@ export function rolePromptFor(role: ExecRole, settings: VenerySettings): string 
 export function toolboxFor(role: ExecRole): string[] {
   switch (role) {
     case 'commander':
-      return ['venery_task_context', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_memory_add', 'venery_exploration_next', 'venery_exploration_mark', 'venery_request_plan', 'venery_plan_approve', 'venery_task_create', 'venery_task_approve', 'venery_task_ready', 'venery_task_assign', 'venery_meeting_request', 'venery_mission_close', 'venery_agent_stop', 'venery_skill_search', 'venery_skill_load']
+      return ['venery_plan_get', 'venery_plan_supersede', 'venery_task_list', 'venery_finding_list', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_memory_add', 'venery_exploration_next', 'venery_exploration_mark', 'venery_request_plan', 'venery_plan_approve', 'venery_task_create', 'venery_task_approve', 'venery_task_ready', 'venery_task_assign', 'venery_meeting_request', 'venery_meeting_close', 'venery_mission_close', 'venery_agent_stop', 'venery_skill_search', 'venery_skill_load']
     case 'staff':
-      return ['venery_task_context', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_memory_add', 'venery_exploration_next', 'venery_exploration_mark', 'venery_plan_write', 'venery_task_create', 'venery_skill_search', 'venery_skill_load']
+      return ['venery_plan_get', 'venery_task_list', 'venery_finding_list', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_memory_add', 'venery_exploration_next', 'venery_exploration_mark', 'venery_candidate_propose', 'venery_plan_write', 'venery_task_create', 'venery_skill_search', 'venery_skill_load']
     case 'specialist':
-      return ['venery_task_context', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_run_command', 'venery_browser', 'venery_asset_upsert', 'venery_asset_link', 'venery_finding_upsert', 'venery_task_submit', 'venery_task_block', 'venery_handoff_write', 'venery_skill_search', 'venery_skill_load']
+      return ['venery_task_context', 'venery_finding_list', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_run_command', 'venery_browser', 'venery_asset_upsert', 'venery_asset_link', 'venery_finding_upsert', 'venery_task_submit', 'venery_task_block', 'venery_handoff_write', 'venery_skill_search', 'venery_skill_load']
     case 'qa':
-      return ['venery_task_context', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_qa_accept', 'venery_qa_reject', 'venery_evidence_read', 'venery_skill_search', 'venery_skill_load']
+      return ['venery_task_context', 'venery_finding_list', 'venery_graph_query', 'venery_board_post', 'venery_trace_record', 'venery_memory_search', 'venery_qa_accept', 'venery_qa_reject', 'venery_evidence_read', 'venery_skill_search', 'venery_skill_load']
   }
 }
 
-export const ROLE_TIMEOUT_MS: Record<ExecRole, number> = { commander: 300_000, staff: 600_000, specialist: 1_200_000, qa: 300_000 }
+export const ROLE_TIMEOUT_MS: Record<ExecRole, number> = { commander: 600_000, staff: 1_200_000, specialist: 3_600_000, qa: 600_000 }
 export const ROLE_CONTEXT_BUDGET: Record<ExecRole, number> = { commander: 40_000, staff: 60_000, specialist: 60_000, qa: 40_000 }
 export const CORE_AGENT_DEFS = [
   { role: 'commander' as const, name: '总指挥', prompt: basePromptFor('commander') },

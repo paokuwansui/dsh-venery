@@ -115,10 +115,11 @@ export class ProjectRegistry {
     }
     let changed = false
     for (const projectId of entries) {
-      if (this.records.has(projectId)) continue
       if (this.tombstones.has(projectId)) continue
-      const record = await this.reconstructProject(projectId)
-      if (record !== null) {
+      const record = await this.reconstructProject(projectId, true)
+      if (record === null) continue
+      const existing = this.records.get(record.id)
+      if (existing === undefined || JSON.stringify(existing) !== JSON.stringify(record)) {
         this.records.set(record.id, record)
         changed = true
       }
@@ -134,9 +135,9 @@ export class ProjectRegistry {
     if (changed) await this.save()
   }
 
-  private async reconstructProject(projectId: string): Promise<ProjectRecord | null> {
+  private async reconstructProject(projectId: string, preferEvents = false): Promise<ProjectRecord | null> {
     const projectJsonPath = join(this.projectDir(projectId), 'project.json')
-    const cached = await readTextIfExists(projectJsonPath)
+    const cached = preferEvents ? null : await readTextIfExists(projectJsonPath)
     if (cached !== null) {
       try {
         const parsed = JSON.parse(cached) as ProjectRecord
@@ -154,33 +155,36 @@ export class ProjectRegistry {
     } catch {
       return null
     }
+    let latest: ProjectRecord | null = null
+    let latestAt = -1
     for (const missionId of missions) {
       const eventsPath = join(missionsDir, missionId, 'events.jsonl')
       const raw = await readTextIfExists(eventsPath)
       if (raw === null) continue
-      const firstLine = raw.split('\n').find((line) => line.trim().length > 0)
-      if (firstLine === undefined) continue
-      try {
-        const frame = JSON.parse(firstLine) as { events?: Array<{ type?: string; payload?: Record<string, unknown> }> }
-        for (const event of frame.events ?? []) {
-          if (event.type === 'project.created') {
+      for (const line of raw.split('\n')) {
+        if (line.trim().length === 0) continue
+        let parsed: { events?: Array<{ type?: string; occurredAt?: number; payload?: Record<string, unknown> }> }
+        try { parsed = JSON.parse(line) } catch { continue }
+        for (const event of parsed.events ?? []) {
+          if (event.type === 'project.created' || event.type === 'project.updated') {
             const project = event.payload?.project as ProjectRecord | undefined
-            if (project !== undefined) {
-              return {
-                id: project.id,
-                name: project.name,
-                scope: project.scope,
-                activeMissionId: missionId,
-                createdAt: project.createdAt,
-                deletedAt: project.deletedAt ?? null,
+            if (project !== undefined && project.id === projectId && (event.occurredAt ?? 0) >= latestAt) {
+              const previous: ProjectRecord | null = latest
+              latest = {
+                id: project.id, name: project.name, scope: project.scope,
+                activeMissionId: project.activeMissionId ?? (previous as ProjectRecord | null)?.activeMissionId ?? missionId,
+                createdAt: project.createdAt, deletedAt: project.deletedAt ?? (previous as ProjectRecord | null)?.deletedAt ?? null,
               }
+              latestAt = event.occurredAt ?? 0
             }
+          } else if (event.type === 'project.deleted') {
+            const deletedAt = typeof event.payload?.deletedAt === 'number' ? event.payload.deletedAt : event.occurredAt ?? 0
+            if (latest !== null && deletedAt >= latestAt) { latest = { ...latest, deletedAt } as ProjectRecord; latestAt = deletedAt }
           }
         }
-      } catch {
-        continue
       }
     }
+    if (latest !== null) return latest
     return null
   }
 

@@ -2,6 +2,7 @@
 
 import { open, readFile, stat, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
+import { dirname } from 'node:path'
 import { ensureDir } from './util.js'
 import { conflict } from '../contracts/errors.js'
 
@@ -33,7 +34,7 @@ export class MissionLock {
   }
 
   async acquire(): Promise<void> {
-    await ensureDir(this.path.replace(/\/[^/]+$/, ''))
+    await ensureDir(dirname(this.path))
     const body: LockBody = { pid: process.pid, hostname: hostname(), acquiredAt: Date.now(), token: this.token }
     for (let attempt = 0; attempt < 2; attempt++) {
       try {

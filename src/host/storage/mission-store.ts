@@ -33,6 +33,7 @@ export interface MissionPaths {
   commands: string
   browser: string
   artifacts: string
+  runs: string
   work: string
   lock: string
 }
@@ -49,6 +50,7 @@ export function missionPaths(projectDir: string, missionId: string): MissionPath
     commands: join(blobs, 'commands'),
     browser: join(blobs, 'browser'),
     artifacts: join(blobs, 'artifacts'),
+    runs: join(blobs, 'runs'),
     work: join(missionDir, 'work'),
     lock: join(missionDir, 'locks', 'mission.lock'),
   }
@@ -92,6 +94,8 @@ export class MissionStore {
   private readonly listeners = new Set<StoreListener>()
   private current: VeneryState
   private frames: EventFrame[] = []
+  private historyFrames: EventFrame[] = []
+  private historyEventList: AnyEvent[] = []
   private lastSeq = 0
   private writeChain: Promise<void> = Promise.resolve()
   private snapshotChain: Promise<void> = Promise.resolve()
@@ -159,6 +163,8 @@ export class MissionStore {
         this.lastSeq = 0
         this.frames = parsed.frames
       }
+      this.historyFrames = parsed.frames
+      this.historyEventList = parsed.frames.flatMap((frame) => frame.events)
       const replay = this.frames.flatMap((frame) => frame.events)
       try {
         this.current = reduceAll(this.current, replay)
@@ -227,11 +233,11 @@ export class MissionStore {
     let validBytes = 0
     for (let index = 0; index < rawLines.length; index++) {
       const line = rawLines[index] ?? ''
-      if (line.length === 0) continue
       const isLastLine = index === rawLines.length - 1
       // A frame must end with a newline. A JSON-looking final fragment without one is a torn write.
       if (isLastLine && !endsWithNewline) break
       const lineBytes = Buffer.byteLength(`${line}\n`, 'utf8')
+      if (line.length === 0) { validBytes += lineBytes; continue }
       let frame: EventFrame
       try {
         frame = JSON.parse(line) as EventFrame
@@ -305,6 +311,8 @@ export class MissionStore {
 
     this.current = candidate
     this.frames.push(frame)
+    this.historyFrames.push(frame)
+    this.historyEventList.push(...events)
     this.lastSeq = seq
     this.sinceSnapshot += events.length
     for (const listener of this.listeners) {
@@ -376,6 +384,16 @@ export class MissionStore {
 
   listEvents(): AnyEvent[] {
     return this.frames.flatMap((frame) => frame.events)
+  }
+
+  readHistoryFrames(): EventFrame[] { return this.historyFrames }
+
+  historyEvents(): readonly AnyEvent[] { return this.historyEventList }
+
+  /** Test/inspection helper: force a stale snapshot to exercise startup replay. */
+  async writeSnapshotAtSeqForTest(seq: number): Promise<void> {
+    this.lastSeq = seq
+    await this.snapshot()
   }
 
   eventsAfter(seq: number): AnyEvent[] {

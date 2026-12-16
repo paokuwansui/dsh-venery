@@ -15,7 +15,7 @@ import { requireAsset, requireCommand, requireFinding } from '../domain/queries.
 import { conflict, validation } from '../contracts/errors.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
 import { refreshExploration } from './exploration-service.js'
-import { isGoalSatisfied } from '../domain/exploration.js'
+import { explorationPatch, isGoalSatisfied } from '../domain/exploration.js'
 import type { Actor } from '../../shared/entities.js'
 
 const AssetKinds = [
@@ -113,7 +113,7 @@ export class AssetService {
         if (state.tombstones.assetValues.has(`${ctx.payload.kind}:${ctx.payload.value.toLowerCase()}`)) {
           throw conflict('同值资产已被删除，不能复活；如需恢复请联系人类')
         }
-        const existing = [...state.assets.values()].find((asset) => asset.kind === ctx.payload.kind && asset.value === ctx.payload.value)
+        const existing = [...state.assets.values()].find((asset) => asset.kind === ctx.payload.kind && asset.value.trim().toLowerCase() === ctx.payload.value.trim().toLowerCase())
         if (existing !== undefined && ctx.actor.kind === 'specialist') {
           const existingCommand = existing.commandId.length > 0 ? state.commands.get(existing.commandId) : undefined
           if (existingCommand?.taskId !== ctx.actor.taskId) throw conflict('该资产由其他 Task 创建，不能跨 Task 覆盖')
@@ -169,9 +169,10 @@ export class AssetService {
         if (ctx.actor.kind === 'specialist') {
           const command = state.commands.get(ctx.payload.commandId)
           if (ctx.actor.taskId === undefined || command?.taskId !== ctx.actor.taskId) throw conflict('证据命令不属于当前 Task')
+          const currentTask = ctx.actor.taskId === undefined ? undefined : state.tasks.get(ctx.actor.taskId)
           const inScope = (asset: Asset): boolean => {
             const owner = asset.commandId.length > 0 ? state.commands.get(asset.commandId) : undefined
-            return owner?.taskId === ctx.actor.taskId || asset.id === ctx.actor.taskId
+            return owner?.taskId === ctx.actor.taskId || currentTask?.assetIds.includes(asset.id) === true
           }
           if (!inScope(fromAsset) && !inScope(toAsset)) throw conflict('关系至少一端必须属于当前 Task')
         }
@@ -204,6 +205,12 @@ export class AssetService {
       schema: ArchiveSchema,
       execute: async (ctx) => {
         const asset = requireAsset(this.env.store.state, ctx.payload.assetId)
+        if (ctx.actor.kind === 'specialist') {
+          const task = ctx.actor.taskId === undefined ? undefined : this.env.store.state.tasks.get(ctx.actor.taskId)
+          if (task === undefined || !task.assetIds.includes(asset.id)) {
+            throw conflict('专员只能归档当前 Task 范围内的资产')
+          }
+        }
         const updated: Asset = { ...asset, archived: ctx.payload.archived, updatedAt: ctx.now }
         return {
           data: updated,
@@ -227,11 +234,15 @@ export class AssetService {
           }
         }
         const exploration = this.prunedExploration(asset.id, ctx.now)
+        const removedEdgeIds = [...this.env.store.state.assetEdges.values()].filter((edge) => edge.from === asset.id || edge.to === asset.id).map((edge) => edge.id)
+        const removedFindingIds = [...this.env.store.state.findings.values()].filter((finding) => finding.assetId === asset.id).map((finding) => finding.id)
         const events: UnsequencedEvent[] = [
-          { type: 'node.removed', payload: { assetId: asset.id, reason: ctx.payload.reason, kind: asset.kind, value: asset.value }, actor: ctx.actor },
+          { type: 'node.removed', payload: { assetId: asset.id, reason: ctx.payload.reason, kind: asset.kind, value: asset.value, removedEdgeIds, removedFindingIds }, actor: ctx.actor },
         ]
         if (exploration !== null) {
-          events.push({ type: 'exploration.updated', payload: { exploration }, actor: ctx.actor })
+          events.push(state.exploration === null
+            ? { type: 'exploration.updated', payload: { exploration }, actor: ctx.actor }
+            : { type: 'exploration.patched', payload: { patch: explorationPatch(state.exploration, exploration), baseVersion: state.exploration.version ?? 0 }, actor: ctx.actor })
         }
         return { data: { nodeId: asset.id }, events }
       },
@@ -255,7 +266,8 @@ export class AssetService {
           const asset = requireAsset(state, ctx.payload.assetId)
           if (ctx.actor.kind === 'specialist') {
             const owner = asset.commandId.length > 0 ? state.commands.get(asset.commandId) : undefined
-            if (ctx.actor.taskId === undefined || (owner?.taskId !== ctx.actor.taskId && asset.id !== ctx.actor.taskId)) {
+            const currentTask = ctx.actor.taskId === undefined ? undefined : state.tasks.get(ctx.actor.taskId)
+            if (ctx.actor.taskId === undefined || (owner?.taskId !== ctx.actor.taskId && currentTask?.assetIds.includes(asset.id) !== true)) {
               throw conflict('漏洞关联资产不属于当前 Task')
             }
           }
@@ -438,7 +450,8 @@ export class AssetService {
       assetEdges: edges,
       findings,
     })
-    return { type: 'exploration.updated', payload: { exploration }, actor }
+    if (state.exploration === null) return { type: 'exploration.updated', payload: { exploration }, actor }
+    return { type: 'exploration.patched', payload: { patch: explorationPatch(state.exploration, exploration), baseVersion: state.exploration.version ?? 0 }, actor }
   }
 
   private prunedExploration(assetId: string, now: number): import('../../shared/entities.js').Exploration | null {

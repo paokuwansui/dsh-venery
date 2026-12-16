@@ -20,9 +20,10 @@ export interface ButtonProps {
   disabled?: boolean
   disabledReason?: string | null
   loadingLabel?: string
+  auditTrigger?: boolean
 }
 
-export function Button({ label, onClick, state, variant = 'default', active = false, title, type = 'button', leadingIcon, iconOnly = false, size = 'md', loading = false, disabled = false, disabledReason = null, loadingLabel }: ButtonProps): ReactNode {
+export function Button({ label, onClick, state, variant = 'default', active = false, title, type = 'button', leadingIcon, iconOnly = false, size = 'md', loading = false, disabled = false, disabledReason = null, loadingLabel, auditTrigger = false }: ButtonProps): ReactNode {
   const enabled = (state?.enabled ?? true) && !disabled
   const visible = state?.visible ?? true
   if (!visible) return null
@@ -37,6 +38,7 @@ export function Button({ label, onClick, state, variant = 'default', active = fa
     'data-active': active ? 'true' : undefined,
     'data-icon': iconOnly ? 'true' : undefined,
     'data-loading': isLoading ? 'true' : undefined,
+    'data-audit-trigger': auditTrigger ? 'true' : undefined,
     title: reason !== null ? reason : (title ?? label),
     'aria-label': label,
     'aria-busy': isLoading ? 'true' : undefined,

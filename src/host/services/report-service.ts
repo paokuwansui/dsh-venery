@@ -28,7 +28,8 @@ export class ReportService {
         if (ctx.actor.taskId === undefined) throw conflict('报告必须绑定当前 Task')
         const task = requireTask(this.env.store.state, ctx.actor.taskId)
         if (task.role !== 'report') throw conflict('只有 report 角色可以写报告产物')
-        const filename = ctx.payload.filename ?? `report-${task.id}-${ctx.now}.md`
+        const requested = ctx.payload.filename ?? `report-${task.id}-${ctx.now}.md`
+        const filename = requested.includes(`-${ctx.now}`) ? requested : requested.replace(/\.(md|txt|json)$/i, `-${ctx.now}$&`)
         if (!/^[A-Za-z0-9._-]{1,80}$/.test(filename)) throw validation('报告文件名只能包含字母/数字/._-')
         const body = redactSecrets(ctx.payload.markdown)
         const written = await this.env.blobs.write('artifacts', filename, body)

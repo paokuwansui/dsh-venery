@@ -8,6 +8,7 @@ import {
   ASSET_KIND_LABEL, BOARD_KIND_LABEL, EXPLORATION_STATUS_LABEL, ROLE_LABEL,
   SEVERITY_LABEL, TASK_STATUS_LABEL, TRACE_KIND_LABEL, roleLabel,
 } from './labels.js'
+import { agentRoleDisplayLabel } from './specialist-display.js'
 
 export type DisplayKind = 'asset' | 'edge' | 'task' | 'finding' | 'trace' | 'command' | 'agent' | 'board'
 export interface EntityDisplay {
@@ -167,7 +168,7 @@ export function commandDisplay(command: CommandSummaryView): EntityDisplay {
 export function agentDisplay(state: UiState, agent: AgentSpecView): EntityDisplay {
   const task = agent.currentTaskId === null ? undefined : state.tasks.get(agent.currentTaskId)
   return {
-    kind: 'agent', id: agent.id, icon: '⬢', typeLabel: roleLabel(agent.role),
+    kind: 'agent', id: agent.id, icon: '⬢', typeLabel: agentRoleDisplayLabel(state, agent),
     title: agent.name || '未命名成员', subtitle: task?.title ?? '当前没有任务',
     statusLabel: agent.status === 'running' ? '执行中' : agent.status === 'idle' ? '空闲' : agent.status === 'blocked' ? '阻塞' : '已离岗',
     statusTone: toneOfStatus[agent.status] ?? 'neutral',

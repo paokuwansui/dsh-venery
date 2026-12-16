@@ -1,6 +1,6 @@
 /** Versioned settings file: the single control-policy source. Secrets never live here. */
 
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { AutomationRule } from '../../shared/entities.js'
 import { SCHEMA_VERSION } from '../../shared/entities.js'
 import { defaultSettings, type VenerySettings } from '../contracts/config.js'
@@ -28,7 +28,7 @@ export class SettingsStore {
 
   async load(): Promise<void> {
     if (this.loaded) return
-    await ensureDir(this.path.split('/').slice(0, -1).join('/'))
+    await ensureDir(dirname(this.path))
     const raw = await readTextIfExists(this.path)
     if (raw === null) {
       this.settings = defaultSettings()
@@ -45,6 +45,7 @@ export class SettingsStore {
       throw new VeneryError('SCHEMA_INCOMPATIBLE', `settings.json schemaVersion 不兼容：${String(parsed.schemaVersion)}`)
     }
     const defaults = defaultSettings()
+    const needsDefaultsMigration = (parsed.defaultsVersion ?? 0) < defaults.defaultsVersion
     this.settings = {
       ...defaults,
       ...parsed,
@@ -56,27 +57,54 @@ export class SettingsStore {
       commonPrompt: typeof parsed.commonPrompt === 'string' ? parsed.commonPrompt : '',
       prompts: migratePrompts(parsed),
       customModels: Array.isArray(parsed.customModels) ? parsed.customModels : [],
-      agents: {
-        ...defaults.agents,
-        ...(parsed.agents ?? {}),
-        timeoutMs: { ...defaults.agents.timeoutMs, ...(parsed.agents?.timeoutMs ?? {}) },
-      },
-      security: (() => {
-        const merged = { ...defaults.security, ...(parsed.security ?? {}) }
-        const raw = (parsed.security as { commandMode?: string } | undefined)?.commandMode
-        merged.commandMode = raw === 'host' || raw === 'unrestricted' ? 'host' : 'sandbox'
+      agents: (() => {
+        const merged = {
+          ...defaults.agents,
+          ...(parsed.agents ?? {}),
+          timeoutMs: { ...defaults.agents.timeoutMs, ...(parsed.agents?.timeoutMs ?? {}) },
+        }
+        if (needsDefaultsMigration) {
+          const old = parsed.agents
+          if (old?.timeoutMs?.commander === 300_000) merged.timeoutMs.commander = 600_000
+          if (old?.timeoutMs?.staff === 600_000) merged.timeoutMs.staff = 1_200_000
+          if (old?.timeoutMs?.specialist === 1_200_000) merged.timeoutMs.specialist = 3_600_000
+          if (old?.timeoutMs?.qa === 300_000) merged.timeoutMs.qa = 600_000
+          if (old?.maxStepsPerSpecialist === 25) merged.maxStepsPerSpecialist = 100
+          if (old?.maxMinutesPerSpecialist === 30) merged.maxMinutesPerSpecialist = 240
+          if (old?.maxCommandsPerSpecialist === 100) merged.maxCommandsPerSpecialist = 500
+          if (old?.maxTokensPerSpecialist === 120_000) merged.maxTokensPerSpecialist = 500_000
+        }
         return merged
       })(),
-      exploration: { ...defaults.exploration, ...(parsed.exploration ?? {}) },
+      security: (() => {
+        const merged = { ...defaults.security, ...(parsed.security ?? {}) }
+        if (needsDefaultsMigration && parsed.security?.commandTimeoutMs === 300_000) merged.commandTimeoutMs = 3_600_000
+        const raw = (parsed.security as { commandMode?: string } | undefined)?.commandMode
+        merged.commandMode = raw === 'sandbox' || raw === 'allowlist' ? 'sandbox' : 'host'
+        return merged
+      })(),
+      exploration: (() => {
+        const merged = { ...defaults.exploration, ...(parsed.exploration ?? {}) }
+        if (needsDefaultsMigration && parsed.exploration?.maxInlineCandidatesPerNode === 3) merged.maxInlineCandidatesPerNode = 5
+        return merged
+      })(),
       memory: { ...defaults.memory, ...(parsed.memory ?? {}), ...((parsed.memory?.maxEntries ?? 0) === 8 ? { maxEntries: 20 } : {}) },
       report: { ...defaults.report, ...(parsed.report ?? {}) },
       appearance: { ...defaults.appearance, ...(parsed.appearance ?? {}) },
+      defaultsVersion: defaults.defaultsVersion,
+    }
+    if (needsDefaultsMigration) {
+      await writeFileAtomic(this.path, JSON.stringify(this.settings, null, 2))
     }
     this.loaded = true
   }
 
   get(): VenerySettings {
     return this.settings
+  }
+
+  restore(value: VenerySettings): void {
+    this.settings = value
   }
 
   automationRules(): AutomationRule[] {
@@ -94,7 +122,6 @@ export class SettingsStore {
       }
       const draft: VenerySettings = {
         ...this.settings,
-        models: { ...this.settings.models },
         modelTiers: Object.fromEntries(Object.entries(this.settings.modelTiers).map(([key, value]) => [key, { ...value }])),
         roleTiers: { ...this.settings.roleTiers },
         customModels: this.settings.customModels.map((row) => ({ ...row })),

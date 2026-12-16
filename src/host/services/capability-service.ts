@@ -6,7 +6,7 @@ import type { CapabilityRoleKey, SkillScanResult } from '../../shared/capability
 import { CAPABILITY_ROLE_KEYS, defaultCapabilitySettings, DEFAULT_EXCLUDED_DIRS, type SkillDirectorySetting } from '../../shared/capability-types.js'
 import { validation, VeneryError } from '../contracts/errors.js'
 import { resolveModelRoute } from '../agent/model-routing.js'
-import { extractAssistantText } from '../agent/adapter.js'
+import { extractAssistantText, extractUsage } from '../agent/adapter.js'
 import { defaultPromptSettings } from './config-service.js'
 import type { DshAgentHandle, DshAgents, DshContext, DshSessionEvent, DshSessionLike } from '../contracts/dsh.js'
 import { readFile } from 'node:fs/promises'
@@ -162,9 +162,14 @@ export class CapabilityService {
           .replace(/\{\{mode\}\}/g, mode)
         const sessionId = `venery-ai-capability-${this.env.store.projectId}-${Date.now()}`
         let text = ''
+        const usage = { input: 0, output: 0 }
         const offSession = dsh.on('session/event', ((session: DshSessionLike, event: DshSessionEvent) => {
           if (session.id !== sessionId) return
-          if (event.type === 'assistant/message') text += extractAssistantText(event)
+          if (event.type === 'assistant/message') {
+            text += extractAssistantText(event)
+            const used = extractUsage(event)
+            if (used !== null) { usage.input += used.input; usage.output += used.output }
+          }
         }) as never)
         let handle: DshAgentHandle | undefined
         try {
@@ -208,7 +213,7 @@ export class CapabilityService {
           for (const name of Array.isArray(row?.mcp) ? row.mcp : []) if (typeof name === 'string' && !knownMcp.has(name)) warnings.push(`不可用 MCP 已忽略：${name}`)
           assignments[key] = { skills, mcp: servers }
         }
-        return { data: { ok: true, assignments, summary: String(parsed.summary ?? 'AI 已生成挂载建议'), warnings, usage: { input: 0, output: 0 } }, events: [], suppressTrace: true }
+        return { data: { ok: true, assignments, summary: String(parsed.summary ?? 'AI 已生成挂载建议'), warnings, usage }, events: [], suppressTrace: true }
       },
     })
   }
@@ -258,7 +263,7 @@ export class CapabilityService {
       const offStatus = dsh.on('agent/status', ((payload: { agent?: { id?: string }; status?: string }) => {
         if (!turnEnded && payload.agent?.id === handle.agent.id && payload.status === 'idle' && text().trim().length > 0) finish()
       }) as never)
-      const timer = setTimeout(() => finish(new VeneryError('TIMEOUT', 'AI 配置超时（60 秒），未应用任何更改')), 60_000)
+      const timer = setTimeout(() => finish(new VeneryError('TIMEOUT', `AI 配置超时（${Math.round(this.env.settings.get().agents.timeoutMs.commander / 1000)} 秒），未应用任何更改`)), this.env.settings.get().agents.timeoutMs.commander)
       const cleanup = (): void => { offSession(); offTools(); offStatus(); clearTimeout(timer) }
     })
   }

@@ -213,6 +213,7 @@ export class HttpGateway {
 
   private assertSelected(projectId: string): void {
     const selected = this.options.manager.selectedProjectId()
+    this.options.manager.claimWeChatBridge()
     if (selected === null) {
       this.options.manager.selectProject(projectId)
       return
@@ -260,7 +261,7 @@ export class HttpGateway {
       if (projectId === undefined) throw new VeneryError('VALIDATION', 'project.delete 需要 projectId')
       const payload = envelope.payload as { confirmText?: unknown }
       const record = this.options.manager.requireProject(projectId)
-      if (typeof payload !== 'object' || payload === null || payload.confirmText !== record.name) {
+      if (typeof payload !== 'object' || payload === null || String(payload.confirmText ?? '').trim().toLowerCase() !== record.name.trim().toLowerCase()) {
         throw new VeneryError('VALIDATION', '删除确认文本必须与项目名完全一致')
       }
       this.assertSelected(projectId)
@@ -320,7 +321,7 @@ export class HttpGateway {
     const lastFromQuery = Number.parseInt(url.searchParams.get('lastEventId') ?? '', 10)
     const lastSeq = Number.isFinite(lastFromQuery) ? lastFromQuery : Number.isFinite(lastFromHeader) ? lastFromHeader : 0
     const available = session.availableFrom()
-    const reset = lastSeq > session.store.seq || (lastSeq < available && (lastSeq > 0 || session.store.seq > 0))
+    const reset = lastSeq > session.store.seq || (lastSeq > 0 && lastSeq < session.store.seq) || (lastSeq < available && (lastSeq > 0 || session.store.seq > 0))
     const backlog = reset ? [] : session.replayAfter(lastSeq)
     session.hub.subscribe({ req, res, lastSeq, backlog, reset })
   }

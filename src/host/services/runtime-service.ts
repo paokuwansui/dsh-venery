@@ -125,6 +125,13 @@ export class RuntimeService {
         }]
         if (this.env.store.state.runtime.status === 'deadline' && ctx.payload.deadline !== null) {
           events.push({ type: 'runtime.resumed', payload: { resumedAt: ctx.now }, actor: ctx.actor })
+          const paused = tasksOfMission(this.env.store.state).filter((task) => task.status === 'blocked' && task.blockedReason === 'paused')
+          for (const task of paused) {
+            events.push({ type: 'task.reopened', payload: { taskId: task.id, by: ctx.actor.name, reason: 'resume-deadline' }, actor: ctx.actor })
+            if (dependenciesSatisfied(this.env.store.state, { ...task, status: 'approved', blockedReason: null, pausedFromStatus: null })) {
+              events.push({ type: 'task.ready', payload: { taskId: task.id }, actor: ctx.actor })
+            }
+          }
         }
         return {
           data: { deadline: ctx.payload.deadline },

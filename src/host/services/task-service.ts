@@ -5,7 +5,9 @@ import type { ServiceEnv } from './types.js'
 import { obj, str, int, oneOf, stringArray } from '../validation/v.js'
 import { TaskBudgetSchema, TaskCreateSchema, TaskEvidenceSchema } from './schemas.js'
 import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
+import { explorationPatch } from '../domain/exploration.js'
 import {
+  activeSpecialistCount,
   assertEvidenceReferences,
   assertTaskOwner,
   assertTaskStatus,
@@ -111,7 +113,7 @@ export class TaskService {
         let task = makeTask({
           id: this.env.ids.task(),
           missionId: mission.id,
-          planId: mission.planId,
+          planId: null,
           title: ctx.payload.title,
           goal: ctx.payload.goal,
           acceptance: ctx.payload.acceptance,
@@ -164,7 +166,18 @@ export class TaskService {
         if (binding !== null) events.push(binding.event)
         const approved: Task = { ...task, status: 'approved', explorationEdgeId: edgeId, updatedAt: ctx.now }
         events.push(...this.readyEvents(approved, ctx.actor, ctx.now))
-        return { data: { ...task, status: events.length > 1 ? 'ready' : 'approved' }, events }
+        return { data: { ...task, status: events.length > 1 ? 'ready' : 'approved' }, events, after: async () => {
+          if (task.explorationEdgeId === null) return
+          const edge = this.env.store.state.exploration?.edges.find((candidate) => candidate.id === task.explorationEdgeId)
+          if (edge === undefined || (edge.status !== 'dead' && edge.status !== 'blocked')) return
+          await this.env.bus.dispatch('exploration.reopen', {
+            actor: ctx.actor,
+            projectId: this.env.store.projectId,
+            missionId: this.env.store.missionId,
+            payload: { edgeId: task.explorationEdgeId },
+            idempotencyKey: `reopen-edge:${task.explorationEdgeId}:${this.env.store.state.seq}`,
+          }).catch(() => undefined)
+        } }
       },
     })
 
@@ -274,7 +287,10 @@ export class TaskService {
         if (ctx.actor.kind !== 'specialist') throw validation('只有专员可以提交 Task')
         assertTaskOwner(task, ctx.actor.id)
         if (ctx.actor.taskId !== task.id) throw conflict('专员只能提交当前绑定的 Task')
-        const evidence = this.normalizeEvidence(ctx.payload.evidence)
+        const normalized = this.normalizeEvidence(ctx.payload.evidence)
+        const evidence = task.role === 'report' && (normalized.sourceTaskIds ?? []).length === 0
+          ? { ...normalized, sourceTaskIds: [...new Set(task.dependsOn)] }
+          : normalized
         assertEvidenceReferences(state, evidence)
         for (const commandId of evidence.commandIds) {
           const command = state.commands.get(commandId)
@@ -285,10 +301,16 @@ export class TaskService {
         for (const assetId of evidence.nodeIds) {
           const asset = state.assets.get(assetId)
           if (asset === undefined) throw validation(`资产不存在：${assetId}`)
-          const owner = asset.commandId.length > 0 ? state.commands.get(asset.commandId) : undefined
-          if (owner?.taskId !== task.id && !task.assetIds.includes(assetId)) {
+          const owners = [asset.commandId, ...asset.commandIds].filter((id) => id.length > 0).map((id) => state.commands.get(id))
+          if (!owners.some((owner) => owner?.taskId === task.id) && !task.assetIds.includes(assetId)) {
             throw validation(`资产 ${assetId} 不属于当前 Task`)
           }
+        }
+        for (const vulnId of evidence.vulnIds) {
+          const finding = state.findings.get(vulnId)
+          if (finding === undefined) throw validation(`漏洞不存在：${vulnId}`)
+          const commandOwned = finding.commandIds.some((commandId) => state.commands.get(commandId)?.taskId === task.id)
+          if (!task.assetIds.includes(finding.assetId) && !commandOwned) throw validation(`漏洞 ${vulnId} 不属于当前 Task`)
         }
         for (const evidencePath of evidence.paths) {
           try {
@@ -363,7 +385,18 @@ export class TaskService {
         }]
         const reopened: Task = { ...task, status: 'approved', pausedFromStatus: null, blockedReason: null }
         events.push(...this.readyEvents(reopened, ctx.actor, ctx.now))
-        return { data: { ...task, status: events.length > 1 ? 'ready' : 'approved' }, events }
+        return { data: { ...task, status: events.length > 1 ? 'ready' : 'approved' }, events, after: async () => {
+          if (task.explorationEdgeId === null) return
+          const edge = this.env.store.state.exploration?.edges.find((candidate) => candidate.id === task.explorationEdgeId)
+          if (edge === undefined || (edge.status !== 'dead' && edge.status !== 'blocked')) return
+          await this.env.bus.dispatch('exploration.reopen', {
+            actor: ctx.actor,
+            projectId: this.env.store.projectId,
+            missionId: this.env.store.missionId,
+            payload: { edgeId: task.explorationEdgeId },
+            idempotencyKey: `reopen-edge:${task.explorationEdgeId}:${this.env.store.state.seq}`,
+          }).catch(() => undefined)
+        } }
       },
     })
 
@@ -386,8 +419,8 @@ export class TaskService {
             const nextStatus = edge?.action.startsWith('task:') === true ? 'dead' : 'candidate'
             let updated = markEdge(state.exploration, task.explorationEdgeId, nextStatus, ctx.now, { note: 'task canceled' })
             const activeIds = new Set(updated.edges.filter((candidate) => candidate.status === 'active').map((candidate) => candidate.id))
-            updated = { ...updated, frontier: rebuildFrontier(updated.edges, activeIds, this.env.settings.get().exploration.frontierLimit), updatedAt: ctx.now }
-            events.push({ type: 'exploration.updated', payload: { exploration: updated }, actor: ctx.actor })
+            updated = { ...updated, frontier: rebuildFrontier(updated.edges, activeIds, this.env.settings.get().exploration.frontierLimit, this.env.settings.get().exploration.riskCeiling), updatedAt: ctx.now }
+            events.push(this.explorationEvent(updated, ctx.actor))
           }
         }
         return { data: { ...task, status: 'canceled' }, events, after: async () => { this.env.hooks.abortTask?.(task.id, 'task_canceled') } }
@@ -452,6 +485,7 @@ export class TaskService {
   private normalizeEvidence(input: TaskEvidence): TaskEvidence {
     return {
       commandIds: [...new Set(input.commandIds)],
+      sourceTaskIds: [...new Set(input.sourceTaskIds ?? [])],
       nodeIds: [...new Set(input.nodeIds)],
       vulnIds: [...new Set(input.vulnIds)],
       paths: [...new Set(input.paths)],
@@ -459,11 +493,19 @@ export class TaskService {
   }
 
   private assertConcurrency(): void {
-    const running = tasksOfMission(this.env.store.state).filter((task) => task.status === 'running')
-    if (running.length >= Math.min(this.env.config.maxConcurrentSpecialists, this.env.settings.get().agents.maxConcurrentSpecialists)) {
+    const state = this.env.store.state
+    const running = tasksOfMission(state).filter((task) => task.status === 'running').length
+    const kernelActive = this.env.hooks.activeSpecialistRuns?.()
+    // In a live Host session the kernel registry is authoritative: it includes
+    // runs whose task is already `review` but whose Agent turn is still alive.
+    // The state fallback keeps direct service/unit usage correct as well.
+    const active = kernelActive === undefined ? activeSpecialistCount(state) : Math.max(kernelActive, running)
+    const maxConcurrent = Math.min(this.env.config.maxConcurrentSpecialists, this.env.settings.get().agents.maxConcurrentSpecialists)
+    if (active >= maxConcurrent) {
       throw conflict('并发已达上限，Task 继续排队', {
-        running: running.length,
-        maxConcurrent: Math.min(this.env.config.maxConcurrentSpecialists, this.env.settings.get().agents.maxConcurrentSpecialists),
+        active,
+        running,
+        maxConcurrent,
       })
     }
   }
@@ -525,13 +567,19 @@ export class TaskService {
     const activeIds = new Set(updated.edges.filter((candidate) => candidate.status === 'active').map((candidate) => candidate.id))
     updated = {
       ...updated,
-      frontier: rebuildFrontier(updated.edges, activeIds, this.env.settings.get().exploration.frontierLimit),
+      frontier: rebuildFrontier(updated.edges, activeIds, this.env.settings.get().exploration.frontierLimit, this.env.settings.get().exploration.riskCeiling),
       updatedAt: now,
     }
     return {
       edgeId,
-      event: { type: 'exploration.updated', payload: { exploration: updated }, actor },
+      event: this.explorationEvent(updated, actor),
     }
+  }
+
+  private explorationEvent(next: import('../../shared/entities.js').Exploration, actor: Actor): UnsequencedEvent {
+    const previous = this.env.store.state.exploration
+    if (previous === null) return { type: 'exploration.updated', payload: { exploration: next }, actor }
+    return { type: 'exploration.patched', payload: { patch: explorationPatch(previous, next), baseVersion: previous.version ?? 0 }, actor }
   }
 
   private buildSpecialist(task: Task, now: number): Agent {
@@ -583,16 +631,21 @@ export class TaskService {
   }
 
   /** Internal helper for QA Rework creation. */
-  buildReworkEvents(original: Task, actor: Actor, now: number): { task: Task; events: UnsequencedEvent[] } {
-    const task = makeTask({
+  buildReworkEvents(original: Task, actor: Actor, now: number, feedback = '', requiredEvidence: string[] = [], suggestedRole: string | null = null): { task: Task; events: UnsequencedEvent[] } {
+    const rootId = original.reworkRootId ?? original.id
+    const root = this.env.store.state.tasks.get(rootId) ?? original
+    const feedbackBlock = feedback.trim().length === 0
+      ? ''
+      : `\n\n【返工要求】\n轮次：${original.reworkDepth + 1} / ${this.env.settings.get().agents.maxReworkDepth}\n上一次 QA 驳回原因：\n${feedback}${requiredEvidence.length > 0 ? `\n\n必须补充的最小证据：\n${requiredEvidence.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : ''}`
+    const built = makeTask({
       id: this.env.ids.task(),
       missionId: original.missionId,
       planId: original.planId,
-      title: `返工：${original.title}`,
-      goal: original.goal,
-      acceptance: original.acceptance,
-      role: original.role,
-      dependsOn: [],
+      title: `返工 #${original.reworkDepth + 1}：${root.title}`,
+      goal: `${original.goal}${feedbackBlock}`,
+      acceptance: requiredEvidence.length > 0 ? `${original.acceptance}\n\n本次必须逐项补充：${requiredEvidence.map((item) => `- ${item}`).join('；')}` : original.acceptance,
+      role: canonicalSpecialistRole(suggestedRole ?? '') ?? original.role,
+      dependsOn: [...original.dependsOn],
       assetIds: original.assetIds,
       status: 'approved',
       explorationEdgeId: original.explorationEdgeId,
@@ -606,6 +659,13 @@ export class TaskService {
       ruleId: original.ruleId,
       now,
     })
+    const task: Task = {
+      ...built,
+      reworkRootId: rootId,
+      reworkFeedback: feedback.trim().length > 0 ? feedback : null,
+      reworkRequiredEvidence: [...requiredEvidence],
+      reworkSuggestedRole: suggestedRole,
+    }
     const events: UnsequencedEvent[] = [{ type: 'task.created', payload: { task }, actor }]
     events.push(...this.readyEvents(task, actor, now))
     return { task, events }
@@ -631,7 +691,7 @@ export class TaskService {
     const draft: TaskDraft = {
       id: this.env.ids.task(),
       missionId: mission.id,
-      planId: mission.planId,
+      planId: null,
       title: input.title,
       goal: input.goal,
       acceptance: input.acceptance,
@@ -645,8 +705,8 @@ export class TaskService {
       budget: {
         maxSteps: this.env.settings.get().agents.maxStepsPerSpecialist,
         maxMinutes: this.env.settings.get().agents.maxMinutesPerSpecialist,
-        maxCommands: 100,
-        maxTokens: 120_000,
+        maxCommands: this.env.settings.get().agents.maxCommandsPerSpecialist,
+        maxTokens: this.env.settings.get().agents.maxTokensPerSpecialist,
       },
       createdBy: 'automation',
       reworkOf: null,

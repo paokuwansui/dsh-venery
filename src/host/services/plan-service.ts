@@ -3,10 +3,10 @@
 import type { Plan, PlanPhase, Task, TaskId } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
 import { arr, int, obj, str, stringArray } from '../validation/v.js'
-import { requireMission, requirePlan } from '../domain/queries.js'
+import { requireMission, requirePlan, tasksOfMission } from '../domain/queries.js'
 import { conflict, validation } from '../contracts/errors.js'
 import { makeTask, TASK_STATUS_ORDER } from './task-factory.js'
-import { ACTION_CATALOG, computeUtility, hashId, rebuildFrontier, type ActionDefinition } from '../domain/exploration.js'
+import { ACTION_CATALOG, computeUtility, explorationPatch, hashId, rebuildFrontier, type ActionDefinition } from '../domain/exploration.js'
 import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
 import type { ExplorationEdge, ExplorationNode } from '../../shared/entities.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
@@ -40,6 +40,23 @@ export class PlanService {
 
   register(): void {
     this.env.bus.register({
+      op: 'plan.get',
+      capability: 'mission.read',
+      write: false,
+      schema: obj({ planId: str({ max: 120 }).default('') }),
+      execute: async (ctx) => {
+        const state = this.env.store.state
+        const mission = requireMission(state)
+        const planId = ctx.payload.planId.length > 0 ? ctx.payload.planId : mission.planId
+        if (planId === null) return { data: null, events: [] }
+        const plan = state.plans.get(planId)
+        if (plan === undefined) throw validation('计划不存在')
+        const tasks = plan.taskIds.map((id) => state.tasks.get(id)).filter((task): task is Task => task !== undefined)
+        return { data: { plan, tasks }, events: [] }
+      },
+    })
+
+    this.env.bus.register({
       op: 'plan.write',
       capability: 'plan.write',
       write: true,
@@ -58,6 +75,9 @@ export class PlanService {
           order.push(id)
         }
         for (const draft of ctx.payload.tasks) {
+          for (const assetId of draft.assetIds) {
+            if (!this.env.store.state.assets.has(assetId)) throw validation(`资产不存在：${assetId}`)
+          }
           for (const dependencyTitle of draft.dependsOnTitles) {
             if (!titles.has(dependencyTitle)) throw validation(`依赖的标题不在计划内：${dependencyTitle}`)
           }
@@ -84,8 +104,8 @@ export class PlanService {
             budget: {
               maxSteps: this.env.settings.get().agents.maxStepsPerSpecialist,
               maxMinutes: this.env.settings.get().agents.maxMinutesPerSpecialist,
-              maxCommands: 100,
-              maxTokens: 120_000,
+              maxCommands: this.env.settings.get().agents.maxCommandsPerSpecialist,
+              maxTokens: this.env.settings.get().agents.maxTokensPerSpecialist,
             },
             createdBy: 'staff',
             reworkOf: null,
@@ -108,12 +128,15 @@ export class PlanService {
           status: 'proposed',
           approvedBy: '',
           approvedAt: null,
+          presentedAt: null,
           createdAt: ctx.now,
         }
         const events: UnsequencedEvent[] = [{ type: 'plan.proposed', payload: { plan }, actor: ctx.actor }]
         const attachment = this.attachTaskEdges(tasks, ctx.now)
         if (attachment !== null) {
-          events.push({ type: 'exploration.updated', payload: { exploration: attachment.exploration }, actor: ctx.actor })
+          events.push(state.exploration === null
+            ? { type: 'exploration.updated', payload: { exploration: attachment.exploration }, actor: ctx.actor }
+            : { type: 'exploration.patched', payload: { patch: explorationPatch(state.exploration, attachment.exploration), baseVersion: state.exploration.version ?? 0 }, actor: ctx.actor })
         }
         for (const task of tasks) {
           events.push({
@@ -123,6 +146,31 @@ export class PlanService {
           })
         }
         return { data: { planId, taskIds: tasks.map((task) => task.id) }, events }
+      },
+    })
+
+    this.env.bus.register({
+      op: 'plan.supersede',
+      capability: 'plan.approve',
+      write: true,
+      schema: obj({ planId: str({ max: 120 }).default(''), reason: str({ max: 2000 }).default('plan superseded') }),
+      execute: async (ctx) => {
+        const state = this.env.store.state
+        const mission = requireMission(state)
+        const planId = ctx.payload.planId.length > 0 ? ctx.payload.planId : mission.planId
+        if (planId === null) throw validation('没有可废止的计划')
+        const plan = requirePlan(state, planId)
+        if (plan.status !== 'proposed' && plan.status !== 'approved') throw conflict('计划已结束，不能废止')
+        const events: UnsequencedEvent[] = [{ type: 'plan.superseded', payload: { planId: plan.id, reason: ctx.payload.reason, supersededAt: ctx.now }, actor: ctx.actor }]
+        for (const task of tasksOfMission(state)) {
+          if (task.planId !== plan.id) continue
+          if (['proposed', 'approved', 'ready', 'running', 'blocked'].includes(task.status)) {
+            events.push({ type: 'task.canceled', payload: { taskId: task.id, reason: 'plan_superseded' }, actor: ctx.actor })
+          } else if (task.status === 'review') {
+            events.push({ type: 'task.failed', payload: { taskId: task.id, reason: 'plan_superseded' }, actor: ctx.actor })
+          }
+        }
+        return { data: { planId: plan.id, superseded: true }, events, after: async () => { this.env.hooks.abortAllRuns?.('plan_superseded') } }
       },
     })
 
@@ -224,7 +272,7 @@ export class PlanService {
         ...exploration,
         nodes: [...exploration.nodes, ...newNodes],
         edges,
-        frontier: rebuildFrontier(edges, activeIds, this.env.settings.get().exploration.frontierLimit),
+        frontier: rebuildFrontier(edges, activeIds, this.env.settings.get().exploration.frontierLimit, this.env.settings.get().exploration.riskCeiling),
         updatedAt: now,
       },
       edgeByTask,

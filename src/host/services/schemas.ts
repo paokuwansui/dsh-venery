@@ -11,14 +11,15 @@ export const AgentSpecSchema = obj({
 })
 
 export const TaskBudgetSchema = obj({
-  maxSteps: int({ min: 1, max: 200 }).default(25),
-  maxMinutes: int({ min: 1, max: 1440 }).default(30),
-  maxCommands: int({ min: 1, max: 2000 }).default(100),
-  maxTokens: int({ min: 1000, max: 2_000_000 }).default(120_000),
+  maxSteps: int({ min: 1, max: 1000 }).default(100),
+  maxMinutes: int({ min: 1, max: 2880 }).default(240),
+  maxCommands: int({ min: 1, max: 2000 }).default(500),
+  maxTokens: int({ min: 1000, max: 5_000_000 }).default(500_000),
 })
 
 export const TaskEvidenceSchema = obj({
   commandIds: stringArray().default([]),
+  sourceTaskIds: stringArray().default([]),
   nodeIds: stringArray().default([]),
   vulnIds: stringArray().default([]),
   paths: stringArray().default([]),
@@ -35,7 +36,7 @@ export const TaskCreateSchema = obj({
   explorationEdgeId: str({ max: 120 }).default(''),
   agent: AgentSpecSchema.default({ name: '', prompt: '', skills: [], mcp: [], tier: '' }),
   priority: int({ min: 0, max: 100 }).default(50),
-  budget: TaskBudgetSchema.default({ maxSteps: 25, maxMinutes: 30, maxCommands: 100, maxTokens: 120_000 }),
+  budget: TaskBudgetSchema.default({ maxSteps: 100, maxMinutes: 240, maxCommands: 500, maxTokens: 500_000 }),
 })
 
 export const SeveritySchema = oneOf(['critical', 'high', 'medium', 'low', 'info'] as const)
@@ -82,6 +83,7 @@ export const AutomationRuleSchema = obj({
   skills: stringArray({ max: 40 }).default([]),
   mcp: stringArray({ max: 20 }).default([]),
   cooldownMs: int({ min: 0, max: 86_400_000 }).default(45_000),
+  intervalMs: int({ min: 1_000, max: 86_400_000 }).default(60_000),
   dedupeKey: str({ max: 200 }).default(''),
   requiresApproval: bool().default(true),
   maxAutomationDepth: int({ min: 0, max: 10 }).default(2),
@@ -101,7 +103,6 @@ const CustomModelInputSchema = obj({
 })
 
 export const SettingsPatchSchema = obj({
-  models: openObject().optional(),
   modelTiers: openObject().optional(),
   roleTiers: openObject().optional(),
   customModels: arr(CustomModelInputSchema, { max: 100 }).optional(),
@@ -111,6 +112,7 @@ export const SettingsPatchSchema = obj({
   prompts: openObject().optional(),
   replacePrompts: bool().optional(),
   capability: openObject().optional(),
+  wechat: openObject().optional(),
   mcpDefinition: openObject().optional(),
   board: obj({ limit: int({ min: 50, max: 1000 }) }).optional(),
   appearance: openObject().optional(),

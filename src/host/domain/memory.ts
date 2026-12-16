@@ -26,7 +26,7 @@ export function memoryScopeAllows(scope: string, input: { role: string; task?: T
     if (token === 'global' || token === 'project' || token === 'all') return true
     if (token.startsWith('role:')) {
       const allowed = token.slice('role:'.length)
-      return allowed === role || (role === 'specialist' && allowed === 'web')
+      return allowed === role || (role === 'specialist' && (allowed === 'web' || allowed === input.task?.role.toLowerCase()))
     }
     if (token.startsWith('task:')) return input.task !== undefined && input.task.id === token.slice('task:'.length)
     if (token === 'specialist' || token === 'commander' || token === 'staff' || token === 'qa') return token === role

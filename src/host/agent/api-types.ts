@@ -133,6 +133,7 @@ export interface BrowserResult {
 export interface TaskSubmitInput {
   summary: string
   commandIds?: string[]
+  sourceTaskIds?: string[]
   nodeIds?: string[]
   vulnIds?: string[]
   paths?: string[]
@@ -176,6 +177,8 @@ export interface SpecialistTaskContext {
   task: Task
   evidence: {
     commands: Array<{ id: string; command: string; purpose: string; exitCode: number | null; outputPath: string; outputPreview?: string; outputTruncated?: boolean }>
+    referencedCommands?: Array<{ id: string; command: string; originTaskId: string; originTaskTitle: string; via: 'sourceTask' | 'finding'; exitCode: number | null; outputPreview?: string; outputTruncated?: boolean }>
+    sourceTasks?: Array<{ id: string; title: string; status: string }>
     assets: Asset[]
     findings: Finding[]
   }
@@ -188,6 +191,8 @@ export interface SpecialistTaskContext {
 export interface QaEvidenceView {
   task: Task
   commands: Array<{ id: string; command: string; purpose: string; exitCode: number | null; outputPath: string; outputPreview?: string; outputTruncated?: boolean }>
+  referencedCommands?: Array<{ id: string; command: string; originTaskId: string; originTaskTitle: string; via: 'sourceTask' | 'finding'; exitCode: number | null; outputPreview?: string; outputTruncated?: boolean }>
+  sourceTasks?: Array<{ id: string; title: string; status: string }>
   assets: Asset[]
   findings: Finding[]
   traces: Array<{ id: string; kind: string; title: string; ts: number }>
@@ -208,14 +213,43 @@ export interface ExplorationMarkInput {
   note?: string
 }
 
+export interface CandidateActionProposal {
+  action: string
+  label: string
+  role: string
+  goal: string
+  acceptance: string
+  rationale?: string
+  requiredEvidence?: string[]
+  risk: number
+  cost: number
+  infoGain: number
+  confidence: number
+}
+
+export interface CandidateProposeInput {
+  nodeId: string
+  rationale?: string
+  actions: CandidateActionProposal[]
+}
+
+export interface CandidateProposeResult {
+  nodeId: string
+  created: string[]
+  skipped: string[]
+  reviewedAt: number
+}
+
 export interface RoleApiBase {
   readonly role: 'commander' | 'staff' | 'specialist' | 'qa'
   graphQuery(input: GraphQueryInput): Promise<GraphQueryResult>
   graphNeighbors(input: GraphNeighborsInput): Promise<GraphSubgraph>
+  findingList(input: { severity?: string; status?: string; limit?: number }): Promise<Finding[]>
   boardPost(input: BoardPostInput): Promise<BoardEntry>
   traceRecord(input: TraceRecordInput): Promise<Trace>
   memorySearch(input: MemorySearchInput): Promise<Memory[]>
   taskContext(): Promise<SpecialistTaskContext>
+  taskList(): Promise<Task[]>
   evidenceRead(): Promise<QaEvidenceView>
 }
 
@@ -232,14 +266,19 @@ export interface SpecialistApi extends RoleApiBase {
 }
 
 export interface StaffApi extends RoleApiBase {
+  planGet(input: { planId?: string }): Promise<unknown>
+  planSupersede(input: { planId?: string; reason?: string }): Promise<unknown>
   memoryAdd(input: MemoryAddInput): Promise<Memory>
   explorationNext(): Promise<ExplorationNextResult>
   explorationMark(input: ExplorationMarkInput): Promise<unknown>
+  candidatePropose(input: CandidateProposeInput): Promise<CandidateProposeResult>
   planWrite(input: PlanWriteInput): Promise<{ planId: string; taskIds: string[] }>
   taskCreate(input: TaskCreateInput): Promise<Task>
 }
 
 export interface CommanderApi extends RoleApiBase {
+  planGet(input: { planId?: string }): Promise<unknown>
+  planSupersede(input: { planId?: string; reason?: string }): Promise<unknown>
   memoryAdd(input: MemoryAddInput): Promise<Memory>
   explorationNext(): Promise<ExplorationNextResult>
   explorationMark(input: ExplorationMarkInput): Promise<unknown>
@@ -249,14 +288,15 @@ export interface CommanderApi extends RoleApiBase {
   taskReady(input: { taskId: string }): Promise<Task>
   taskAssign(input: { taskId: string; agentId?: string }): Promise<Task>
   meetingRequest(input: { reason: string; agenda?: string }): Promise<unknown>
+  meetingClose(input: { meetingId?: string; decision: string; action?: 'none' | 'reopen' | 'cancel' | 'fail'; taskId?: string }): Promise<unknown>
   missionClose(input: { report: string; force?: boolean }): Promise<unknown>
   agentStop(input: { agentId: string; reason: string }): Promise<unknown>
   requestPlan(input: { goal: string }): Promise<{ requested: boolean }>
 }
 
 export interface QaApi extends RoleApiBase {
-  qaAccept(input: { taskId?: string; note?: string }): Promise<Task>
-  qaReject(input: { taskId?: string; reason: string }): Promise<{ task: Task; rework: Task | null }>
+  qaAccept(input: { taskId?: string; note?: string }): Promise<{ task: Task; verifiedFindingIds: string[] }>
+  qaReject(input: { taskId?: string; reason: string; requiredEvidence?: string[]; suggestedRole?: string; recoverableBySameRole?: boolean }): Promise<{ task: Task; rework: Task | null }>
 }
 
 export type RoleApi = SpecialistApi | StaffApi | CommanderApi | QaApi

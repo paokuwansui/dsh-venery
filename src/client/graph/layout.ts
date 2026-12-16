@@ -44,52 +44,98 @@ export interface ExplorationLayout {
 }
 
 export function explorationLayout(exploration: Exploration, existing: Map<string, Point>): ExplorationLayout {
+  void existing
   const positions = new Map<string, Point>()
   const candidatePositions = new Map<string, Point>()
   const nodeById = new Map(exploration.nodes.map((node) => [node.id, node]))
-  const incoming = new Map<string, string[]>()
-  for (const edge of exploration.edges) {
-    if (edge.kind !== 'known' && edge.kind !== 'action') continue
-    // active task edges must participate in layering; otherwise every task lands in layer 0.
-    if (edge.status !== 'candidate') {
-      const list = incoming.get(edge.to) ?? []
-      list.push(edge.from)
-      incoming.set(edge.to, list)
-    }
-  }
-  const depthOf = new Map<string, number>()
-  const roots = exploration.nodes.filter((node) => !incoming.has(node.id))
-  const queue: Array<{ id: string; depth: number }> = roots.map((node) => ({ id: node.id, depth: 0 }))
-  while (queue.length > 0) {
-    const current = queue.shift()
-    if (current === undefined) continue
-    const known = depthOf.get(current.id)
-    if (known !== undefined && known <= current.depth) continue
-    depthOf.set(current.id, current.depth)
-    for (const child of exploration.edges) {
-      if ((child.kind === 'known' || child.kind === 'action') && child.from === current.id && child.status !== 'candidate') {
-        queue.push({ id: child.to, depth: current.depth + 1 })
-      }
-    }
-  }
-  const rows = new Map<number, number>()
-  const columnWidth = 540
-  const rowHeight = 132
-  for (const node of exploration.nodes) {
-    const depth = depthOf.get(node.id) ?? 0
-    const row = rows.get(depth) ?? 0
-    rows.set(depth, row + 1)
-    positions.set(node.id, existing.get(node.id) ?? {
-      x: depth * columnWidth - 320,
-      y: row * rowHeight - 120,
-    })
-  }
-  const candidateRows = new Map<string, number>()
+  // Candidate cards are rendered as edges, not nodes. Reserve enough vertical room per parent.
   const candidateTotals = new Map<string, number>()
   for (const edge of exploration.edges) {
-    if (edge.status !== 'candidate' && edge.status !== 'active' && edge.status !== 'dead' && edge.status !== 'blocked') continue
-    candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1)
+    if (edge.status === 'candidate' || edge.status === 'active' || edge.status === 'dead' || edge.status === 'blocked') {
+      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1)
+    }
   }
+  const maxCandidates = Math.max(0, ...candidateTotals.values())
+  const columnWidth = 540
+  const rowHeight = Math.max(132, maxCandidates * 104 + 36)
+
+  // Connected components (all edge kinds) are packed vertically instead of overlaid at the origin.
+  const neighbors = new Map<string, string[]>()
+  for (const edge of exploration.edges) {
+    if (!nodeById.has(edge.from) || !nodeById.has(edge.to)) continue
+    neighbors.set(edge.from, [...(neighbors.get(edge.from) ?? []), edge.to])
+    neighbors.set(edge.to, [...(neighbors.get(edge.to) ?? []), edge.from])
+  }
+  const visited = new Set<string>()
+  const components: string[][] = []
+  for (const node of exploration.nodes) {
+    if (visited.has(node.id)) continue
+    const component: string[] = []
+    const queue = [node.id]
+    visited.add(node.id)
+    while (queue.length > 0) {
+      const id = queue.shift()
+      if (id === undefined) continue
+      component.push(id)
+      for (const next of neighbors.get(id) ?? []) {
+        if (visited.has(next)) continue
+        visited.add(next)
+        queue.push(next)
+      }
+    }
+    components.push(component.sort())
+  }
+  components.sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))
+  const componentOffset = new Map<string, number>()
+  const place = (component: string[], offsetY: number): number => {
+    const set = new Set(component)
+    const incoming = new Map<string, string[]>()
+    for (const edge of exploration.edges) {
+      if (edge.kind !== 'known' && edge.kind !== 'action') continue
+      if (edge.status === 'candidate' || !set.has(edge.from) || !set.has(edge.to)) continue
+      incoming.set(edge.to, [...(incoming.get(edge.to) ?? []), edge.from])
+    }
+    const depth = new Map<string, number>()
+    for (const id of component) depth.set(id, incoming.has(id) ? 1 : 0)
+    for (let pass = 0; pass < component.length + 2; pass++) {
+      let changed = false
+      for (const edge of exploration.edges) {
+        if ((edge.kind !== 'known' && edge.kind !== 'action') || edge.status === 'candidate') continue
+        if (!set.has(edge.from) || !set.has(edge.to)) continue
+        const next = (depth.get(edge.from) ?? 0) + 1
+        if (next > (depth.get(edge.to) ?? 0)) { depth.set(edge.to, next); changed = true }
+      }
+      if (!changed) break
+    }
+    for (const id of component) {
+      const node = nodeById.get(id)
+      let value = depth.get(id) ?? 0
+      if (node?.kind === 'root') value = 0
+      else if (node?.kind === 'finding') value = Math.max(2, value)
+      else if (node?.kind === 'task') value = Math.max(1, value)
+      depth.set(id, value)
+    }
+    const layers = new Map<number, string[]>()
+    for (const id of component) {
+      const level = depth.get(id) ?? 0
+      layers.set(level, [...(layers.get(level) ?? []), id])
+    }
+    let maxLayerSize = 1
+    for (const [level, ids] of [...layers.entries()].sort((a, b) => a[0] - b[0])) {
+      ids.sort()
+      maxLayerSize = Math.max(maxLayerSize, ids.length)
+      ids.forEach((id, row) => {
+        componentOffset.set(id, offsetY)
+        positions.set(id, { x: level * columnWidth - 320, y: offsetY + row * rowHeight - 120 })
+      })
+    }
+    return maxLayerSize * rowHeight
+  }
+  let offsetY = 0
+  for (const component of components) {
+    offsetY += place(component, offsetY) + 140
+  }
+  const candidateRows = new Map<string, number>()
   for (const edge of exploration.edges) {
     if (edge.status !== 'candidate' && edge.status !== 'active' && edge.status !== 'dead' && edge.status !== 'blocked') continue
     const parent = positions.get(edge.from)
@@ -100,6 +146,6 @@ export function explorationLayout(exploration: Exploration, existing: Map<string
     const total = candidateTotals.get(edge.from) ?? 1
     candidatePositions.set(key, { x: parent.x + columnWidth / 2, y: parent.y + (row - (total - 1) / 2) * 100 })
   }
-  void nodeById
+  void componentOffset
   return { positions, candidatePositions }
 }

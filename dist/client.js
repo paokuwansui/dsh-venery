@@ -86,6 +86,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   --v-line: rgba(100, 190, 226, 0.16);
   --v-line-strong: rgba(66, 232, 255, 0.46);
   --v-accent: #42e8ff;
+  --v-accent-2: #e879f9;
   --v-accent-hot: #7af6ff;
   --v-accent-dim: rgba(66, 232, 255, 0.10);
   --v-accent-glow: rgba(66, 232, 255, 0.24);
@@ -111,6 +112,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   --v-ok: var(--v-success);
   --v-font-ui: "Inter", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --v-font-mono: "Fira Code", "JetBrains Mono", "Cascadia Code", "SFMono-Regular", ui-monospace, Consolas, monospace;
+  --v-mono: var(--v-font-mono);
   --v-font-display: "Rajdhani", "Barlow Condensed", "Noto Sans SC", "Inter", system-ui, sans-serif;
   --v-space-1: 2px; --v-space-2: 4px; --v-space-3: 6px; --v-space-4: 8px;
   --v-space-5: 12px; --v-space-6: 16px; --v-space-7: 20px; --v-space-8: 24px;
@@ -318,6 +320,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-toolbar .v-group { flex-wrap: nowrap; }
 .v-toolbar .v-input { min-width: 120px; }
 .v-graph-body { position: relative; flex: 1; min-height: 0; }
+.v-canvas:focus-visible { outline: 2px solid var(--v-accent); outline-offset: -2px; }
 .v-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 .v-canvas[data-dragging="true"] { cursor: grabbing; }
 .v-graph-empty { z-index: 5; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
@@ -424,7 +427,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-composer { border-top: 1px solid var(--v-line); padding: 8px 11px; display: flex; gap: 8px; align-items: flex-end;
   background: rgba(5, 14, 23, 0.6); }
 .v-composer textarea { flex: 1; min-height: 44px; max-height: 118px; }
-.v-chat-tier { display: flex; flex-direction: column; gap: 3px; width: 132px; flex: none; }
+.v-chat-tier { display: flex; flex-direction: column; gap: 3px; width: 176px; flex: none; min-width: 0; }
+.v-chat-tier .v-route-result { white-space: normal; line-height: 1.35; }
 .v-chat-tier .v-select { width: 100%; }
 .v-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px;
   padding: 10px; overflow: auto; flex: 1; align-content: start; }
@@ -607,6 +611,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-legend-toggle { margin-left: auto; font-family: var(--v-mono); font-weight: 500; font-size: 10px; color: rgba(34,211,238,0.8); }
 .v-graph-legend-panel[data-collapsed="true"] { padding-bottom: 7px; }
 .v-graph-legend-panel[data-collapsed="true"] .v-legend-head { margin-bottom: 0; }
+.v-legend-stats { margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--v-line); border-radius: 4px; font-size: 11px; color: var(--v-text-2); background: rgba(4,12,20,.5); }
 .v-legend-types { display: flex; flex-wrap: wrap; gap: 4px 8px; max-width: 280px; }
 .v-legend-type { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: #b7cee0; }
 .v-legend-type em { font-style: normal; font-family: var(--v-mono); font-size: 10px; color: var(--v-muted); margin-left: 2px; }
@@ -641,7 +646,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-node-detail h4::before { content: "\u25B8 "; color: var(--v-accent); }
 @media (max-width: 1360px) {
   .v-graph-legend-panel { max-width: 220px; }
-  .v-legend-types { max-width: 200px; }
+  .v-legend-stats { margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--v-line); border-radius: 4px; font-size: 11px; color: var(--v-text-2); background: rgba(4,12,20,.5); }
+.v-legend-types { max-width: 200px; }
   .v-frontier { width: 210px; }
 }
 @media (max-width: 1080px) {
@@ -1190,6 +1196,11 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   .v-settings-c { min-height: 0; }
   .v-settings-page-head h3 { font-size: 16px; }
 }
+
+
+
+
+
 @media (max-width: 720px) {
   .v-settings-page-body { padding: 10px 12px 16px; }
   .v-settings-page-head { padding: 10px 12px 8px; }
@@ -1201,114 +1212,73 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-settings-page > div > .v-form-actions { justify-content: flex-end; }
 .v-settings-page > div > .v-model-actions { justify-content: flex-end; }
 
-@media (prefers-reduced-motion: reduce) { .v-marquee-track { animation: none; } }
 
-
-.v-settings-breadcrumb { margin-left: 12px; font: 400 10.5px var(--v-font-mono); color: var(--v-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v-settings-a { padding: 10px 8px; overflow: auto; background: rgba(4, 11, 18, 0.55); border-right: 1px solid var(--v-line); }
-.v-settings-a-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 42px; padding: 0 10px; margin-bottom: 4px;
-  border: 1px solid transparent; border-left: 2px solid transparent; border-radius: 4px; background: transparent;
-  color: var(--v-text-2); text-align: left; font: 600 12px var(--v-font-ui); cursor: pointer; }
-.v-settings-a-item:hover { background: rgba(66,232,255,.06); color: var(--v-text); }
-.v-settings-a-item[data-active="true"] { background: var(--v-accent-dim); border-left-color: var(--v-accent); color: var(--v-accent); }
-.v-settings-a-icon { width: 20px; text-align: center; color: var(--v-accent); }
-.v-settings-b { padding: 10px 8px; overflow: auto; background: rgba(2, 8, 14, 0.35); border-right: 1px solid var(--v-line); }
-.v-settings-b-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; margin-bottom: 4px;
-  border: 1px solid transparent; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
-.v-settings-b-item strong { font: 600 11.5px var(--v-font-ui); color: var(--v-text-2); }
-.v-settings-b-item span { font: 400 10px/1.35 var(--v-font-ui); color: var(--v-text-3); }
-.v-settings-b-item:hover { background: rgba(66,232,255,.05); }
-.v-settings-b-item[data-active="true"] { background: rgba(66,232,255,.07); border-color: rgba(66,232,255,.2); }
-.v-settings-b-item[data-active="true"] strong { color: var(--v-accent); }
-.v-settings-c { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.v-settings-page-head { flex: 0 0 auto; padding: 14px 18px 10px; border-bottom: 1px solid var(--v-line); }
-.v-settings-c { min-height: 0; }
-.v-settings-page-head h3 { font: 700 18px/1.25 var(--v-font-ui); color: var(--v-text); margin: 0; }
-.v-settings-page-head p { margin: 4px 0 0; font: 400 11px/1.45 var(--v-font-ui); color: var(--v-text-3); }
-.v-settings-page-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 18px 28px; }
-.v-prompt-subtabs { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 10px; }
-.v-prompt-subtabs .v-tab { height: 28px; padding: 0 10px; }
-
-
-.v-prompt-field .v-textarea { min-height: 320px; font-size: 12px; line-height: 1.65; padding: 12px; }
-.v-prompt-field { margin-bottom: 14px; }
-
-
-.v-preview-select-label { font: 600 11px var(--v-font-ui); color: var(--v-text-2); white-space: nowrap; }
-.v-preview-heading { margin: 16px 0 8px; font: 700 12px var(--v-font-ui); color: var(--v-accent); letter-spacing: .04em; }
-.v-preview-final { min-height: 220px; max-height: 420px; overflow: auto; max-width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
-.v-preview-section { margin-bottom: 10px; border: 1px solid var(--v-line); border-radius: 4px; overflow: hidden; }
-.v-preview-section-head { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; min-width: 0; overflow: hidden;
-  border-bottom: 1px solid var(--v-line); background: rgba(66,232,255,.04); font: 600 10.5px var(--v-font-ui); color: var(--v-text-2); overflow-wrap: anywhere; }
-.v-preview-section-head span { flex: 0 0 auto; font: 400 10px var(--v-font-mono); color: var(--v-text-3); white-space: nowrap; }
-.v-preview-section .v-code-block { margin: 0; max-height: 280px; max-width: 100%; overflow: auto; border: 0; border-radius: 0; white-space: pre-wrap; overflow-wrap: anywhere; box-sizing: border-box; }
-
-
-.v-form-actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--v-line); display: flex; justify-content: flex-end; gap: 8px; }
-
-
-.v-settings-page-body > div > .v-btn:last-child { display: flex; width: max-content; margin: 18px 0 0 auto; }
-
-
-.v-capability-card { border: 1px solid var(--v-line); border-radius: 6px; background: rgba(10,24,37,.72); padding: 10px 12px; margin-bottom: 8px; }
-.v-capability-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 6px; border-bottom: 1px solid var(--v-line); }
-.v-capability-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 400 11px var(--v-font-mono); color: var(--v-text-2); }
-.v-capability-meta { font: 400 10.5px var(--v-font-mono); color: var(--v-text-3); white-space: nowrap; }
-.v-assign-row { display: grid; grid-template-columns: 150px minmax(0,1fr) 96px; gap: 10px; align-items: center;
-  min-height: 48px; border-bottom: 1px solid var(--v-line); }
-.v-assign-role { display: flex; flex-direction: column; gap: 2px; }
-.v-assign-role strong { font: 600 12px var(--v-font-ui); color: var(--v-text); }
-.v-assign-role span { font: 400 10px var(--v-font-ui); color: var(--v-text-3); }
-.v-assign-chips { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
-.v-assign-editor h4 { margin: 12px 0 6px; font: 700 11px var(--v-font-ui); color: var(--v-accent); }
-.v-warning-box { border-left: 2px solid var(--v-warning); background: rgba(255,182,72,.06); padding: 10px 12px;
-  margin: 8px 0 12px; color: var(--v-text-2); font: 400 11.5px/1.65 var(--v-font-ui); }
-
-
-.v-capability-dir { border-bottom: 1px solid var(--v-line); padding-bottom: 4px; margin-bottom: 4px; }
-.v-capability-dir-options { display: flex; align-items: center; gap: 10px; padding: 2px 6px 4px; flex-wrap: wrap; min-width: 0; }
-.v-capability-dir-options .v-input { font-size: 10.5px; }
-.v-capability-warnings { margin: 2px 6px 6px; padding: 6px 8px; border-left: 2px solid var(--v-warning); background: rgba(255,182,72,.05); }
-.v-capability-warnings summary { cursor: pointer; font: 600 10.5px var(--v-font-ui); color: var(--v-warning); }
-.v-capability-help { margin: 10px 0; border: 1px solid var(--v-line); border-radius: 4px; padding: 8px 10px; background: rgba(5,14,23,.4); }
-.v-capability-help summary { cursor: pointer; font: 600 11.5px var(--v-font-ui); color: var(--v-accent); }
-.v-capability-help .v-muted { margin-top: 4px; line-height: 1.6; }
-
-
-.v-model-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--v-line); }
-
-
-@media (max-width: 1080px) {
-  .v-settings-layout { grid-template-columns: 168px 200px minmax(0,1fr); }
-}
-@media (max-width: 899px) {
-  .v-settings-center { width: 100vw; height: auto; max-height: none; top: 0; right: 0; bottom: 0; left: auto; transform: none; border-radius: 0; }
-  .v-settings-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto minmax(0,1fr); }
-  .v-settings-a { display: flex; flex-direction: row; overflow-x: auto; padding: 6px; border-right: 0; border-bottom: 1px solid var(--v-line); }
-  .v-settings-a-item { width: auto; min-width: max-content; height: 34px; margin: 0 4px 0 0; border-left: 0; border-bottom: 2px solid transparent; }
-  .v-settings-a-item[data-active="true"] { border-left-color: transparent; border-bottom-color: var(--v-accent); }
-  .v-settings-b { display: flex; flex-direction: row; overflow-x: auto; padding: 5px 6px; border-right: 0; border-bottom: 1px solid var(--v-line); }
-  .v-settings-b-item { width: auto; min-width: max-content; margin: 0 4px 0 0; }
-  .v-settings-b-item span { display: none; }
-  .v-settings-c { min-height: 0; }
-  .v-settings-page-head h3 { font-size: 16px; }
-}
-@media (max-width: 720px) {
-  .v-settings-page-body { padding: 10px 12px 16px; }
-  .v-settings-page-head { padding: 10px 12px 8px; }
-  .v-settings-breadcrumb { display: none; }
-}
-
-
-.v-settings-page > div > .v-btn:last-child { display: flex; width: max-content; margin: 18px 0 0 auto; }
-.v-settings-page > div > .v-form-actions { justify-content: flex-end; }
-.v-settings-page > div > .v-model-actions { justify-content: flex-end; }
+.v-wechat-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--v-line); border-radius: 6px; background: rgba(5,14,23,.55); }
+.v-wechat-qr-img { width: 220px; height: 220px; object-fit: contain; border-radius: 6px; background: #fff; padding: 6px; }
+.v-wechat-qr .v-muted { margin: 0; }
+.v-wechat-link { color: var(--v-accent); font-size: 11px; text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
   .v-trace-pulse, .v-lane-chip[data-live="true"] i { animation: none; }
   .venery-root::after, .v-dot[data-live="true"], .v-progress > i { animation: none; }
   .venery-root * { transition: none; }
+}
+
+/* ---------------------------------------------------------------- agent audit */
+.v-audit-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(2, 6, 11, .74); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.v-audit-panel { z-index: 121; width: min(1120px, 100%); height: calc(100vh - 32px); max-height: 980px; display: flex; flex-direction: column; overflow: hidden; background: linear-gradient(180deg, #07131f 0%, #050c14 100%); border: 1px solid rgba(66, 232, 255, .30); border-radius: 8px; box-shadow: 0 24px 80px rgba(0, 0, 0, .68), 0 0 0 1px rgba(66, 232, 255, .06) inset; color: var(--v-text, #d8e9f2); }
+.v-audit-header { height: 56px; flex: 0 0 56px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--v-line, rgba(66, 232, 255, .16)); }
+.v-audit-title { font-weight: 700; letter-spacing: .08em; margin-right: auto; }
+.v-audit-picker { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.v-audit-select { max-width: 420px; min-width: 210px; }
+.v-audit-summary { height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid var(--v-line, rgba(66, 232, 255, .16)); color: var(--v-text-2, #9db4c4); font-size: 12px; }
+.v-audit-stream { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 28px; display: flex; flex-direction: column; gap: 10px; }
+.v-audit-stream > * { content-visibility: auto; contain-intrinsic-size: 72px; }
+.v-audit-footer { height: 34px; flex: 0 0 34px; display: flex; align-items: center; padding: 0 14px; border-top: 1px solid var(--v-line, rgba(66, 232, 255, .16)); color: var(--v-text-3, #6f8797); font-size: 11px; }
+.v-audit-divider { align-self: center; margin: 8px 0; padding: 2px 12px; border: 1px solid var(--v-line, rgba(66, 232, 255, .18)); border-radius: 999px; color: var(--v-text-3, #6f8797); font-size: 11px; font-family: var(--v-mono, ui-monospace, monospace); }
+.v-audit-create-card, .v-audit-prompt-card, .v-audit-tool, .v-audit-outcome, .v-audit-bubble, .v-audit-trace { border: 1px solid var(--v-line, rgba(66, 232, 255, .16)); border-radius: 6px; background: rgba(8, 22, 34, .72); padding: 10px 12px; }
+.v-audit-create-card > header, .v-audit-prompt-card > header { font-weight: 600; margin-bottom: 8px; }
+.v-audit-kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; margin: 0; font-size: 12px; }
+.v-audit-kv dt { color: var(--v-text-3, #6f8797); }
+.v-audit-kv dd { margin: 0; word-break: break-word; }
+.v-audit-prompt-card { padding: 8px 12px; }
+.v-audit-prompt-block { border-top: 1px solid var(--v-line, rgba(66, 232, 255, .10)); padding: 6px 0; }
+.v-audit-prompt-block summary, .v-audit-reasoning summary, .v-audit-trace summary { cursor: pointer; color: var(--v-text-2, #9db4c4); font-size: 12px; }
+.v-audit-pre, .v-audit-command, .v-audit-result { margin: 6px 0 0; padding: 8px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: rgba(2, 8, 14, .8); border: 1px solid rgba(66, 232, 255, .10); border-radius: 4px; color: #cfe7f3; font-family: var(--v-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.5; }
+.v-audit-command { color: #9fe8ff; }
+.v-audit-bubble { max-width: 88%; }
+.v-audit-bubble[data-role='user'] { align-self: flex-end; border-color: rgba(57, 230, 162, .28); background: rgba(12, 40, 32, .45); }
+.v-audit-bubble[data-role='assistant'] { align-self: flex-start; }
+.v-audit-bubble-meta { font-family: var(--v-mono, ui-monospace, monospace); font-size: 10px; color: var(--v-text-3, #6f8797); margin-bottom: 5px; }
+.v-audit-bubble-body { font-size: 13px; line-height: 1.6; word-break: break-word; }
+.v-audit-md-p { margin: 0 0 6px; }
+.v-audit-md-h1, .v-audit-md-h2, .v-audit-md-h3 { margin: 10px 0 6px; font-size: 14px; }
+.v-audit-md-code { margin: 6px 0; padding: 8px; overflow: auto; background: rgba(2, 8, 14, .8); border-radius: 4px; font-family: var(--v-mono, ui-monospace, monospace); font-size: 11px; }
+.v-audit-md-gap { height: 6px; }
+.v-audit-reasoning { margin: 4px 0 6px; }
+.v-audit-tool > header { display: flex; align-items: center; gap: 8px; }
+.v-audit-tool-name { font-family: var(--v-mono, ui-monospace, monospace); font-size: 11px; color: #8fe7ff; }
+.v-audit-tool-purpose { flex: 1; color: var(--v-text-2, #9db4c4); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-audit-tool-status { font-size: 10px; color: var(--v-text-3, #6f8797); }
+.v-audit-tool[data-status='error'] .v-audit-tool-status { color: #ff7b8d; }
+.v-audit-tool-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.v-audit-path { font-family: var(--v-mono, ui-monospace, monospace); font-size: 10px; color: var(--v-text-3, #6f8797); }
+.v-audit-outcome { border-left: 3px solid rgba(66, 232, 255, .35); }
+.v-audit-outcome[data-status='passed'] { border-left-color: #39e6a2; }
+.v-audit-outcome[data-status='failed'] { border-left-color: #ff5f7e; }
+.v-audit-outcome[data-status='blocked'] { border-left-color: #ffb648; }
+.v-audit-outcome strong { font-size: 12px; }
+.v-audit-outcome p { margin: 4px 0; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.v-audit-meta { font-family: var(--v-mono, ui-monospace, monospace); font-size: 10px; color: var(--v-text-3, #6f8797); }
+.v-audit-banner, .v-audit-error { padding: 8px 10px; border: 1px solid rgba(255, 182, 72, .35); border-radius: 4px; font-size: 12px; background: rgba(255, 182, 72, .08); }
+.v-audit-error { border-color: rgba(255, 95, 126, .4); background: rgba(255, 95, 126, .08); color: #ffc2ce; }
+.v-audit-loading, .v-audit-empty { padding: 24px; text-align: center; color: var(--v-text-3, #6f8797); font-size: 12px; }
+.v-audit-new { position: absolute; bottom: 46px; left: 50%; transform: translateX(-50%); z-index: 2; }
+@media (max-width: 760px) {
+  .v-audit-backdrop { padding: 0; }
+  .v-audit-panel { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+  .v-audit-select { max-width: 180px; min-width: 120px; }
+  .v-audit-summary { overflow-x: auto; white-space: nowrap; }
 }
 `;
 
@@ -1418,7 +1388,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     "tasks.finish": "\u5BA3\u5E03\u5B8C\u6210",
     "team.empty": "\u6682\u65E0\u6210\u5458\uFF1B\u6D3E\u53D1\u4EFB\u52A1\u540E\u7CFB\u7EDF\u4F1A\u521B\u5EFA\u5BF9\u5E94\u4E13\u5458\u3002",
     "team.stop": "\u505C\u6B62",
-    "team.stopAll": "\u5168\u90E8\u505C\u6B62",
+    "team.stopAll": "\u5168\u90E8\u6682\u505C",
     "team.dispatch": "\u6D3E\u6D3B",
     "team.role": "\u89D2\u8272",
     "team.model": "\u6A21\u578B\u6863\u4F4D",
@@ -1627,7 +1597,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     "tasks.finish": "Close mission",
     "team.empty": "No members",
     "team.stop": "Stop",
-    "team.stopAll": "Stop all",
+    "team.stopAll": "Pause all",
     "team.dispatch": "Dispatch",
     "team.role": "Role",
     "team.model": "Model tier",
@@ -1774,7 +1744,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
           credentials: "same-origin",
           headers: { "content-type": "application/json", "x-csrf-token": this.csrfToken },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(15e3)
+          signal: AbortSignal.timeout(9e5)
         });
       } catch (error) {
         throw new ApiError("INTERNAL", `\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
@@ -1869,6 +1839,9 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
           this.handlers.onProjection(data);
         } catch {
         }
+      });
+      source.addEventListener("heartbeat", () => {
+        this.armWatchdog();
       });
       source.addEventListener("reset", (event) => {
         this.armWatchdog();
@@ -1997,6 +1970,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     sse;
     toastTimer = null;
     resyncing = false;
+    initStarted = false;
+    pendingCounts = /* @__PURE__ */ new Map();
     selectionGeneration = 0;
     disposed = false;
     refreshTimer = null;
@@ -2047,6 +2022,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     }
     /* ------------------------------------------------------------------ lifecycle */
     async init() {
+      if (this.initStarted) return;
+      this.initStarted = true;
       try {
         this.set({ connection: "loading" });
         const bootstrap = await this.api.bootstrap();
@@ -2066,6 +2043,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       } catch (error) {
         this.fail(error);
         this.set({ connection: "error" });
+        this.initStarted = false;
       }
     }
     async refreshProjects() {
@@ -2181,16 +2159,25 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       const next = applyProjection(this.state, message);
       this.state = { ...next, seq: message.seq };
       for (const listener of this.listeners) listener();
+      const changes = message.payload.changes;
+      if ((changes?.removedAssetIds?.length ?? 0) > 0 || (changes?.assets?.length ?? 0) > 0 && this.state.counts.assets !== this.state.assets.size) this.scheduleSnapshot(0);
     }
     /* ------------------------------------------------------------------- commands */
-    pendingKey(op) {
+    pendingKey(op, payload) {
+      const record = typeof payload === "object" && payload !== null ? payload : {};
+      for (const field of ["id", "taskId", "agentId", "ruleId", "nodeId", "edgeId", "path", "projectId"]) {
+        const value = record[field];
+        if (typeof value === "string" && value.length > 0) return `${op}:${value}`;
+      }
       return op;
     }
     async run(op, payload, options = {}) {
       const projectId = options.projectScoped === false ? null : this.state.projectId;
-      const key = this.pendingKey(op);
+      const key = this.pendingKey(op, payload);
       const pending = new Map(this.state.pending);
       pending.set(key, Date.now());
+      if (key !== op) pending.set(op, Date.now());
+      this.pendingCounts.set(op, (this.pendingCounts.get(op) ?? 0) + 1);
       this.set({ pending });
       try {
         const result = await this.api.command(op, projectId, payload, {
@@ -2203,16 +2190,21 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       } finally {
         const after = new Map(this.state.pending);
         after.delete(key);
+        const count = Math.max(0, (this.pendingCounts.get(op) ?? 1) - 1);
+        if (count === 0) {
+          this.pendingCounts.delete(op);
+          after.delete(op);
+        } else this.pendingCounts.set(op, count);
         this.set({ pending: after });
       }
     }
-    isLoading(op) {
-      return this.state.pending.has(this.pendingKey(op));
+    isLoading(op, payload) {
+      return this.state.pending.has(payload === void 0 ? op : this.pendingKey(op, payload));
     }
     /* ------------------------------------------------------------------ projects */
     async createProject(name, scopeText) {
       const scope = scopeText.split(/[\s,，;；]+/).map((entry) => entry.trim()).filter((entry) => entry.length > 0);
-      const key = this.pendingKey("project.create");
+      const key = this.pendingKey("project.create", {});
       const pending = new Map(this.state.pending);
       pending.set(key, Date.now());
       this.set({ pending });
@@ -2267,13 +2259,20 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       if (result !== null) this.toast("info", "\u622A\u6B62\u65F6\u95F4\u5DF2\u66F4\u65B0");
     }
     async createTask(input) {
+      const agent = {
+        name: input.agentName ?? "",
+        prompt: input.agentPrompt ?? "",
+        skills: [],
+        mcp: [],
+        tier: input.tier ?? ""
+      };
       const result = await this.run("task.create", {
         title: input.title,
         goal: input.goal,
         acceptance: input.acceptance,
         role: input.role,
         priority: input.priority ?? 50,
-        ...input.tier === void 0 || input.tier.length === 0 ? {} : { agent: { name: "", prompt: "", skills: [], mcp: [], tier: input.tier } }
+        ...input.tier === void 0 && (input.agentName ?? "").length === 0 && (input.agentPrompt ?? "").length === 0 ? {} : { agent }
       });
       return result !== null;
     }
@@ -2363,10 +2362,11 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     }
     /* --------------------------------------------------------------------- chat */
     async sendChat(text, tier) {
-      if (text.trim().length === 0) return;
+      if (text.trim().length === 0) return false;
       const result = await this.run("chat.send", { text: text.trim(), ...tier === void 0 || tier.length === 0 ? {} : { tier } });
-      if (result === null) return;
+      if (result === null) return false;
       this.set({ dockTab: "chat", dockCollapsed: false });
+      return true;
     }
     async stopChat() {
       await this.run("chat.stop", {});
@@ -2384,6 +2384,15 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       if (result !== null) this.toast("info", "\u4F1A\u8BAE\u5DF2\u5173\u95ED");
     }
     /* ------------------------------------------------------------------ settings */
+    async auditAgent(agentId) {
+      return this.api.read("agent.audit", this.state.projectId, { agentId });
+    }
+    async auditRunTranscript(runId) {
+      return this.api.read("agent.run.transcript", this.state.projectId, { runId });
+    }
+    async readArtifact(path) {
+      return this.api.read("artifact.read", this.state.projectId, { path });
+    }
     async loadConfig() {
       try {
         const config = await this.api.read("config.get", this.state.projectId, {});
@@ -2411,6 +2420,26 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     }
     async readCommandOutput(id) {
       return this.run("command.output", { id });
+    }
+    async startWechatLogin() {
+      return this.run("wechat.login.start", {});
+    }
+    async pollWechatLogin(qrcode, verifyCode = "") {
+      const result = await this.run("wechat.login.poll", { qrcode, verifyCode });
+      if (result !== null && result.bound === true) await this.loadConfig();
+      return result;
+    }
+    async reconnectWechat() {
+      const result = await this.run("wechat.reconnect", {});
+      return result !== null;
+    }
+    async testWechatHelp() {
+      return this.run("wechat.testHelp", {});
+    }
+    async logoutWechat() {
+      const result = await this.run("wechat.logout", {});
+      if (result !== null) await this.loadConfig();
+      return result !== null;
     }
     async applyMcp() {
       return this.run("mcp.service.apply", {});
@@ -2538,8 +2567,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         next.findings = findings;
       }
       if (changes.board !== void 0 || changes.removedBoardIds !== void 0) {
-        const removed = new Set(changes.removedBoardIds ?? []);
-        const merged = [...state.board.filter((entry) => !removed.has(entry.id)), ...changes.board ?? []];
+        const removed2 = new Set(changes.removedBoardIds ?? []);
+        const merged = [...state.board.filter((entry) => !removed2.has(entry.id)), ...changes.board ?? []];
         const deduped = new Map(merged.map((entry) => [entry.id, entry]));
         next.board = [...deduped.values()].sort((a, b) => b.createdAt - a.createdAt);
       }
@@ -2553,13 +2582,15 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         next.meetings = [...meetings.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
       }
     }
+    const added = (items, map) => (items ?? []).filter((item) => !map.has(item.id)).length;
+    const removed = (ids) => (ids ?? []).length;
     next.counts = {
-      assets: next.assets.size,
-      edges: next.edges.size,
-      findings: next.findings.size,
-      commands: next.commands.size,
-      tasks: next.tasks.size,
-      agents: next.agents.size
+      assets: Math.max(0, state.counts.assets + added(changes?.assets, state.assets) - removed(changes?.removedAssetIds)),
+      edges: Math.max(0, state.counts.edges + added(changes?.edges, state.edges) - removed(changes?.removedEdgeIds)),
+      findings: Math.max(0, state.counts.findings + added(changes?.findings, state.findings) - removed(changes?.removedFindingIds)),
+      commands: Math.max(0, state.counts.commands + added(changes?.commands, state.commands)),
+      tasks: Math.max(0, state.counts.tasks + added(changes?.tasks, state.tasks) - removed(changes?.removedTaskIds)),
+      agents: Math.max(0, state.counts.agents + added(changes?.agents, state.agents))
     };
     return next;
   }
@@ -2717,7 +2748,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   }
 
   // src/client/components/ui.tsx
-  function Button({ label, onClick, state, variant = "default", active = false, title, type = "button", leadingIcon, iconOnly = false, size = "md", loading = false, disabled = false, disabledReason = null, loadingLabel }) {
+  function Button({ label, onClick, state, variant = "default", active = false, title, type = "button", leadingIcon, iconOnly = false, size = "md", loading = false, disabled = false, disabledReason = null, loadingLabel, auditTrigger = false }) {
     const enabled = (state?.enabled ?? true) && !disabled;
     const visible = state?.visible ?? true;
     if (!visible) return null;
@@ -2734,6 +2765,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         "data-active": active ? "true" : void 0,
         "data-icon": iconOnly ? "true" : void 0,
         "data-loading": isLoading ? "true" : void 0,
+        "data-audit-trigger": auditTrigger ? "true" : void 0,
         title: reason2 !== null ? reason2 : title ?? label,
         "aria-label": label,
         "aria-busy": isLoading ? "true" : void 0,
@@ -2881,9 +2913,10 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       play: "M6 4l7 4-7 4z",
       settings: "M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 2v2M8 12v2M2 8h2M12 8h2M3.8 3.8l1.4 1.4M10.8 10.8l1.4 1.4M12.2 3.8l-1.4 1.4M5.2 10.8l-1.4 1.4"
     };
+    if (name === "audit") return h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, h("path", { d: "M2 8s2.5-4 6-4 6 4 6 4-2.5 4-6 4S2 8 2 8z" }), h("circle", { cx: 8, cy: 8, r: 2 }));
     return h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, h("path", { d: paths[name] ?? "" }));
   }
-  function TopBar({ state, store, t, onNewProject, onEditScope, onDeleteProject }) {
+  function TopBar({ state, store, t, onNewProject, onEditScope, onDeleteProject, auditOpen, onOpenAudit }) {
     const paused = state.runtime.status === "paused";
     const projectOptions = state.projects.map((project) => ({ value: project.id, label: project.name }));
     return h(
@@ -2961,6 +2994,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         { className: "v-group v-actions", role: "group", "aria-label": "\u9879\u76EE\u4E0E\u89C6\u56FE\u64CD\u4F5C" },
         h(Button, { label: t("view.assets"), onClick: () => store.setView("assets"), active: state.view === "assets", variant: "ghost" }),
         h(Button, { label: t("view.exploration"), onClick: () => store.setView("exploration"), active: state.view === "exploration", variant: "ghost" }),
+        h(Button, { label: "\u5BA1\u8BA1", title: "\u89D2\u8272\u5BA1\u8BA1\uFF1A\u67E5\u770B\u603B\u6307\u6325/\u53C2\u8C0B/QA/\u4E13\u5458\u4ECE\u521B\u5EFA\u5230\u751F\u547D\u5468\u671F\u7ED3\u675F\u7684\u5B8C\u6574\u4E0A\u4E0B\u6587", leadingIcon: h(TopIcon, { name: "audit" }), variant: "ghost", active: auditOpen, onClick: onOpenAudit, auditTrigger: true, state: { visible: state.project !== null, enabled: state.project !== null, loading: false, disabledReason: null } }),
         h(Button, { label: t("view.fullscreen"), title: t("view.fullscreen"), leadingIcon: h(TopIcon, { name: "full" }), iconOnly: true, onClick: () => store.setFullscreen(!state.fullscreen), state: selectFullscreen(state) }),
         h(Button, { label: t("view.export"), title: t("view.export"), leadingIcon: h(TopIcon, { name: "export" }), iconOnly: true, onClick: () => {
           void store.exportGraph("json");
@@ -3027,6 +3061,15 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     active: "#42e8ff",
     dead: "#ff5f7e",
     blocked: "#8aa5b8"
+  };
+  var ROLE_COLORS = {
+    recon: "#42e8ff",
+    vuln: "#ffb648",
+    exploit: "#ff5f7e",
+    reverse: "#b38cff",
+    privesc: "#ff63d8",
+    lateral: "#6c8cff",
+    report: "#39e6a2"
   };
 
   // src/client/labels.ts
@@ -3149,272 +3192,250 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     return EXPLORATION_STATUS_LABEL[status] ?? status;
   }
 
-  // src/client/display.ts
-  var ACTION_LABEL = {
-    resolve_dns: "\u89E3\u6790 DNS",
-    subdomain_enum: "\u5B50\u57DF\u540D\u679A\u4E3E",
-    port_scan: "\u7AEF\u53E3\u626B\u63CF",
-    tech_fingerprint: "\u6280\u672F\u6307\u7EB9\u8BC6\u522B",
-    http_probe: "HTTP \u63A2\u6D4B",
-    dir_scan: "\u76EE\u5F55\u626B\u63CF",
-    js_extract: "\u63D0\u53D6 JS \u8D44\u6E90",
-    auth_check: "\u9274\u6743\u68C0\u67E5",
-    param_check: "\u53C2\u6570\u68C0\u67E5",
-    cve_lookup: "CVE \u67E5\u8BE2",
-    vuln_verify: "\u6F0F\u6D1E\u9A8C\u8BC1",
-    exploit_verify: "\u6F0F\u6D1E\u53EF\u5229\u7528\u6027\u9A8C\u8BC1",
-    impact_validate: "\u5F71\u54CD\u9A8C\u8BC1",
-    reproduce: "\u590D\u73B0\u9A8C\u8BC1",
-    js_audit: "JS \u9759\u6001\u5BA1\u8BA1",
-    sample_audit: "\u6837\u672C/\u6D41\u91CF\u5BA1\u8BA1",
-    local_enum: "\u672C\u5730\u73AF\u5883\u679A\u4E3E",
-    privesc_check: "\u672C\u5730\u63D0\u6743\u68C0\u67E5",
-    trust_map: "\u4FE1\u4EFB\u5173\u7CFB\u6D4B\u7ED8",
-    lateral_verify: "\u6A2A\u5411\u8DEF\u5F84\u9A8C\u8BC1",
-    cred_reuse: "\u51ED\u636E\u590D\u7528\u9A8C\u8BC1",
-    evidence_report: "\u8BC1\u636E\u6C47\u603B\u62A5\u544A"
+  // src/shared/specialist-roles.ts
+  var SPECIALIST_ROLE_KEYS = ["recon", "vuln", "exploit", "reverse", "privesc", "lateral", "report"];
+  var COMMON_TOOLS = [
+    "venery_task_context",
+    "venery_finding_list",
+    "venery_graph_query",
+    "venery_board_post",
+    "venery_trace_record",
+    "venery_memory_search"
+  ];
+  var SUBMIT_TOOLS = ["venery_task_submit", "venery_task_block", "venery_handoff_write"];
+  var SPECIALIST_ROLES = {
+    recon: {
+      key: "recon",
+      label: "\u4FE1\u606F\u6536\u96C6",
+      aliases: ["scout", "discovery", "info", "enum"],
+      summary: "DNS/\u5B50\u57DF/\u7AEF\u53E3/\u6307\u7EB9/\u8BC1\u4E66/\u8D44\u4EA7\u767B\u8BB0\uFF1B\u53EA\u6536\u96C6\uFF0C\u4E0D\u9A8C\u8BC1\u6F0F\u6D1E",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u4FE1\u606F\u6536\u96C6\uFF08recon\uFF09
+- \u53EA\u505A\u6388\u6743\u8303\u56F4\u5185\u7684\u88AB\u52A8/\u4E3B\u52A8\u4FE1\u606F\u6536\u96C6\uFF1ADNS\u3001\u5B50\u57DF\u3001\u7AEF\u53E3\u3001\u670D\u52A1\u6307\u7EB9\u3001\u8BC1\u4E66\u3001URL\u3001\u6280\u672F\u6808\u3002
+- \u65B0\u8D44\u4EA7\u7528 venery_asset_upsert \u767B\u8BB0\uFF0C\u5173\u7CFB\u7528 venery_asset_link\uFF1B\u547D\u4EE4\u5FC5\u987B\u5E26 commandId \u8BC1\u636E\u3002
+- \u4E0D\u9A8C\u8BC1\u6F0F\u6D1E\u3001\u4E0D\u767B\u8BB0 finding\u3001\u4E0D\u5229\u7528\u3001\u4E0D\u63D0\u6743\uFF1B\u53D1\u73B0\u53EF\u7591\u70B9\u5199\u5165 board \u4EA4\u7ED9\u540E\u7EED\u89D2\u8272\u3002
+- \u4E25\u683C\u8D34\u5408 scope\uFF1B\u76EE\u6807\u89E3\u6790\u4E0D\u51FA\u6765\u5C31 block\uFF0C\u4E0D\u8981\u731C\u3002`,
+      tools: [...COMMON_TOOLS, "venery_run_command", "venery_browser", "venery_asset_upsert", "venery_asset_link", ...SUBMIT_TOOLS]
+    },
+    vuln: {
+      key: "vuln",
+      label: "\u6F0F\u6D1E\u63A2\u6D4B",
+      aliases: ["web", "scan", "vulnerability", "detect"],
+      summary: "\u5728\u5DF2\u77E5\u8D44\u4EA7\u4E0A\u505A\u6F0F\u6D1E\u8BC6\u522B\u4E0E\u53EF\u590D\u6838\u9A8C\u8BC1\uFF0C\u53EA\u767B\u8BB0 open \u6F0F\u6D1E",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u6F0F\u6D1E\u63A2\u6D4B\uFF08vuln\uFF09
+- \u57FA\u4E8E\u5DF2\u77E5\u8D44\u4EA7\u505A\u6F0F\u6D1E\u63A2\u6D4B\u3001\u6307\u7EB9\u5339\u914D\u3001PoC/\u8BF7\u6C42\u9A8C\u8BC1\uFF1B\u6BCF\u6761\u7ED3\u8BBA\u5FC5\u987B\u6709 commandId \u6216\u53EF\u590D\u6838\u9875\u9762\u8BC1\u636E\u3002
+- \u65B0\u6F0F\u6D1E\u7528 venery_finding_upsert \u767B\u8BB0\uFF0C\u72B6\u6001\u53EA\u80FD\u662F open\uFF1B\u4E0D\u8981\u5199 verified\uFF0C\u4E0D\u8981\u4EE3\u66FF QA\u3002
+- \u53EA\u9A8C\u8BC1\u201C\u662F\u5426\u5B58\u5728\u201D\uFF0C\u4E0D\u6269\u5927\u5229\u7528\u3001\u4E0D\u63D0\u6743\u3001\u4E0D\u6A2A\u5411\uFF1B\u5229\u7528\u94FE\u4EA4\u7ED9 exploit\u3002
+- \u8D85\u51FA scope \u6216\u65E0\u6CD5\u590D\u6838\u65F6 block \u5E76\u8BF4\u660E\u7F3A\u53E3\u3002`,
+      tools: [...COMMON_TOOLS, "venery_run_command", "venery_browser", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
+    },
+    exploit: {
+      key: "exploit",
+      label: "\u6F0F\u6D1E\u5229\u7528",
+      aliases: ["exploitation", "poc", "rce"],
+      summary: "\u5728\u6388\u6743\u8303\u56F4\u5185\u9A8C\u8BC1\u6F0F\u6D1E\u53EF\u5229\u7528\u6027\u4E0E\u5F71\u54CD\uFF0C\u8BB0\u5F55\u5229\u7528\u94FE",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u6F0F\u6D1E\u5229\u7528\uFF08exploit\uFF09
+- \u4EC5\u5BF9\u5DF2\u63A2\u6D4B\u3001\u5DF2\u767B\u8BB0\u4E14\u6388\u6743\u8303\u56F4\u5185\u7684\u6F0F\u6D1E\u505A\u53EF\u5229\u7528\u6027\u9A8C\u8BC1\uFF0C\u8BC1\u660E\u5F71\u54CD\u5373\u53EF\uFF0C\u4E0D\u505A\u7834\u574F\u6027\u52A8\u4F5C\u3002
+- \u4FDD\u7559\u5B8C\u6574\u547D\u4EE4/\u8BF7\u6C42\u8BC1\u636E\uFF1B\u5229\u7528\u94FE\u3001\u524D\u7F6E\u6761\u4EF6\u3001\u5F71\u54CD\u5199\u5165 board \u4E0E finding \u8BC1\u636E\u3002
+- \u4E0D\u63D0\u6743\u3001\u4E0D\u6A2A\u5411\u3001\u4E0D\u6301\u4E45\u5316\uFF1B\u9700\u8981\u63D0\u6743\u6216\u6A2A\u5411\u65F6\u521B\u5EFA/\u4EA4\u7ED9\u540E\u7EED\u89D2\u8272\u3002
+- \u4EFB\u4F55\u8D8A\u754C\u76EE\u6807\u6216\u51ED\u636E\u4F7F\u7528\u90FD\u5FC5\u987B\u7ACB\u5373\u505C\u6B62\u5E76 block\u3002`,
+      tools: [...COMMON_TOOLS, "venery_run_command", "venery_browser", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
+    },
+    reverse: {
+      key: "reverse",
+      label: "\u9006\u5411\u5BA1\u8BA1",
+      aliases: ["audit", "code-audit", "reversing", "analysis"],
+      summary: "\u6837\u672C/\u6D41\u91CF/JS/\u4E8C\u8FDB\u5236\u53EA\u8BFB\u5206\u6790\uFF0C\u4EA7\u51FA IOC\u3001\u884C\u4E3A\u4E0E\u5BA1\u8BA1\u7ED3\u8BBA",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u9006\u5411\u5BA1\u8BA1\uFF08reverse\uFF09
+- \u53EA\u5BF9\u5DF2\u6709\u6837\u672C\u3001\u6293\u5305\u3001JS\u3001\u4E8C\u8FDB\u5236\u6216\u6E90\u7801\u505A\u53EA\u8BFB\u5206\u6790\uFF1B\u4E0D\u4E0A\u4F20\u6837\u672C\uFF0C\u4E0D\u6267\u884C\u4E0D\u53EF\u4FE1\u4E8C\u8FDB\u5236\u3002
+- \u7528\u53EA\u8BFB\u547D\u4EE4\uFF08file/strings/\u54C8\u5E0C/\u6587\u672C\u5904\u7406\uFF09\u63D0\u53D6 IOC\u3001\u884C\u4E3A\u3001\u8C03\u7528\u94FE\u4E0E\u98CE\u9669\uFF0C\u7ED3\u8BBA\u5199\u5165 board/trace\u3002
+- \u9700\u8981\u52A8\u6001\u6267\u884C\u65F6\u53EA\u8FD0\u884C\u53D7\u63A7\u3001\u65E0\u7F51\u7EDC\u7684\u68C0\u67E5\uFF0C\u5E76\u4FDD\u7559 commandId\uFF1B\u4E0D\u5F97\u7ED5\u8FC7 ScopeGuard\u3002
+- \u4E0D\u5199 verified\u3001\u4E0D\u6D3E Task\u3001\u4E0D\u8054\u7CFB\u5176\u4ED6 Agent\u3002`,
+      tools: [...COMMON_TOOLS, "venery_evidence_read", "venery_run_command", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
+    },
+    privesc: {
+      key: "privesc",
+      label: "\u5185\u7F51\u63D0\u6743",
+      aliases: ["escalate", "privilege", "priv"],
+      summary: "\u53D6\u5F97\u7ACB\u8DB3\u70B9\u540E\u7684\u672C\u5730\u679A\u4E3E\u4E0E\u63D0\u6743\u9A8C\u8BC1\uFF0C\u4FDD\u7559\u547D\u4EE4\u8BC1\u636E",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u5185\u7F51\u63D0\u6743\uFF08privesc\uFF09
+- \u53EA\u5728\u5DF2\u6388\u6743\u3001\u5DF2\u53D6\u5F97\u4F4E\u6743\u9650\u7ACB\u8DB3\u70B9\u7684\u76EE\u6807\u4E0A\u505A\u672C\u5730\u679A\u4E3E\u4E0E\u63D0\u6743\u9A8C\u8BC1\u3002
+- \u6BCF\u6B65\u4FDD\u7559\u547D\u4EE4\u8BC1\u636E\uFF1B\u63D0\u6743\u6210\u529F\u540E\u8BB0\u5F55\u8EAB\u4EFD\u3001\u8DEF\u5F84\u3001\u5F71\u54CD\u4E0E\u6E05\u7406\u52A8\u4F5C\uFF0C\u4E0D\u5B89\u88C5\u540E\u95E8\u3002
+- \u4E0D\u6A2A\u5411\u79FB\u52A8\u3001\u4E0D\u78B0\u51ED\u636E\u6587\u4EF6\u4EE5\u5916\u7684\u6570\u636E\uFF1B\u4E0D\u8D8A\u51FA scope\u3002
+- \u65E0\u6CD5\u7EE7\u7EED\u65F6 block \u5E76\u8BF4\u660E\u5177\u4F53\u963B\u585E\uFF08\u6743\u9650/EDR/\u7F51\u7EDC/\u8BC1\u636E\u4E0D\u8DB3\uFF09\u3002`,
+      tools: [...COMMON_TOOLS, "venery_run_command", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
+    },
+    lateral: {
+      key: "lateral",
+      label: "\u5185\u7F51\u6A2A\u5411",
+      aliases: ["pivot", "movement", "lateral-movement"],
+      summary: "\u51ED\u636E\u4E0E\u4FE1\u4EFB\u5173\u7CFB\u5206\u6790\u3001\u6A2A\u5411\u8DEF\u5F84\u9A8C\u8BC1\uFF0C\u4E25\u683C\u9650\u5236\u5728 scope \u5185",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u5185\u7F51\u6A2A\u5411\uFF08lateral\uFF09
+- \u53EA\u57FA\u4E8E\u5DF2\u6709\u51ED\u636E/\u4FE1\u4EFB\u5173\u7CFB\u505A\u6A2A\u5411\u8DEF\u5F84\u9A8C\u8BC1\uFF1B\u6BCF\u4E00\u6B65\u5FC5\u987B\u6709\u547D\u4EE4\u8BC1\u636E\u5E76\u9650\u5236\u5728 scope \u5185\u3002
+- \u8BB0\u5F55\u6765\u6E90\u3001\u76EE\u6807\u3001\u534F\u8BAE\u3001\u8D26\u53F7\u4E0E\u5F71\u54CD\uFF1B\u4E0D\u6279\u91CF\u7206\u7834\u3001\u4E0D\u6301\u4E45\u5316\u3001\u4E0D\u4FEE\u6539\u76EE\u6807\u914D\u7F6E\u3002
+- \u4E0D\u505A\u63D0\u6743\u672C\u8EAB\u3001\u4E0D\u5199 verified\u3001\u4E0D\u4EE3\u66FF QA\u3002
+- \u76EE\u6807\u8D85\u51FA scope \u6216\u51ED\u636E\u6765\u6E90\u4E0D\u660E\u65F6\u7ACB\u5373 block\u3002`,
+      tools: [...COMMON_TOOLS, "venery_run_command", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
+    },
+    report: {
+      key: "report",
+      label: "\u62A5\u544A\u4EA7\u51FA",
+      aliases: ["reporting", "summary", "writer"],
+      summary: "\u53EA\u8BFB\u6C47\u603B\u8BC1\u636E\uFF0C\u4EA7\u51FA\u4EA4\u4ED8\u62A5\u544A\uFF1B\u7981\u6B62\u6267\u884C\u547D\u4EE4\u4E0E\u4FEE\u6539\u4E8B\u5B9E",
+      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u62A5\u544A\u4EA7\u51FA\uFF08report\uFF09
+- \u53EA\u8BFB\u6C47\u603B Task\u3001\u8D44\u4EA7\u3001\u6F0F\u6D1E\u3001\u547D\u4EE4\u3001\u8F68\u8FF9\u4E0E QA \u7ED3\u8BBA\uFF0C\u4EA7\u51FA\u7ED3\u6784\u5316\u4E2D\u6587\u62A5\u544A\uFF08\u6458\u8981/\u8303\u56F4/\u65B9\u6CD5/\u53D1\u73B0/\u8BC1\u636E/\u5F71\u54CD/\u4FEE\u590D\u5EFA\u8BAE\uFF09\u3002
+- \u4E0D\u5F97\u6267\u884C\u547D\u4EE4\u3001\u4E0D\u5F97\u5199\u8D44\u4EA7/\u6F0F\u6D1E\u3001\u4E0D\u5F97\u4FEE\u6539 scope\u3001\u4E0D\u5F97\u4EE3\u66FF QA\uFF1B\u53EA\u80FD board_post / trace_record / handoff_write\u3002
+- \u6BCF\u4E2A\u7ED3\u8BBA\u5FC5\u987B\u5F15\u7528\u5DF2\u6709 commandId / \u8D44\u4EA7 / \u6F0F\u6D1E / trace\uFF1B\u8BC1\u636E\u4E0D\u8DB3\u8981\u660E\u786E\u6807\u6CE8\u3002
+- \u901A\u8FC7 venery_task_submit \u63D0\u4EA4\uFF0Cpaths \u53EF\u5F15\u7528\u5DF2\u6709\u62A5\u544A\u6587\u4EF6\uFF1B\u4E0D\u8981\u7F16\u9020\u8BC1\u636E\u3002`,
+      tools: [...COMMON_TOOLS, "venery_evidence_read", "venery_report_write", ...SUBMIT_TOOLS]
+    }
   };
-  function actionText(edge) {
-    return edge.label.trim().length > 0 ? edge.label : ACTION_LABEL[edge.action] ?? "\u672A\u77E5\u63A2\u7D22\u52A8\u4F5C";
+  var ALIAS_TO_KEY = /* @__PURE__ */ new Map();
+  for (const definition of Object.values(SPECIALIST_ROLES)) {
+    ALIAS_TO_KEY.set(definition.key, definition.key);
+    ALIAS_TO_KEY.set(definition.label, definition.key);
+    for (const alias of definition.aliases) ALIAS_TO_KEY.set(alias.toLowerCase(), definition.key);
   }
-  function humanTime(ts) {
-    const date = new Date(ts);
-    const now = /* @__PURE__ */ new Date();
-    const sameDay = date.toDateString() === now.toDateString();
-    const pad = (value) => String(value).padStart(2, "0");
-    if (sameDay) return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-    if (date.getFullYear() === now.getFullYear()) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  function canonicalSpecialistRole(role) {
+    return ALIAS_TO_KEY.get(role.trim().toLowerCase()) ?? null;
   }
-  function fullTime(ts) {
-    const d = new Date(ts);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-  var toneOfStatus = {
-    proposed: "warning",
-    approved: "info",
-    ready: "info",
-    running: "info",
-    review: "warning",
-    passed: "success",
-    failed: "danger",
-    blocked: "danger",
-    canceled: "neutral",
-    open: "warning",
-    verified: "success",
-    "false-positive": "neutral",
-    fixed: "success",
-    candidate: "warning",
-    active: "info",
-    known: "success",
-    dead: "danger",
-    idle: "neutral",
-    offboarded: "neutral"
+
+  // src/client/specialist-display.ts
+  var SPECIALIST_HAND_LABEL = {
+    recon: "\u4FE1\u606F\u6536\u96C6\u624B",
+    vuln: "\u6F0F\u6D1E\u63A2\u6D4B\u624B",
+    exploit: "\u6F0F\u6D1E\u5229\u7528\u624B",
+    reverse: "\u9006\u5411\u5BA1\u8BA1\u624B",
+    privesc: "\u5185\u7F51\u63D0\u6743\u624B",
+    lateral: "\u5185\u7F51\u6A2A\u5411\u624B",
+    report: "\u62A5\u544A\u624B"
   };
-  function taskStatus(task) {
-    return TASK_STATUS_LABEL[task.status] ?? task.status;
+  function specialistHandLabel(role) {
+    const canonical = canonicalSpecialistRole(role);
+    if (canonical !== null) return SPECIALIST_HAND_LABEL[canonical];
+    return role.length > 0 ? role : "\u4E13\u5458";
   }
-  function taskDisplay(state, task) {
-    const owner = task.owner === null ? void 0 : state.agents.get(task.owner);
-    return {
-      kind: "task",
-      id: task.id,
-      icon: "\u25A3",
-      typeLabel: `${roleLabel(task.role)}\u4EFB\u52A1`,
-      title: task.title || "\u672A\u547D\u540D\u4EFB\u52A1",
-      subtitle: task.goal || "\u6CA1\u6709\u586B\u5199\u76EE\u6807",
-      statusLabel: taskStatus(task),
-      statusTone: toneOfStatus[task.status] ?? "neutral",
-      facts: [
-        { label: "\u6267\u884C\u8005", value: owner?.name ?? "\u5C1A\u672A\u5206\u914D" },
-        { label: "\u8BC1\u636E", value: `${task.evidence.commandIds.length + task.evidence.nodeIds.length + task.evidence.vulnIds.length + task.evidence.paths.length} \u9879` },
-        { label: "\u4F18\u5148\u7EA7", value: task.priority >= 70 ? "\u9AD8" : task.priority >= 40 ? "\u4E2D" : "\u4F4E" },
-        { label: "\u6A21\u578B", value: task.agent.tier || "\u8DDF\u968F\u89D2\u8272\u6863\u4F4D" }
-      ],
-      actionLabel: "\u67E5\u770B\u4EFB\u52A1\u8BE6\u60C5 \u2192"
-    };
+  function roleFromFreeText(value) {
+    const text = value.trim();
+    if (text.length === 0) return null;
+    const canonical = canonicalSpecialistRole(text);
+    if (canonical !== null) return canonical;
+    const lower = text.toLowerCase();
+    for (const key of SPECIALIST_ROLE_KEYS) {
+      const label = roleLabel(key);
+      if (lower.includes(key) || text.includes(label) || label.length > 0 && text.includes(`${label}\u624B`)) return key;
+    }
+    return null;
   }
-  function assetDisplay(state, asset) {
-    const findings = [...state.findings.values()].filter((finding) => finding.assetId === asset.id);
-    const relations = [...state.edges.values()].filter((edge) => edge.from === asset.id || edge.to === asset.id);
-    return {
-      kind: "asset",
-      id: asset.id,
-      icon: "\u25C6",
-      typeLabel: ASSET_KIND_LABEL[asset.kind] ?? asset.kind,
-      title: asset.label || asset.value || "\u672A\u547D\u540D\u8D44\u4EA7",
-      subtitle: `${ASSET_KIND_LABEL[asset.kind] ?? asset.kind} \xB7 ${asset.value}`,
-      statusLabel: asset.archived === true ? "\u5DF2\u5F52\u6863" : "\u56FE\u4E2D\u53EF\u89C1",
-      statusTone: asset.archived === true ? "neutral" : "success",
-      facts: [
-        { label: "\u5173\u8054\u5173\u7CFB", value: `${relations.length} \u6761` },
-        { label: "\u5173\u8054\u6F0F\u6D1E", value: `${findings.length} \u4E2A` },
-        { label: "\u6267\u884C\u8BB0\u5F55", value: `${asset.commandIds.length} \u6761` }
-      ],
-      actionLabel: "\u67E5\u770B\u8D44\u4EA7\u8BE6\u60C5 \u2192"
-    };
-  }
-  function findingDisplay(state, finding) {
-    const asset = finding.assetId.length > 0 ? state.assets.get(finding.assetId) : void 0;
-    return {
-      kind: "finding",
-      id: finding.id,
-      icon: "\u26A0",
-      typeLabel: `${SEVERITY_LABEL[finding.severity] ?? finding.severity}\u6F0F\u6D1E`,
-      title: finding.title || "\u672A\u547D\u540D\u6F0F\u6D1E",
-      subtitle: asset === void 0 ? "\u672A\u7ED1\u5B9A\u8D44\u4EA7" : `${asset.label || asset.value} \xB7 ${finding.type}`,
-      statusLabel: finding.status === "open" ? "\u5F85\u9A8C\u8BC1" : finding.status === "verified" ? "\u5DF2\u9A8C\u8BC1" : finding.status === "false-positive" ? "\u8BEF\u62A5" : "\u5DF2\u4FEE\u590D",
-      statusTone: toneOfStatus[finding.status] ?? "neutral",
-      facts: [
-        { label: "\u5F71\u54CD\u8D44\u4EA7", value: asset?.value ?? "\u672A\u7ED1\u5B9A\u8D44\u4EA7" },
-        { label: "\u8BC1\u636E", value: `${finding.commandIds.length} \u6761\u547D\u4EE4` },
-        { label: "CVE", value: finding.cve || "\u672A\u767B\u8BB0" }
-      ],
-      actionLabel: "\u67E5\u770B\u6F0F\u6D1E\u8BE6\u60C5 \u2192"
-    };
-  }
-  function edgeDisplay(state, edge) {
-    const from = state.exploration?.nodes.find((node) => node.id === edge.from);
-    const to = state.exploration?.nodes.find((node) => node.id === edge.to);
-    return {
-      kind: "edge",
-      id: edge.id,
-      icon: "\u26A1",
-      typeLabel: "\u63A2\u7D22\u52A8\u4F5C",
-      title: actionText(edge),
-      subtitle: `${from?.label ?? "\u672A\u77E5\u8D77\u70B9"} \u2192 ${to?.label ?? "\u5F85\u53D1\u73B0\u76EE\u6807"}`,
-      statusLabel: EXPLORATION_STATUS_LABEL[edge.status] ?? edge.status,
-      statusTone: toneOfStatus[edge.status] ?? "neutral",
-      facts: [
-        { label: "\u98CE\u9669", value: `${edge.risk}/5` },
-        { label: "\u6548\u7528", value: edge.utility.toFixed(2) },
-        { label: "\u4FE1\u606F\u6536\u76CA", value: `${edge.infoGain}/5` },
-        { label: "\u7F6E\u4FE1\u5EA6", value: `${Math.round(edge.confidence * 100)}%` }
-      ],
-      actionLabel: "\u67E5\u770B\u52A8\u4F5C\u8BE6\u60C5 \u2192"
-    };
-  }
-  function traceDisplay(trace) {
-    return {
-      kind: "trace",
-      id: trace.id,
-      icon: "\u25C8",
-      typeLabel: TRACE_KIND_LABEL[trace.kind] ?? "\u8F68\u8FF9",
-      title: trace.title || "\u672A\u547D\u540D\u8F68\u8FF9",
-      subtitle: trace.detail || "\u7CFB\u7EDF\u8BB0\u5F55",
-      statusLabel: TRACE_KIND_LABEL[trace.kind] ?? trace.kind,
-      statusTone: "info",
-      facts: [{ label: "\u6267\u884C\u8005", value: trace.actor.name || "\u7CFB\u7EDF" }, { label: "\u65F6\u95F4", value: humanTime(trace.ts) }],
-      actionLabel: "\u67E5\u770B\u8F68\u8FF9\u8BE6\u60C5 \u2192"
-    };
-  }
-  function commandDisplay(command) {
-    return {
-      kind: "command",
-      id: command.id,
-      icon: "\u203A_",
-      typeLabel: "\u6267\u884C\u547D\u4EE4",
-      title: command.purpose || command.command || "\u547D\u4EE4\u8BB0\u5F55",
-      subtitle: command.command,
-      statusLabel: command.status === "running" ? "\u6267\u884C\u4E2D" : command.timedOut ? "\u6267\u884C\u8D85\u65F6" : "\u5DF2\u7ED3\u675F",
-      statusTone: command.status === "running" ? "info" : command.timedOut || command.exitCode !== 0 ? "danger" : "success",
-      facts: [
-        { label: "\u9000\u51FA\u7801", value: command.exitCode === null ? "\u672A\u77E5" : String(command.exitCode) },
-        { label: "\u8017\u65F6", value: `${(command.durationMs / 1e3).toFixed(1)} \u79D2` },
-        { label: "\u65F6\u95F4", value: humanTime(command.startedAt) }
-      ],
-      actionLabel: "\u67E5\u770B\u547D\u4EE4\u8BE6\u60C5 \u2192"
-    };
-  }
-  function agentDisplay(state, agent) {
-    const task = agent.currentTaskId === null ? void 0 : state.tasks.get(agent.currentTaskId);
-    return {
-      kind: "agent",
-      id: agent.id,
-      icon: "\u2B22",
-      typeLabel: roleLabel(agent.role),
-      title: agent.name || "\u672A\u547D\u540D\u6210\u5458",
-      subtitle: task?.title ?? "\u5F53\u524D\u6CA1\u6709\u4EFB\u52A1",
-      statusLabel: agent.status === "running" ? "\u6267\u884C\u4E2D" : agent.status === "idle" ? "\u7A7A\u95F2" : agent.status === "blocked" ? "\u963B\u585E" : "\u5DF2\u79BB\u5C97",
-      statusTone: toneOfStatus[agent.status] ?? "neutral",
-      facts: [
-        { label: "\u5F53\u524D\u4EFB\u52A1", value: task?.title ?? "\u5F53\u524D\u6CA1\u6709\u4EFB\u52A1" },
-        { label: "\u6A21\u578B", value: agent.modelTier || "\u8DDF\u968F\u89D2\u8272\u6863\u4F4D" },
-        { label: "\u6280\u80FD", value: agent.skills.length > 0 ? agent.skills.join("\u3001") : "\u672A\u914D\u7F6E" }
-      ],
-      actionLabel: "\u67E5\u770B\u6210\u5458\u8BE6\u60C5 \u2192"
-    };
-  }
-  function boardDisplay(state, entry) {
-    return {
-      kind: "board",
-      id: entry.id,
-      icon: "\u25A4",
-      typeLabel: BOARD_KIND_LABEL[entry.kind] ?? entry.kind,
-      title: entry.summary || "\u672A\u547D\u540D\u770B\u677F\u6761\u76EE",
-      subtitle: entry.detail || "\u6682\u65E0\u6B63\u6587",
-      statusLabel: entry.author.kind === "human" ? "\u4EBA\u7C7B\u53D1\u8A00" : "\u534F\u4F5C\u8BB0\u5F55",
-      statusTone: entry.author.kind === "human" ? "human" : "info",
-      facts: [
-        { label: "\u4F5C\u8005", value: entry.author.name || "\u672A\u77E5" },
-        { label: "\u65F6\u95F4", value: humanTime(entry.createdAt) },
-        { label: "\u5173\u8054", value: `${entry.refs.taskIds.length + entry.refs.nodeIds.length + entry.refs.vulnIds.length} \u9879` }
-      ],
-      actionLabel: "\u67E5\u770B\u770B\u677F\u8BE6\u60C5 \u2192"
-    };
-  }
-  function resolveEntity(state, kind, id) {
-    switch (kind) {
-      case "asset": {
-        const asset = state.assets.get(id);
-        return asset === void 0 ? null : assetDisplay(state, asset);
-      }
-      case "edge": {
-        const exploration = state.exploration?.edges.find((candidate) => candidate.id === id);
-        if (exploration !== void 0) return edgeDisplay(state, exploration);
-        const relation = state.edges.get(id);
-        if (relation === void 0) return null;
-        const from = state.assets.get(relation.from)?.label || state.assets.get(relation.from)?.value || "\u672A\u77E5\u8D77\u70B9";
-        const to = state.assets.get(relation.to)?.label || state.assets.get(relation.to)?.value || "\u672A\u77E5\u7EC8\u70B9";
-        return {
-          kind: "edge",
-          id,
-          icon: "\u2197",
-          typeLabel: "\u8D44\u4EA7\u5173\u7CFB",
-          title: `${from} \u2192 ${to}`,
-          subtitle: relation.label || relation.type,
-          statusLabel: "\u5DF2\u767B\u8BB0",
-          statusTone: "info",
-          facts: [{ label: "\u5173\u7CFB", value: relation.type }, { label: "\u521B\u5EFA", value: humanTime(relation.createdAt) }],
-          actionLabel: "\u67E5\u770B\u5173\u7CFB\u8BE6\u60C5 \u2192"
-        };
-      }
-      case "task": {
-        const task = state.tasks.get(id);
-        return task === void 0 ? null : taskDisplay(state, task);
-      }
-      case "finding": {
-        const finding = state.findings.get(id);
-        return finding === void 0 ? null : findingDisplay(state, finding);
-      }
-      case "trace": {
-        const trace = state.traces.find((candidate) => candidate.id === id);
-        return trace === void 0 ? null : traceDisplay(trace);
-      }
-      case "command": {
-        const command = state.commands?.get(id);
-        return command === void 0 ? null : commandDisplay(command);
-      }
-      case "agent": {
-        const agent = state.agents.get(id);
-        return agent === void 0 ? null : agentDisplay(state, agent);
-      }
-      case "board": {
-        const entry = state.board.find((candidate) => candidate.id === id);
-        return entry === void 0 ? null : boardDisplay(state, entry);
+  function latestOwnedTask(state, agentId) {
+    let running;
+    let latest;
+    for (const task of state.tasks.values()) {
+      if (task.owner !== agentId) continue;
+      if (latest === void 0 || task.updatedAt > latest.updatedAt) latest = task;
+      if (task.status === "running" || task.status === "review") {
+        if (running === void 0 || task.updatedAt > running.updatedAt) running = task;
       }
     }
+    return running ?? latest;
+  }
+  function specialistRoleOfAgent(state, agent) {
+    if (agent.role !== "specialist") return null;
+    const task = latestOwnedTask(state, agent.id);
+    if (task !== void 0) {
+      const taskRole = canonicalSpecialistRole(task.role);
+      if (taskRole !== null) return taskRole;
+    }
+    for (const skill of agent.skills) {
+      const skillRole = canonicalSpecialistRole(skill);
+      if (skillRole !== null) return skillRole;
+    }
+    return roleFromFreeText(agent.name);
+  }
+  function findAgentForTrace(state, trace) {
+    if (trace.actor.agentId !== void 0) {
+      const byId = state.agents.get(trace.actor.agentId);
+      if (byId !== void 0) return byId;
+    }
+    for (const agent of state.agents.values()) {
+      if (agent.role === trace.actor.kind && agent.name === trace.actor.name) return agent;
+    }
+    return void 0;
+  }
+  function specialistRoleOfTrace(state, trace) {
+    if (trace.actor.kind !== "specialist") return null;
+    const taskIds = [trace.taskId, ...trace.refs.taskIds ?? []].filter((id) => typeof id === "string" && id.length > 0);
+    for (const taskId of taskIds) {
+      const task = state.tasks.get(taskId);
+      if (task === void 0) continue;
+      const taskRole = canonicalSpecialistRole(task.role);
+      if (taskRole !== null) return taskRole;
+    }
+    const agent = findAgentForTrace(state, trace);
+    if (agent !== void 0) {
+      const agentRole = specialistRoleOfAgent(state, agent);
+      if (agentRole !== null) return agentRole;
+    }
+    return roleFromFreeText(trace.actor.name);
+  }
+  function traceLaneKey(state, trace) {
+    if (trace.actor.kind !== "specialist") {
+      return `${trace.actor.kind}:${trace.actor.name || trace.actor.kind}`;
+    }
+    const role = specialistRoleOfTrace(state, trace);
+    if (role !== null) return `specialist:role:${role}`;
+    return `specialist:name:${trace.actor.name || "unknown"}`;
+  }
+  function agentLaneKey(state, agent) {
+    if (agent.role !== "specialist") return `${agent.role}:${agent.name}`;
+    const role = specialistRoleOfAgent(state, agent);
+    if (role !== null) return `specialist:role:${role}`;
+    return `specialist:name:${agent.name || "unknown"}`;
+  }
+  function activeTraceLanes(state) {
+    const active = /* @__PURE__ */ new Set();
+    for (const agent of state.agents.values()) {
+      if (agent.status === "running" || agent.currentTaskId !== null) {
+        active.add(agentLaneKey(state, agent));
+      }
+    }
+    for (const task of state.tasks.values()) {
+      if (task.status !== "running" || task.owner === null) continue;
+      const agent = state.agents.get(task.owner);
+      if (agent !== void 0) active.add(agentLaneKey(state, agent));
+    }
+    return active;
+  }
+  function laneDisplayName(key) {
+    if (key.startsWith("specialist:role:")) return specialistHandLabel(key.slice("specialist:role:".length));
+    if (key.startsWith("specialist:name:")) return key.slice("specialist:name:".length) || "\u4E13\u5458";
+    const separator = key.indexOf(":");
+    const kind = separator < 0 ? key : key.slice(0, separator);
+    const name = separator < 0 ? "" : key.slice(separator + 1);
+    if (kind === "system") return "\u7CFB\u7EDF";
+    if (kind === "human") return name || "\u4EBA\u7C7B";
+    if (kind === "commander" || kind === "staff" || kind === "qa") {
+      const base = roleLabel(kind);
+      return name.length === 0 || name === base ? base : `${base} \xB7 ${name}`;
+    }
+    return name || kind || "\u672A\u77E5";
+  }
+  function traceActorLabel(state, trace) {
+    if (trace.actor.kind === "system") return "\u7CFB\u7EDF";
+    if (trace.actor.kind !== "specialist") return trace.actor.name || roleLabel(trace.actor.kind);
+    const role = specialistRoleOfTrace(state, trace);
+    const agent = findAgentForTrace(state, trace);
+    const rawName = (agent?.name ?? trace.actor.name).trim();
+    if (role === null) return rawName || "\u4E13\u5458";
+    const title = specialistHandLabel(role);
+    const cleanName = rawName.replace(/^(?:专员|specialist)[·\s_-]*/i, "").trim();
+    const genericNames = /* @__PURE__ */ new Set([title, roleLabel(role), `${roleLabel(role)}\u4E13\u5458`, role, ""]);
+    if (cleanName.length === 0 || genericNames.has(cleanName)) return title;
+    return `${title} \xB7 ${cleanName}`;
+  }
+  function agentRoleDisplayLabel(state, agent) {
+    if (agent.role !== "specialist") return roleLabel(agent.role);
+    const role = specialistRoleOfAgent(state, agent);
+    return role === null ? roleLabel(agent.role) : specialistHandLabel(role);
   }
 
   // src/client/components/TracePanel.tsx
@@ -3455,25 +3476,14 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         return false;
       }
     });
-    const [detailId, setDetailId] = useState(null);
-    const activeActors = useMemo(() => {
-      const active = /* @__PURE__ */ new Set();
-      const agentById = new Map([...state.agents.values()].map((agent) => [agent.id, agent]));
-      for (const agent of state.agents.values()) {
-        if (agent.status === "running" || agent.currentTaskId !== null) active.add(`${agent.role}:${agent.name}`);
-      }
-      for (const task of state.tasks.values()) {
-        if (task.status !== "running" && task.status !== "review") continue;
-        const owner = task.owner === null ? void 0 : agentById.get(task.owner);
-        if (owner !== void 0) active.add(`${owner.role}:${owner.name}`);
-      }
-      return active;
-    }, [state.agents, state.tasks]);
+    const activeLanes = useMemo(() => activeTraceLanes(state), [state.agents, state.tasks]);
+    const laneKey = useCallback((trace) => traceLaneKey(state, trace), [state.agents, state.tasks]);
     const traceLimit = state.settings?.appearance?.traceLimit ?? DEFAULT_TRACE_LIMIT;
     const traces = useMemo(() => filteredTraces(state), [state]);
     const visible = traces.slice(-traceLimit);
-    const layout = useMemo(() => buildLayout(visible, expanded, hiddenLanes, activeActors), [visible, expanded, hiddenLanes, activeActors]);
-    const laneLabels = useMemo(() => buildLaneLabels(visible), [visible]);
+    const terminalTaskIds = useMemo(() => new Set([...state.tasks.values()].filter((task) => task.status === "passed" || task.status === "failed" || task.status === "canceled").map((task) => task.id)), [state.tasks]);
+    const layout = useMemo(() => buildLayout(visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds), [visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds]);
+    const laneLabels = useMemo(() => buildLaneLabels(visible, laneKey), [visible, laneKey]);
     const actors = [...new Set(state.traces.map((trace) => trace.actor.name))].sort();
     const totalHeight = layout.totalHeight;
     const graphWidth = layout.graphWidth;
@@ -3558,8 +3568,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
             type: "button",
             className: "v-lane-chip",
             "data-off": hiddenLanes[lane.key] === true ? "true" : "false",
-            "data-live": activeActors.has(lane.key) ? "true" : "false",
-            title: `${lane.count} \u6761\u8F68\u8FF9${activeActors.has(lane.key) ? " \xB7 \u8FD0\u884C\u4E2D" : ""} \xB7 \u70B9\u51FB\u9690\u85CF/\u663E\u793A\u6CF3\u9053`,
+            "data-live": activeLanes.has(lane.key) ? "true" : "false",
+            title: `${lane.count} \u6761\u8F68\u8FF9${activeLanes.has(lane.key) ? " \xB7 \u8FD0\u884C\u4E2D" : ""} \xB7 \u70B9\u51FB\u9690\u85CF/\u663E\u793A\u6CF3\u9053`,
             onClick: () => setHiddenLanes({ ...hiddenLanes, [lane.key]: hiddenLanes[lane.key] !== true })
           },
           h("i", { style: { background: lane.color } }),
@@ -3626,7 +3636,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
           strokeDasharray: "4 4"
         })),
         windowRows.map((row) => {
-          const color = ACTOR_COLOR[row.trace.actor.kind] ?? LANE_PALETTE[row.lane % LANE_PALETTE.length] ?? "#94a3b8";
+          const color = laneColor(laneKey(row.trace), row.lane);
           const x = layout.laneX(row.lane);
           const latest = row.trace.id === latestId;
           return h(
@@ -3645,12 +3655,12 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         state,
         store,
         graphWidth,
+        color: laneColor(laneKey(row.trace), row.lane),
         open: row.open,
         latest: row.trace.id === latestId,
         onOpen: () => store.select({ kind: "trace", id: row.trace.id })
       }))
     );
-    const detail = detailId === null ? void 0 : traces.find((trace) => trace.id === detailId);
     return h(
       Fragment,
       null,
@@ -3674,32 +3684,12 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
             if (element !== null) element.scrollTop = element.scrollHeight;
           }
         }, "\u2193 \u56DE\u5230\u6700\u65B0")
-      ),
-      detail === void 0 ? null : h(
-        Modal,
-        {
-          title: `${detail.kind} \xB7 ${formatTime(detail.ts)}`,
-          onClose: () => setDetailId(null),
-          wide: true,
-          actions: [h("button", { key: "close", type: "button", className: "v-btn", onClick: () => setDetailId(null) }, "\u5173\u95ED")]
-        },
-        h(
-          "div",
-          { className: "v-trace-modal-meta" },
-          h("span", { style: { color: ACTOR_COLOR[detail.actor.kind] ?? "#94a3b8" } }, detail.actor.kind === "system" ? "\u7CFB\u7EDF" : detail.actor.name),
-          h("span", null, KIND_LABEL[detail.kind] ?? detail.kind),
-          h("span", null, formatTime(detail.ts))
-        ),
-        h("div", { className: "v-trace-modal-title" }, detail.title),
-        h("div", { className: "v-trace-modal-detail" }, detail.detail),
-        detail.refs === void 0 ? null : h("div", { className: "v-refs" }, ...refsOf(detail, state, store))
       )
     );
   }
-  function TraceRow({ row, state, store, graphWidth, open, latest, onOpen }) {
+  function TraceRow({ row, state, store, graphWidth, color, open, latest, onOpen }) {
     const trace = row.trace;
-    const displayActor = trace.actor.kind === "system" ? "\u7CFB\u7EDF" : trace.actor.name;
-    const color = ACTOR_COLOR[trace.actor.kind] ?? "#94a3b8";
+    const displayActor = traceActorLabel(state, trace);
     const kindColor = KIND_COLOR[trace.kind] ?? "#94a3b8";
     return h(
       "div",
@@ -3754,42 +3744,17 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     }
     return parts.length > 0 ? parts.slice(0, 2).join(" \xB7 ") : "\u7CFB\u7EDF\u8BB0\u5F55\uFF0C\u65E0\u989D\u5916\u5173\u8054\u5BF9\u8C61";
   }
-  function refsOf(trace, state, store) {
-    const refs = [];
-    const add = (kind, id) => {
-      const target = resolveEntity(state, kind, id);
-      if (target === null) {
-        refs.push(h("span", { key: `${kind}:${id}`, className: "v-ref", "data-deleted": "true" }, "\u8BE5\u5173\u8054\u5BF9\u8C61\u5DF2\u88AB\u5220\u9664"));
-        return;
-      }
-      refs.push(h("button", {
-        key: `${kind}:${id}`,
-        type: "button",
-        className: "v-ref",
-        title: `${target.typeLabel} \xB7 ${target.title}`,
-        onClick: (event) => {
-          event.stopPropagation();
-          store.select({ kind, id });
-        }
-      }, `${target.typeLabel}\uFF1A${target.title}`));
-    };
-    if (trace.taskId !== void 0) add("task", trace.taskId);
-    if (trace.commandId !== void 0) add("command", trace.commandId);
-    for (const id of trace.refs.nodeIds ?? []) add("asset", id);
-    for (const id of trace.refs.vulnIds ?? []) add("finding", id);
-    for (const id of trace.refs.commandIds ?? []) add("command", id);
-    for (const id of trace.refs.taskIds ?? []) add("task", id);
-    return refs.slice(0, 6);
+  function laneColor(key, index) {
+    const specialistRole = /^specialist:role:(.+)$/.exec(key)?.[1];
+    if (specialistRole !== void 0) return ROLE_COLORS[specialistRole] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? "#94a3b8";
+    const kind = key.split(":")[0] ?? "";
+    return ACTOR_COLOR[kind] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? "#94a3b8";
   }
-  function laneKeyOf(trace) {
-    const name = trace.actor.name.length > 0 ? trace.actor.name : trace.actor.kind;
-    return `${trace.actor.kind}:${name}`;
-  }
-  function buildLaneLabels(traces) {
+  function buildLaneLabels(traces, laneKey) {
     const order = [];
     const counts = /* @__PURE__ */ new Map();
     for (const trace of traces) {
-      const key = laneKeyOf(trace);
+      const key = laneKey(trace);
       if (!counts.has(key)) order.push(key);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -3798,30 +3763,25 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       const index = ACTOR_ORDER.indexOf(kind);
       return index === -1 ? 99 : index;
     };
-    order.sort((a, b) => rank(a) - rank(b));
-    const specialistNames = /* @__PURE__ */ new Map();
-    return order.map((key, index) => {
-      const [kind, name] = key.split(":");
-      let color = ACTOR_COLOR[kind ?? ""] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? "#94a3b8";
-      if ((kind === "specialist" || kind === "staff") && name !== void 0) {
-        const slot = specialistNames.get(name) ?? specialistNames.size;
-        specialistNames.set(name, slot);
-        color = LANE_PALETTE[(slot + 2) % LANE_PALETTE.length] ?? color;
-      }
-      return { key, name: kind === "system" ? "\u7CFB\u7EDF" : name ?? kind ?? key, color, count: counts.get(key) ?? 0 };
-    });
+    order.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return order.map((key, index) => ({
+      key,
+      name: laneDisplayName(key),
+      color: laneColor(key, index),
+      count: counts.get(key) ?? 0
+    }));
   }
-  function buildLayout(traces, expanded, hidden, activeActors) {
-    const laneLabels = buildLaneLabels(traces);
+  function buildLayout(traces, expanded, hidden, activeLanes, laneKey, terminalTaskIds) {
+    const laneLabels = buildLaneLabels(traces, laneKey);
     const laneKeys = laneLabels.map((lane) => lane.key);
     const laneIndex = new Map(laneKeys.map((key, index) => [key, index]));
-    const laneColor = new Map(laneLabels.map((lane) => [lane.key, lane.color]));
+    const laneColor2 = new Map(laneLabels.map((lane) => [lane.key, lane.color]));
     const lanes = Math.max(1, laneKeys.length);
     const graphWidth = Math.min(124, Math.max(46, 18 + lanes * 14));
     const laneX = (lane) => graphWidth - 14 - lane * 13;
     const rows = [];
     const hiddenLaneSet = new Set(laneKeys.filter((key) => hidden[key] === true));
-    const visibleTraces = traces.filter((trace) => !hiddenLaneSet.has(laneKeyOf(trace)));
+    const visibleTraces = traces.filter((trace) => !hiddenLaneSet.has(laneKey(trace)));
     const bursts = [];
     let cursor = PAD_TOP;
     let burstStart = 0;
@@ -3848,7 +3808,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       burstActors.add(trace.actor.kind);
       rows.push({
         trace,
-        lane: laneIndex.get(laneKeyOf(trace)) ?? 0,
+        lane: laneIndex.get(laneKey(trace)) ?? 0,
         y: cursor,
         height,
         open,
@@ -3859,12 +3819,22 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     }
     flushBurst(cursor);
     const lastLive = /* @__PURE__ */ new Map();
-    for (const row of rows) lastLive.set(laneKeyOf(row.trace), row);
-    for (const [key, row] of lastLive) if (activeActors.has(key)) row.live = true;
+    for (const row of rows) lastLive.set(laneKey(row.trace), row);
+    for (const [key, row] of lastLive) if (activeLanes.has(key)) row.live = true;
     const links = [];
+    const lastRowForTask = /* @__PURE__ */ new Map();
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row === void 0) continue;
+      for (const taskId of [row.trace.taskId, ...row.trace.refs.taskIds ?? []]) {
+        if (typeof taskId === "string" && taskId.length > 0) lastRowForTask.set(taskId, index);
+      }
+    }
     const previousByLane = /* @__PURE__ */ new Map();
     const taskOrigin = /* @__PURE__ */ new Map();
-    for (const row of rows) {
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const row = rows[rowIndex];
+      if (row === void 0) continue;
       const center = row.y + (row.open ? 28 : ROW_H / 2);
       const prev = previousByLane.get(row.lane);
       if (prev !== void 0) {
@@ -3874,14 +3844,15 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
           y1: prev.y,
           x2: laneX(row.lane),
           y2: center,
-          color: laneColor.get(laneKeyOf(row.trace)) ?? "#94a3b8"
+          color: laneColor2.get(laneKey(row.trace)) ?? "#94a3b8"
         });
       }
       previousByLane.set(row.lane, { y: center });
       const taskIds = [row.trace.taskId, ...row.trace.refs.taskIds ?? []].filter((id) => typeof id === "string" && id.length > 0);
       for (const taskId of taskIds) {
         const origin = taskOrigin.get(taskId);
-        if (origin !== void 0 && origin.lane !== row.lane) {
+        const ended = terminalTaskIds.has(taskId) && lastRowForTask.get(taskId) === rowIndex;
+        if (origin !== void 0 && origin.lane !== row.lane && !ended) {
           links.push({
             kind: "cross",
             x1: laneX(origin.lane),
@@ -3969,6 +3940,18 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       if (changed) this.alpha = 1;
       return changed;
     }
+    /** Adopt persisted positions without energy so restored views do not replay the layout. */
+    adoptPositions(positions) {
+      for (const [id, point] of positions) {
+        const node = this.nodes.get(id);
+        if (node === void 0) continue;
+        node.x = point.x;
+        node.y = point.y;
+        node.vx = 0;
+        node.vy = 0;
+      }
+      this.alpha = 0;
+    }
     /** Run up to `iterations` synchronous warm-up steps (bounded by alpha). */
     warmup(iterations) {
       for (let index = 0; index < iterations && this.alpha > 0.02; index++) this.step();
@@ -4004,6 +3987,39 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         if (!Number.isFinite(node.y)) node.y = 0;
       }
     }
+    /** Deterministic final pass: push overlapping nodes apart without changing topology. */
+    relaxOverlaps() {
+      const nodes = [...this.nodes.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      for (let pass = 0; pass < 4; pass++) {
+        let moved = false;
+        for (let i = 0; i < nodes.length; i++) {
+          const a = nodes[i];
+          if (a === void 0) continue;
+          for (let j = i + 1; j < nodes.length; j++) {
+            const b = nodes[j];
+            if (b === void 0 || a.pinned && b.pinned) continue;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const min = a.radius + b.radius + MIN_SEPARATION;
+            const distance = Math.hypot(dx, dy);
+            if (distance >= min) continue;
+            const ux = distance < 1e-3 ? 1 : dx / distance;
+            const uy = distance < 1e-3 ? 0 : dy / distance;
+            const push = (min - distance) / 2 + 0.5;
+            if (!a.pinned) {
+              a.x -= ux * push;
+              a.y -= uy * push;
+            }
+            if (!b.pinned) {
+              b.x += ux * push;
+              b.y += uy * push;
+            }
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+    }
     applyRepulsion(strength) {
       const grid = /* @__PURE__ */ new Map();
       const keyOf = (x, y) => `${Math.floor(x / CELL)}:${Math.floor(y / CELL)}`;
@@ -4016,15 +4032,13 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       for (const node of this.nodes.values()) {
         const cx = Math.floor(node.x / CELL);
         const cy = Math.floor(node.y / CELL);
-        let checks = 0;
-        for (let dx = -1; dx <= 1 && checks < 90; dx++) {
-          for (let dy = -1; dy <= 1 && checks < 90; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
             const bucket = grid.get(`${cx + dx}:${cy + dy}`);
             if (bucket === void 0) continue;
             for (const other of bucket) {
               if (other.id === node.id) continue;
               if (other.id < node.id) continue;
-              checks++;
               const deltaX = other.x - node.x;
               const deltaY = other.y - node.y;
               let distanceSq = deltaX * deltaX + deltaY * deltaY;
@@ -4121,48 +4135,94 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     const positions = /* @__PURE__ */ new Map();
     const candidatePositions = /* @__PURE__ */ new Map();
     const nodeById = new Map(exploration.nodes.map((node) => [node.id, node]));
-    const incoming = /* @__PURE__ */ new Map();
-    for (const edge of exploration.edges) {
-      if (edge.kind !== "known" && edge.kind !== "action") continue;
-      if (edge.status !== "candidate") {
-        const list = incoming.get(edge.to) ?? [];
-        list.push(edge.from);
-        incoming.set(edge.to, list);
-      }
-    }
-    const depthOf = /* @__PURE__ */ new Map();
-    const roots = exploration.nodes.filter((node) => !incoming.has(node.id));
-    const queue = roots.map((node) => ({ id: node.id, depth: 0 }));
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (current === void 0) continue;
-      const known = depthOf.get(current.id);
-      if (known !== void 0 && known <= current.depth) continue;
-      depthOf.set(current.id, current.depth);
-      for (const child of exploration.edges) {
-        if ((child.kind === "known" || child.kind === "action") && child.from === current.id && child.status !== "candidate") {
-          queue.push({ id: child.to, depth: current.depth + 1 });
-        }
-      }
-    }
-    const rows = /* @__PURE__ */ new Map();
-    const columnWidth = 540;
-    const rowHeight = 132;
-    for (const node of exploration.nodes) {
-      const depth = depthOf.get(node.id) ?? 0;
-      const row = rows.get(depth) ?? 0;
-      rows.set(depth, row + 1);
-      positions.set(node.id, existing.get(node.id) ?? {
-        x: depth * columnWidth - 320,
-        y: row * rowHeight - 120
-      });
-    }
-    const candidateRows = /* @__PURE__ */ new Map();
     const candidateTotals = /* @__PURE__ */ new Map();
     for (const edge of exploration.edges) {
-      if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
-      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+      if (edge.status === "candidate" || edge.status === "active" || edge.status === "dead" || edge.status === "blocked") {
+        candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+      }
     }
+    const maxCandidates = Math.max(0, ...candidateTotals.values());
+    const columnWidth = 540;
+    const rowHeight = Math.max(132, maxCandidates * 104 + 36);
+    const neighbors = /* @__PURE__ */ new Map();
+    for (const edge of exploration.edges) {
+      if (!nodeById.has(edge.from) || !nodeById.has(edge.to)) continue;
+      neighbors.set(edge.from, [...neighbors.get(edge.from) ?? [], edge.to]);
+      neighbors.set(edge.to, [...neighbors.get(edge.to) ?? [], edge.from]);
+    }
+    const visited = /* @__PURE__ */ new Set();
+    const components = [];
+    for (const node of exploration.nodes) {
+      if (visited.has(node.id)) continue;
+      const component = [];
+      const queue = [node.id];
+      visited.add(node.id);
+      while (queue.length > 0) {
+        const id = queue.shift();
+        if (id === void 0) continue;
+        component.push(id);
+        for (const next of neighbors.get(id) ?? []) {
+          if (visited.has(next)) continue;
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+      components.push(component.sort());
+    }
+    components.sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""));
+    const componentOffset = /* @__PURE__ */ new Map();
+    const place = (component, offsetY2) => {
+      const set = new Set(component);
+      const incoming = /* @__PURE__ */ new Map();
+      for (const edge of exploration.edges) {
+        if (edge.kind !== "known" && edge.kind !== "action") continue;
+        if (edge.status === "candidate" || !set.has(edge.from) || !set.has(edge.to)) continue;
+        incoming.set(edge.to, [...incoming.get(edge.to) ?? [], edge.from]);
+      }
+      const depth = /* @__PURE__ */ new Map();
+      for (const id of component) depth.set(id, incoming.has(id) ? 1 : 0);
+      for (let pass = 0; pass < component.length + 2; pass++) {
+        let changed = false;
+        for (const edge of exploration.edges) {
+          if (edge.kind !== "known" && edge.kind !== "action" || edge.status === "candidate") continue;
+          if (!set.has(edge.from) || !set.has(edge.to)) continue;
+          const next = (depth.get(edge.from) ?? 0) + 1;
+          if (next > (depth.get(edge.to) ?? 0)) {
+            depth.set(edge.to, next);
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      for (const id of component) {
+        const node = nodeById.get(id);
+        let value = depth.get(id) ?? 0;
+        if (node?.kind === "root") value = 0;
+        else if (node?.kind === "finding") value = Math.max(2, value);
+        else if (node?.kind === "task") value = Math.max(1, value);
+        depth.set(id, value);
+      }
+      const layers = /* @__PURE__ */ new Map();
+      for (const id of component) {
+        const level = depth.get(id) ?? 0;
+        layers.set(level, [...layers.get(level) ?? [], id]);
+      }
+      let maxLayerSize = 1;
+      for (const [level, ids] of [...layers.entries()].sort((a, b) => a[0] - b[0])) {
+        ids.sort();
+        maxLayerSize = Math.max(maxLayerSize, ids.length);
+        ids.forEach((id, row) => {
+          componentOffset.set(id, offsetY2);
+          positions.set(id, { x: level * columnWidth - 320, y: offsetY2 + row * rowHeight - 120 });
+        });
+      }
+      return maxLayerSize * rowHeight;
+    };
+    let offsetY = 0;
+    for (const component of components) {
+      offsetY += place(component, offsetY) + 140;
+    }
+    const candidateRows = /* @__PURE__ */ new Map();
     for (const edge of exploration.edges) {
       if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
       const parent = positions.get(edge.from);
@@ -4204,11 +4264,18 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       selectedId: null,
       highlightKind: null,
       foldedIds: [],
-      vulnAssetIds: []
+      vulnAssetIds: [],
+      vulnCounts: {},
+      findingCount: 0,
+      unboundFindingCount: 0,
+      maxInlineCandidates: 3
     };
     force = new ForceLayout();
     assetNodes = [];
     assetEdgeList = [];
+    assetEdgeById = /* @__PURE__ */ new Map();
+    assetIncoming = /* @__PURE__ */ new Map();
+    assetOutgoing = /* @__PURE__ */ new Map();
     explorationNodes = [];
     explorationEdges = [];
     explorationPositions = /* @__PURE__ */ new Map();
@@ -4217,6 +4284,8 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     minimapDrag = null;
     ignoreClick = false;
     minimapEnabled = true;
+    animationMode = "full";
+    lastDrawAt = 0;
     restoredAssetPositions = /* @__PURE__ */ new Map();
     explorationPinned = /* @__PURE__ */ new Map();
     translateX = 0;
@@ -4227,6 +4296,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     height = 0;
     dragging = null;
     panning = null;
+    panningMoved = false;
     pointerDown = null;
     hoverId = null;
     labels = true;
@@ -4328,7 +4398,10 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
       for (const node of this.assetNodes) existing.set(node.id, { x: node.x, y: node.y });
       for (const [id, point] of this.restoredAssetPositions) existing.set(id, point);
       const changed = this.force.setGraph({ nodes, edges: edgePairs, existing });
-      if (changed) this.force.warmup(nodes.length > 800 ? 24 : nodes.length > 300 ? 45 : 70);
+      if (changed) {
+        this.force.warmup(nodes.length > 800 ? 24 : nodes.length > 300 ? 45 : 70);
+        this.force.relaxOverlaps();
+      }
       this.assetNodes = [];
       for (const asset of visible) {
         if (!nodeIds.has(asset.id)) continue;
@@ -4347,6 +4420,17 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
         });
       }
       this.assetEdgeList = edges.filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to)).map((edge) => ({ from: edge.from, to: edge.to, id: edge.id }));
+      this.assetEdgeById = new Map(this.assetEdgeList.map((edge) => [edge.id, edge]));
+      this.assetIncoming = /* @__PURE__ */ new Map();
+      this.assetOutgoing = /* @__PURE__ */ new Map();
+      for (const edge of this.assetEdgeList) {
+        const incoming = this.assetIncoming.get(edge.to) ?? [];
+        incoming.push(edge.id);
+        this.assetIncoming.set(edge.to, incoming);
+        const outgoing = this.assetOutgoing.get(edge.from) ?? [];
+        outgoing.push(edge.id);
+        this.assetOutgoing.set(edge.from, outgoing);
+      }
       this.emitStats();
     }
     rebuildExplorationGraph() {
@@ -4386,10 +4470,14 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
       });
       const viewById = new Map(this.explorationNodes.map((node) => [node.id, node]));
       const candidates = [];
+      const visibleCandidateCounts = /* @__PURE__ */ new Map();
       for (const edge of exploration.edges) {
         if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
         if (this.data.explorationStatus !== "all" && edge.status !== this.data.explorationStatus) continue;
         if (!needsCandidateCard(edge, exploration.nodes)) continue;
+        const shown = visibleCandidateCounts.get(edge.from) ?? 0;
+        if (shown >= this.data.maxInlineCandidates) continue;
+        visibleCandidateCounts.set(edge.from, shown + 1);
         const base = this.candidatePositions.get(`${edge.from}|${edge.action}`);
         const parentLayout = layout.positions.get(edge.from);
         const parentView = viewById.get(edge.from);
@@ -4431,6 +4519,25 @@ ${node.sublabel}`.toLowerCase().includes(search));
       }));
       this.emitStats();
     }
+    /** Keyboard navigation: cycle visible nodes and report the selection through the same callback as pointer selection. */
+    selectRelative(delta) {
+      const entries = this.data.mode === "assets" ? this.assetNodes.map((node) => ({ kind: "asset", id: node.id })) : this.explorationNodes.map((node) => ({ kind: node.candidate === true ? "edge" : "asset", id: node.id }));
+      if (entries.length === 0) return;
+      const current = entries.findIndex((entry) => entry.id === this.data.selectedId);
+      const next = entries[(current + delta + entries.length * 2) % entries.length];
+      if (next !== void 0) this.callbacks.onSelect(next.kind, next.id);
+    }
+    /** Keyboard context menu: open the menu at the selected node's screen position. */
+    openContextForSelected() {
+      if (this.data.selectedId === null) return false;
+      const node = this.data.mode === "assets" ? this.assetNodes.find((candidate) => candidate.id === this.data.selectedId) : this.explorationNodes.find((candidate) => candidate.id === this.data.selectedId);
+      if (node === void 0) return false;
+      const kind = this.data.mode === "assets" ? "asset" : "candidate" in node && node.candidate === true ? "edge" : "asset";
+      const screen = this.screenOf({ x: node.x, y: node.y });
+      const rect = this.canvas.getBoundingClientRect();
+      this.callbacks.onContextMenu(kind, node.id, screen.x + rect.left, screen.y + rect.top);
+      return true;
+    }
     snapshot() {
       const assetPositions = {};
       for (const node of this.assetNodes) assetPositions[node.id] = { x: node.x, y: node.y };
@@ -4452,6 +4559,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       this.translateY = snapshot.translateY;
       this.scale = Math.min(4.5, Math.max(0.1, snapshot.scale));
       this.restoredAssetPositions = new Map(Object.entries(snapshot.assetPositions));
+      this.force.adoptPositions(this.restoredAssetPositions);
       this.explorationPinned.clear();
       for (const [id, point] of Object.entries(snapshot.explorationPinned)) this.explorationPinned.set(id, point);
       this.schedule();
@@ -4476,6 +4584,10 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }
     setLabels(labels) {
       this.labels = labels;
+      this.schedule();
+    }
+    setAnimationMode(mode) {
+      this.animationMode = mode;
       this.schedule();
     }
     setMinimap(enabled) {
@@ -4518,10 +4630,10 @@ ${node.sublabel}`.toLowerCase().includes(search));
         let maxX2 = Number.NEGATIVE_INFINITY;
         let maxY2 = Number.NEGATIVE_INFINITY;
         for (const node of this.assetNodes) {
-          minX2 = Math.min(minX2, node.x - node.radius - 40);
-          minY2 = Math.min(minY2, node.y - node.radius - 24);
-          maxX2 = Math.max(maxX2, node.x + node.radius + 60);
-          maxY2 = Math.max(maxY2, node.y + node.radius + 24);
+          minX2 = Math.min(minX2, node.x - node.radius - 110);
+          minY2 = Math.min(minY2, node.y - node.radius - 44);
+          maxX2 = Math.max(maxX2, node.x + node.radius + 110);
+          maxY2 = Math.max(maxY2, node.y + node.radius + 44);
         }
         return { minX: minX2, minY: minY2, maxX: maxX2, maxY: maxY2 };
       }
@@ -4569,11 +4681,25 @@ ${node.sublabel}`.toLowerCase().includes(search));
       this.schedule();
     }
     stats() {
+      const exploration = this.data.exploration;
+      const actionEdges = exploration?.edges.filter((edge) => edge.kind === "action") ?? [];
+      const countStatus = (status) => actionEdges.filter((edge) => edge.status === status).length;
       return {
         mode: this.data.mode,
         nodes: this.data.mode === "assets" ? this.assetNodes.length : this.explorationNodes.length,
+        realNodes: exploration?.nodes.length ?? 0,
+        candidateCards: this.candidatePositions.size,
         edges: this.data.mode === "assets" ? this.assetEdgeList.length : this.explorationEdges.length,
-        alpha: this.data.mode === "assets" ? this.force.alpha : 0
+        alpha: this.data.mode === "assets" ? this.force.alpha : 0,
+        candidateActions: countStatus("candidate"),
+        activeActions: countStatus("active"),
+        knownActions: countStatus("known"),
+        deadActions: countStatus("dead"),
+        blockedActions: countStatus("blocked"),
+        frontier: exploration?.frontier.length ?? 0,
+        findings: this.data.findingCount,
+        affectedAssets: this.data.vulnAssetIds.length,
+        unboundFindings: this.data.unboundFindingCount
       };
     }
     emitStats() {
@@ -4585,17 +4711,38 @@ ${node.sublabel}`.toLowerCase().includes(search));
     requestStats() {
       this.callbacks.onStats?.(this.stats());
     }
+    shouldAnimate() {
+      if (this.disposed || this.animationMode === "off") return false;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+      if (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      if (this.data.mode === "assets") {
+        if (!this.force.settled()) return true;
+        if (this.animationMode === "full") return true;
+        return this.data.selectedId !== null || this.hoverId !== null;
+      }
+      if (this.animationMode === "full") return true;
+      return this.data.selectedId !== null || this.hoverId !== null || (this.data.exploration?.edges.some((edge) => edge.status === "active") ?? false);
+    }
     schedule() {
       if (this.disposed || this.frame !== null) return;
       this.frame = requestAnimationFrame(() => {
         this.frame = null;
-        if (this.data.mode === "assets" && !this.force.settled()) {
+        const now = performance.now();
+        const forceRunning = this.data.mode === "assets" && !this.force.settled();
+        const animating = this.shouldAnimate();
+        const idleFull = this.animationMode === "full" && this.data.mode === "assets" && this.force.settled() && this.data.selectedId === null && this.hoverId === null;
+        if (animating && !forceRunning && now - this.lastDrawAt < (idleFull ? 66 : 32)) {
+          this.schedule();
+          return;
+        }
+        this.lastDrawAt = now;
+        if (forceRunning) {
           this.force.step();
           this.syncAssetPositions();
           this.emitStats();
         }
         this.draw();
-        if (this.data.mode === "assets" && !this.force.settled()) this.schedule();
+        if (animating) this.schedule();
         else this.requestStats();
       });
     }
@@ -4681,12 +4828,14 @@ ${node.sublabel}`.toLowerCase().includes(search));
       const kind = this.data.highlightKind;
       const path = this.assetPath(selected);
       const nextHops = /* @__PURE__ */ new Set();
-      for (const edge of this.assetEdgeList) {
-        if (edge.from === selected) nextHops.add(edge.to);
+      for (const edgeId of this.assetOutgoing.get(selected ?? "") ?? []) {
+        const edge = this.assetEdgeById.get(edgeId);
+        if (edge !== void 0) nextHops.add(edge.to);
       }
       if (nextHops.size === 0) {
-        for (const edge of this.assetEdgeList) {
-          if (edge.to === selected) nextHops.add(edge.from);
+        for (const edgeId of this.assetIncoming.get(selected ?? "") ?? []) {
+          const edge = this.assetEdgeById.get(edgeId);
+          if (edge !== void 0) nextHops.add(edge.from);
         }
       }
       const dimOthers = kind !== null || selected !== null;
@@ -4700,12 +4849,22 @@ ${node.sublabel}`.toLowerCase().includes(search));
         return hotNodes.has(id);
       };
       const edgeHot = (from, to) => kind === null && hotNodes.has(from) && hotNodes.has(to) && selected !== null;
-      const animate = !this.force.settled() || hovered !== null || selected !== null;
+      const animate = this.shouldAnimate();
       const phase = performance.now() / 900 % 1;
+      const flowPhase = performance.now() / 5400 % 1;
+      const showFlowDots = this.scale >= 0.5;
+      const cullPad = 140 / this.scale;
+      const minX = -this.translateX - cullPad;
+      const minY = -this.translateY - cullPad;
+      const maxX = this.width / this.scale - this.translateX + cullPad;
+      const maxY = this.height / this.scale - this.translateY + cullPad;
+      const outsideX = (x) => x < minX || x > maxX;
+      const outsideY = (y) => y < minY || y > maxY;
       for (const edge of this.assetEdgeList) {
         const from = nodeById.get(edge.from);
         const to = nodeById.get(edge.to);
         if (from === void 0 || to === void 0) continue;
+        if (outsideX(from.x) && outsideX(to.x) || outsideY(from.y) && outsideY(to.y)) continue;
         const hot = edgeHot(edge.from, edge.to);
         const dim = dimOthers && !hot;
         const color = hot ? NEON.cyan : NEON.blue;
@@ -4729,20 +4888,19 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.closePath();
         context.fill();
         context.restore();
-        if (hot && animate) {
-          const px = from.x + (to.x - from.x) * phase;
-          const py = from.y + (to.y - from.y) * phase;
-          context.fillStyle = "rgba(232,246,255,0.8)";
-          context.beginPath();
-          context.arc(px, py, 2 / Math.max(this.scale, 0.4), 0, Math.PI * 2);
-          context.fill();
+        const environmentDots = this.animationMode === "full" && this.assetNodes.length <= 250;
+        if (showFlowDots && animate && !dim && (hot || environmentDots)) {
+          for (const offset of hot ? [0, 0.5] : [0]) {
+            const dotPhase = (flowPhase + offset) % 1;
+            const px = from.x + (to.x - from.x) * dotPhase;
+            const py = from.y + (to.y - from.y) * dotPhase;
+            context.fillStyle = hot ? "rgba(232,246,255,0.9)" : "rgba(125,211,252,0.55)";
+            context.beginPath();
+            context.arc(px, py, (hot ? 2.2 : 1.5) / Math.max(this.scale, 0.4), 0, Math.PI * 2);
+            context.fill();
+          }
         }
       }
-      const cullPad = 140 / this.scale;
-      const minX = -this.translateX - cullPad;
-      const minY = -this.translateY - cullPad;
-      const maxX = this.width / this.scale - this.translateX + cullPad;
-      const maxY = this.height / this.scale - this.translateY + cullPad;
       const glow = this.assetNodes.length <= 320;
       for (const node of this.assetNodes) {
         if (node.x < minX || node.x > maxX || node.y < minY || node.y > maxY) continue;
@@ -4755,19 +4913,13 @@ ${node.sublabel}`.toLowerCase().includes(search));
       const nodes = /* @__PURE__ */ new Set();
       const edges = /* @__PURE__ */ new Set();
       if (selected === null) return { nodes, edges };
-      const incoming = /* @__PURE__ */ new Map();
-      for (const edge of this.assetEdgeList) {
-        const list = incoming.get(edge.to) ?? [];
-        list.push(edge.id);
-        incoming.set(edge.to, list);
-      }
       const queue = [selected];
       nodes.add(selected);
       while (queue.length > 0) {
         const current = queue.shift();
         if (current === void 0) continue;
-        for (const edgeId of incoming.get(current) ?? []) {
-          const edge = this.assetEdgeList.find((candidate) => candidate.id === edgeId);
+        for (const edgeId of this.assetIncoming.get(current) ?? []) {
+          const edge = this.assetEdgeById.get(edgeId);
           if (edge === void 0) continue;
           edges.add(edgeId);
           if (!nodes.has(edge.from)) {
@@ -4777,7 +4929,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         }
       }
       for (const edgeId of [...edges]) {
-        const edge = this.assetEdgeList.find((candidate) => candidate.id === edgeId);
+        const edge = this.assetEdgeById.get(edgeId);
         if (edge === void 0 || !nodes.has(edge.from) || !nodes.has(edge.to)) edges.delete(edgeId);
       }
       return { nodes, edges };
@@ -4786,9 +4938,13 @@ ${node.sublabel}`.toLowerCase().includes(search));
       const output = /* @__PURE__ */ new Set();
       if (id === null) return output;
       output.add(id);
-      for (const edge of this.assetEdgeList) {
-        if (edge.from === id) output.add(edge.to);
-        if (edge.to === id) output.add(edge.from);
+      for (const edgeId of this.assetOutgoing.get(id) ?? []) {
+        const edge = this.assetEdgeById.get(edgeId);
+        if (edge !== void 0) output.add(edge.to);
+      }
+      for (const edgeId of this.assetIncoming.get(id) ?? []) {
+        const edge = this.assetEdgeById.get(edgeId);
+        if (edge !== void 0) output.add(edge.from);
       }
       return output;
     }
@@ -4842,6 +4998,18 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.textAlign = "center";
         context.textBaseline = "middle";
         context.fillText("\u25B8", radius + 5, -radius - 4);
+      }
+      const vulnCount = this.data.vulnCounts[node.id] ?? 0;
+      if (vulnCount > 0) {
+        context.fillStyle = "#fb7185";
+        context.beginPath();
+        context.arc(radius + 2, -radius - 2, 7, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = "#08111a";
+        context.font = 'bold 8px "Fira Code", ui-monospace, monospace';
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(`x${vulnCount}`, radius + 2, -radius - 2);
       }
       if (this.labels && (this.scale > 1.25 || selected || hovered) && !dim) {
         const text = node.label;
@@ -4918,7 +5086,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.strokeStyle = hexToRgba(hot ? NEON.cyan : color, known ? 0.9 : 0.6);
         context.lineWidth = (hot || edge.best ? 2.4 : 1.4) / Math.max(this.scale, 0.4);
         if (edge.status === "dead" || edge.status === "blocked") context.setLineDash([5, 5]);
-        if (edge.best) context.lineDashOffset = -(phase / 44) % 12;
+        if (edge.best) context.lineDashOffset = -(phase / 264) % 12;
         context.beginPath();
         context.moveTo(startX, startY);
         context.bezierCurveTo(startX + control, startY, endX - control, endY, endX, endY);
@@ -4933,26 +5101,21 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.lineTo(endX - Math.cos(angle + 0.42) * arrow, endY - Math.sin(angle + 0.42) * arrow);
         context.closePath();
         context.fill();
-        context.restore();
-        if (this.labels && this.scale > 0.5 && !dim) {
-          const midX = (startX + endX) / 2;
-          const midY = (startY + endY) / 2;
-          const text = known ? "\u5DF2\u8BC1\u5B9E" : edge.status === "active" ? "\u6267\u884C\u4E2D" : edge.status === "blocked" ? "\u963B\u65AD" : truncate(edge.label, 14);
-          context.save();
-          context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace';
-          const width = context.measureText(text).width + 12;
-          roundedRect(context, midX - width / 2, midY - 16, width, 14, 4);
-          context.fillStyle = "rgba(4,12,20,0.88)";
-          context.fill();
-          context.strokeStyle = hexToRgba(color, 0.38);
-          context.lineWidth = 1 / Math.max(this.scale, 0.4);
-          context.stroke();
-          context.fillStyle = hexToRgba(color, 0.98);
-          context.textAlign = "center";
-          context.textBaseline = "middle";
-          context.fillText(text, midX, midY - 9);
-          context.restore();
+        const explorationDots = this.shouldAnimate() && !dim && (this.animationMode === "full" || edge.status === "active" || edge.best);
+        if (explorationDots) {
+          const dotPhase = phase / 5400 % 1;
+          for (const offset of [0, 0.5]) {
+            const t = (dotPhase + offset) % 1;
+            const omt = 1 - t;
+            const px = omt * omt * omt * startX + 3 * omt * omt * t * (startX + control) + 3 * omt * t * t * (endX - control) + t * t * t * endX;
+            const py = omt * omt * omt * startY + 3 * omt * omt * t * startY + 3 * omt * t * t * endY + t * t * t * endY;
+            context.fillStyle = edge.best ? "rgba(232,246,255,0.95)" : hexToRgba(color, 0.85);
+            context.beginPath();
+            context.arc(px, py, 2 / Math.max(this.scale, 0.4), 0, Math.PI * 2);
+            context.fill();
+          }
         }
+        context.restore();
       }
       for (const node of this.explorationNodes) {
         if (!this.nodeVisible(node)) continue;
@@ -5386,6 +5549,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         return;
       }
       if (this.panning !== null) {
+        if (Math.abs(x - this.panning.startX) > 3 || Math.abs(y - this.panning.startY) > 3) this.panningMoved = true;
         this.translateX = this.panning.originX + (x - this.panning.startX) / this.scale;
         this.translateY = this.panning.originY + (y - this.panning.startY) / this.scale;
         this.schedule();
@@ -5435,12 +5599,16 @@ ${node.sublabel}`.toLowerCase().includes(search));
       }
       this.panning = null;
       this.pointerDown = null;
+      const panned = this.panningMoved;
+      this.panningMoved = false;
       if (this.ignoreClick) {
         this.ignoreClick = false;
         return;
       }
+      if (panned) return;
       const hit = this.hitTest(x, y);
       if (hit !== null) this.callbacks.onSelect(hit.kind, hit.id);
+      else this.callbacks.onClear?.();
     }
     handleContext(event) {
       event.preventDefault();
@@ -5516,12 +5684,277 @@ ${node.sublabel}`.toLowerCase().includes(search));
   function needsCandidateCard(edge, nodes) {
     return !nodes.some((node) => node.id === edge.to);
   }
-  function truncate(text, max) {
-    return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+
+  // src/client/display.ts
+  var ACTION_LABEL = {
+    resolve_dns: "\u89E3\u6790 DNS",
+    subdomain_enum: "\u5B50\u57DF\u540D\u679A\u4E3E",
+    port_scan: "\u7AEF\u53E3\u626B\u63CF",
+    tech_fingerprint: "\u6280\u672F\u6307\u7EB9\u8BC6\u522B",
+    http_probe: "HTTP \u63A2\u6D4B",
+    dir_scan: "\u76EE\u5F55\u626B\u63CF",
+    js_extract: "\u63D0\u53D6 JS \u8D44\u6E90",
+    auth_check: "\u9274\u6743\u68C0\u67E5",
+    param_check: "\u53C2\u6570\u68C0\u67E5",
+    cve_lookup: "CVE \u67E5\u8BE2",
+    vuln_verify: "\u6F0F\u6D1E\u9A8C\u8BC1",
+    exploit_verify: "\u6F0F\u6D1E\u53EF\u5229\u7528\u6027\u9A8C\u8BC1",
+    impact_validate: "\u5F71\u54CD\u9A8C\u8BC1",
+    reproduce: "\u590D\u73B0\u9A8C\u8BC1",
+    js_audit: "JS \u9759\u6001\u5BA1\u8BA1",
+    sample_audit: "\u6837\u672C/\u6D41\u91CF\u5BA1\u8BA1",
+    local_enum: "\u672C\u5730\u73AF\u5883\u679A\u4E3E",
+    privesc_check: "\u672C\u5730\u63D0\u6743\u68C0\u67E5",
+    trust_map: "\u4FE1\u4EFB\u5173\u7CFB\u6D4B\u7ED8",
+    lateral_verify: "\u6A2A\u5411\u8DEF\u5F84\u9A8C\u8BC1",
+    cred_reuse: "\u51ED\u636E\u590D\u7528\u9A8C\u8BC1",
+    evidence_report: "\u8BC1\u636E\u6C47\u603B\u62A5\u544A"
+  };
+  function actionText(edge) {
+    return edge.label.trim().length > 0 ? edge.label : ACTION_LABEL[edge.action] ?? "\u672A\u77E5\u63A2\u7D22\u52A8\u4F5C";
+  }
+  function humanTime(ts) {
+    const date = new Date(ts);
+    const now = /* @__PURE__ */ new Date();
+    const sameDay = date.toDateString() === now.toDateString();
+    const pad = (value) => String(value).padStart(2, "0");
+    if (sameDay) return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    if (date.getFullYear() === now.getFullYear()) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+  function fullTime(ts) {
+    const d = new Date(ts);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  var toneOfStatus = {
+    proposed: "warning",
+    approved: "info",
+    ready: "info",
+    running: "info",
+    review: "warning",
+    passed: "success",
+    failed: "danger",
+    blocked: "danger",
+    canceled: "neutral",
+    open: "warning",
+    verified: "success",
+    "false-positive": "neutral",
+    fixed: "success",
+    candidate: "warning",
+    active: "info",
+    known: "success",
+    dead: "danger",
+    idle: "neutral",
+    offboarded: "neutral"
+  };
+  function taskStatus(task) {
+    return TASK_STATUS_LABEL[task.status] ?? task.status;
+  }
+  function taskDisplay(state, task) {
+    const owner = task.owner === null ? void 0 : state.agents.get(task.owner);
+    return {
+      kind: "task",
+      id: task.id,
+      icon: "\u25A3",
+      typeLabel: `${roleLabel(task.role)}\u4EFB\u52A1`,
+      title: task.title || "\u672A\u547D\u540D\u4EFB\u52A1",
+      subtitle: task.goal || "\u6CA1\u6709\u586B\u5199\u76EE\u6807",
+      statusLabel: taskStatus(task),
+      statusTone: toneOfStatus[task.status] ?? "neutral",
+      facts: [
+        { label: "\u6267\u884C\u8005", value: owner?.name ?? "\u5C1A\u672A\u5206\u914D" },
+        { label: "\u8BC1\u636E", value: `${task.evidence.commandIds.length + task.evidence.nodeIds.length + task.evidence.vulnIds.length + task.evidence.paths.length} \u9879` },
+        { label: "\u4F18\u5148\u7EA7", value: task.priority >= 70 ? "\u9AD8" : task.priority >= 40 ? "\u4E2D" : "\u4F4E" },
+        { label: "\u6A21\u578B", value: task.agent.tier || "\u8DDF\u968F\u89D2\u8272\u6863\u4F4D" }
+      ],
+      actionLabel: "\u67E5\u770B\u4EFB\u52A1\u8BE6\u60C5 \u2192"
+    };
+  }
+  function assetDisplay(state, asset) {
+    const findings = [...state.findings.values()].filter((finding) => finding.assetId === asset.id);
+    const relations = [...state.edges.values()].filter((edge) => edge.from === asset.id || edge.to === asset.id);
+    return {
+      kind: "asset",
+      id: asset.id,
+      icon: "\u25C6",
+      typeLabel: ASSET_KIND_LABEL[asset.kind] ?? asset.kind,
+      title: asset.label || asset.value || "\u672A\u547D\u540D\u8D44\u4EA7",
+      subtitle: `${ASSET_KIND_LABEL[asset.kind] ?? asset.kind} \xB7 ${asset.value}`,
+      statusLabel: asset.archived === true ? "\u5DF2\u5F52\u6863" : "\u56FE\u4E2D\u53EF\u89C1",
+      statusTone: asset.archived === true ? "neutral" : "success",
+      facts: [
+        { label: "\u5173\u8054\u5173\u7CFB", value: `${relations.length} \u6761` },
+        { label: "\u5173\u8054\u6F0F\u6D1E", value: `${findings.length} \u4E2A` },
+        { label: "\u6267\u884C\u8BB0\u5F55", value: `${asset.commandIds.length} \u6761` }
+      ],
+      actionLabel: "\u67E5\u770B\u8D44\u4EA7\u8BE6\u60C5 \u2192"
+    };
+  }
+  function findingDisplay(state, finding) {
+    const asset = finding.assetId.length > 0 ? state.assets.get(finding.assetId) : void 0;
+    return {
+      kind: "finding",
+      id: finding.id,
+      icon: "\u26A0",
+      typeLabel: `${SEVERITY_LABEL[finding.severity] ?? finding.severity}\u6F0F\u6D1E`,
+      title: finding.title || "\u672A\u547D\u540D\u6F0F\u6D1E",
+      subtitle: asset === void 0 ? "\u672A\u7ED1\u5B9A\u8D44\u4EA7" : `${asset.label || asset.value} \xB7 ${finding.type}`,
+      statusLabel: finding.status === "open" ? "\u5F85\u9A8C\u8BC1" : finding.status === "verified" ? "\u5DF2\u9A8C\u8BC1" : finding.status === "false-positive" ? "\u8BEF\u62A5" : "\u5DF2\u4FEE\u590D",
+      statusTone: toneOfStatus[finding.status] ?? "neutral",
+      facts: [
+        { label: "\u5F71\u54CD\u8D44\u4EA7", value: asset?.value ?? "\u672A\u7ED1\u5B9A\u8D44\u4EA7" },
+        { label: "\u8BC1\u636E", value: `${finding.commandIds.length} \u6761\u547D\u4EE4` },
+        { label: "CVE", value: finding.cve || "\u672A\u767B\u8BB0" }
+      ],
+      actionLabel: "\u67E5\u770B\u6F0F\u6D1E\u8BE6\u60C5 \u2192"
+    };
+  }
+  function edgeDisplay(state, edge) {
+    const from = state.exploration?.nodes.find((node) => node.id === edge.from);
+    const to = state.exploration?.nodes.find((node) => node.id === edge.to);
+    return {
+      kind: "edge",
+      id: edge.id,
+      icon: "\u26A1",
+      typeLabel: "\u63A2\u7D22\u52A8\u4F5C",
+      title: actionText(edge),
+      subtitle: `${from?.label ?? "\u672A\u77E5\u8D77\u70B9"} \u2192 ${to?.label ?? "\u5F85\u53D1\u73B0\u76EE\u6807"}`,
+      statusLabel: EXPLORATION_STATUS_LABEL[edge.status] ?? edge.status,
+      statusTone: toneOfStatus[edge.status] ?? "neutral",
+      facts: [
+        { label: "\u98CE\u9669", value: `${edge.risk}/5` },
+        { label: "\u6548\u7528", value: edge.utility.toFixed(2) },
+        { label: "\u4FE1\u606F\u6536\u76CA", value: `${edge.infoGain}/5` },
+        { label: "\u7F6E\u4FE1\u5EA6", value: `${Math.round(edge.confidence * 100)}%` }
+      ],
+      actionLabel: "\u67E5\u770B\u52A8\u4F5C\u8BE6\u60C5 \u2192"
+    };
+  }
+  function traceDisplay(trace) {
+    return {
+      kind: "trace",
+      id: trace.id,
+      icon: "\u25C8",
+      typeLabel: TRACE_KIND_LABEL[trace.kind] ?? "\u8F68\u8FF9",
+      title: trace.title || "\u672A\u547D\u540D\u8F68\u8FF9",
+      subtitle: trace.detail || "\u7CFB\u7EDF\u8BB0\u5F55",
+      statusLabel: TRACE_KIND_LABEL[trace.kind] ?? trace.kind,
+      statusTone: "info",
+      facts: [{ label: "\u6267\u884C\u8005", value: trace.actor.name || "\u7CFB\u7EDF" }, { label: "\u65F6\u95F4", value: humanTime(trace.ts) }],
+      actionLabel: "\u67E5\u770B\u8F68\u8FF9\u8BE6\u60C5 \u2192"
+    };
+  }
+  function commandDisplay(command) {
+    return {
+      kind: "command",
+      id: command.id,
+      icon: "\u203A_",
+      typeLabel: "\u6267\u884C\u547D\u4EE4",
+      title: command.purpose || command.command || "\u547D\u4EE4\u8BB0\u5F55",
+      subtitle: command.command,
+      statusLabel: command.status === "running" ? "\u6267\u884C\u4E2D" : command.timedOut ? "\u6267\u884C\u8D85\u65F6" : "\u5DF2\u7ED3\u675F",
+      statusTone: command.status === "running" ? "info" : command.timedOut || command.exitCode !== 0 ? "danger" : "success",
+      facts: [
+        { label: "\u9000\u51FA\u7801", value: command.exitCode === null ? "\u672A\u77E5" : String(command.exitCode) },
+        { label: "\u8017\u65F6", value: `${(command.durationMs / 1e3).toFixed(1)} \u79D2` },
+        { label: "\u65F6\u95F4", value: humanTime(command.startedAt) }
+      ],
+      actionLabel: "\u67E5\u770B\u547D\u4EE4\u8BE6\u60C5 \u2192"
+    };
+  }
+  function agentDisplay(state, agent) {
+    const task = agent.currentTaskId === null ? void 0 : state.tasks.get(agent.currentTaskId);
+    return {
+      kind: "agent",
+      id: agent.id,
+      icon: "\u2B22",
+      typeLabel: agentRoleDisplayLabel(state, agent),
+      title: agent.name || "\u672A\u547D\u540D\u6210\u5458",
+      subtitle: task?.title ?? "\u5F53\u524D\u6CA1\u6709\u4EFB\u52A1",
+      statusLabel: agent.status === "running" ? "\u6267\u884C\u4E2D" : agent.status === "idle" ? "\u7A7A\u95F2" : agent.status === "blocked" ? "\u963B\u585E" : "\u5DF2\u79BB\u5C97",
+      statusTone: toneOfStatus[agent.status] ?? "neutral",
+      facts: [
+        { label: "\u5F53\u524D\u4EFB\u52A1", value: task?.title ?? "\u5F53\u524D\u6CA1\u6709\u4EFB\u52A1" },
+        { label: "\u6A21\u578B", value: agent.modelTier || "\u8DDF\u968F\u89D2\u8272\u6863\u4F4D" },
+        { label: "\u6280\u80FD", value: agent.skills.length > 0 ? agent.skills.join("\u3001") : "\u672A\u914D\u7F6E" }
+      ],
+      actionLabel: "\u67E5\u770B\u6210\u5458\u8BE6\u60C5 \u2192"
+    };
+  }
+  function boardDisplay(state, entry) {
+    return {
+      kind: "board",
+      id: entry.id,
+      icon: "\u25A4",
+      typeLabel: BOARD_KIND_LABEL[entry.kind] ?? entry.kind,
+      title: entry.summary || "\u672A\u547D\u540D\u770B\u677F\u6761\u76EE",
+      subtitle: entry.detail || "\u6682\u65E0\u6B63\u6587",
+      statusLabel: entry.author.kind === "human" ? "\u4EBA\u7C7B\u53D1\u8A00" : "\u534F\u4F5C\u8BB0\u5F55",
+      statusTone: entry.author.kind === "human" ? "human" : "info",
+      facts: [
+        { label: "\u4F5C\u8005", value: entry.author.name || "\u672A\u77E5" },
+        { label: "\u65F6\u95F4", value: humanTime(entry.createdAt) },
+        { label: "\u5173\u8054", value: `${entry.refs.taskIds.length + entry.refs.nodeIds.length + entry.refs.vulnIds.length} \u9879` }
+      ],
+      actionLabel: "\u67E5\u770B\u770B\u677F\u8BE6\u60C5 \u2192"
+    };
+  }
+  function resolveEntity(state, kind, id) {
+    switch (kind) {
+      case "asset": {
+        const asset = state.assets.get(id);
+        return asset === void 0 ? null : assetDisplay(state, asset);
+      }
+      case "edge": {
+        const exploration = state.exploration?.edges.find((candidate) => candidate.id === id);
+        if (exploration !== void 0) return edgeDisplay(state, exploration);
+        const relation = state.edges.get(id);
+        if (relation === void 0) return null;
+        const from = state.assets.get(relation.from)?.label || state.assets.get(relation.from)?.value || "\u672A\u77E5\u8D77\u70B9";
+        const to = state.assets.get(relation.to)?.label || state.assets.get(relation.to)?.value || "\u672A\u77E5\u7EC8\u70B9";
+        return {
+          kind: "edge",
+          id,
+          icon: "\u2197",
+          typeLabel: "\u8D44\u4EA7\u5173\u7CFB",
+          title: `${from} \u2192 ${to}`,
+          subtitle: relation.label || relation.type,
+          statusLabel: "\u5DF2\u767B\u8BB0",
+          statusTone: "info",
+          facts: [{ label: "\u5173\u7CFB", value: relation.type }, { label: "\u521B\u5EFA", value: humanTime(relation.createdAt) }],
+          actionLabel: "\u67E5\u770B\u5173\u7CFB\u8BE6\u60C5 \u2192"
+        };
+      }
+      case "task": {
+        const task = state.tasks.get(id);
+        return task === void 0 ? null : taskDisplay(state, task);
+      }
+      case "finding": {
+        const finding = state.findings.get(id);
+        return finding === void 0 ? null : findingDisplay(state, finding);
+      }
+      case "trace": {
+        const trace = state.traces.find((candidate) => candidate.id === id);
+        return trace === void 0 ? null : traceDisplay(trace);
+      }
+      case "command": {
+        const command = state.commands?.get(id);
+        return command === void 0 ? null : commandDisplay(command);
+      }
+      case "agent": {
+        const agent = state.agents.get(id);
+        return agent === void 0 ? null : agentDisplay(state, agent);
+      }
+      case "board": {
+        const entry = state.board.find((candidate) => candidate.id === id);
+        return entry === void 0 ? null : boardDisplay(state, entry);
+      }
+    }
   }
 
   // src/client/components/GraphStage.tsx
-  var ASSET_KINDS = ["all", "root", "domain", "ip", "cidr", "service", "url", "endpoint", "tech", "cert", "finding", "asset"];
+  var ASSET_KINDS = ["all", "root", "domain", "ip", "cidr", "service", "url", "endpoint", "tech", "cert", "asset"];
   var EDGE_STATUSES = ["all", "candidate", "active", "known", "dead", "blocked"];
   function GraphStage({ state, store, t }) {
     const containerRef = useRef(null);
@@ -5558,18 +5991,19 @@ ${node.sublabel}`.toLowerCase().includes(search));
     });
     const [highlightKind, setHighlightKind] = useState(() => {
       try {
-        return window.localStorage.getItem(`venery.highlight.${store.getSnapshot().projectId ?? ""}`);
+        return window.localStorage.getItem(`venery.highlight.${store.getSnapshot().projectId ?? ""}.${store.getSnapshot().view}`);
       } catch {
         return null;
       }
     });
-    const [stats, setStats] = useState({ mode: "assets", nodes: 0, edges: 0, alpha: 0 });
+    const [stats, setStats] = useState({ mode: "assets", nodes: 0, realNodes: 0, candidateCards: 0, edges: 0, alpha: 0, candidateActions: 0, activeActions: 0, knownActions: 0, deadActions: 0, blockedActions: 0, frontier: 0, findings: 0, affectedAssets: 0, unboundFindings: 0 });
     const [menu, setMenu] = useState(null);
     const fittedRef = useRef(false);
     const lastViewRef = useRef(null);
     const projectIdRef = useRef(state.projectId);
     const pendingSnapshotRef = useRef(null);
     const lastAssetCountRef = useRef(0);
+    const previousViewRef = useRef(state.view);
     useEffect(() => {
       const canvas = canvasRef.current;
       const container = containerRef.current;
@@ -5578,6 +6012,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
       const renderer = new GraphCanvas(canvas, {
         onSelect: (kind, id) => {
           store.select(kind === "edge" ? { kind: "edge", id } : { kind: "asset", id });
+          setMenu(null);
+        },
+        onClear: () => {
+          const selected2 = store.getSnapshot().selected;
+          if (selected2?.kind === "asset" || selected2?.kind === "edge") store.select(null);
           setMenu(null);
         },
         onContextMenu: (kind, id, x, y) => {
@@ -5657,7 +6096,18 @@ ${node.sublabel}`.toLowerCase().includes(search));
         selectedId: state.selected?.id ?? null,
         highlightKind,
         foldedIds: [...collapsed],
-        vulnAssetIds: [...new Set([...state.findings.values()].map((finding) => finding.assetId).filter((id) => id.length > 0))]
+        vulnAssetIds: [...new Set([...state.findings.values()].map((finding) => finding.assetId).filter((id) => id.length > 0))],
+        vulnCounts: Object.fromEntries([...state.findings.values()].reduce((rows, finding) => {
+          if (finding.assetId.length > 0) {
+            const existing = rows.find(([id]) => id === finding.assetId);
+            if (existing !== void 0) existing[1] += 1;
+            else rows.push([finding.assetId, 1]);
+          }
+          return rows;
+        }, [])),
+        findingCount: state.findings.size,
+        unboundFindingCount: [...state.findings.values()].filter((finding) => finding.assetId.length === 0).length,
+        maxInlineCandidates: state.settings?.exploration.maxInlineCandidatesPerNode ?? 5
       });
       if (pendingSnapshotRef.current !== null && pendingSnapshotRef.current.mode === state.view) {
         if (renderer.restore(pendingSnapshotRef.current)) fittedRef.current = true;
@@ -5702,24 +6152,40 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }, [state.selected, state.view]);
     useEffect(() => {
       try {
-        const key = `venery.highlight.${state.projectId ?? ""}`;
+        const key = `venery.highlight.${state.projectId ?? ""}.${state.view}`;
         if (highlightKind === null) window.localStorage.removeItem(key);
         else window.localStorage.setItem(key, highlightKind);
       } catch {
       }
-    }, [highlightKind, state.projectId]);
+    }, [highlightKind, state.projectId, state.view]);
     useEffect(() => {
       try {
-        setHighlightKind(window.localStorage.getItem(`venery.highlight.${state.projectId ?? ""}`));
+        setHighlightKind(window.localStorage.getItem(`venery.highlight.${state.projectId ?? ""}.${state.view}`));
       } catch {
         setHighlightKind(null);
       }
-    }, [state.projectId]);
+    }, [state.projectId, state.view]);
+    useEffect(() => {
+      if (highlightKind === null) return;
+      if (state.view === "assets") {
+        if (highlightKind !== "__vuln__" && ![...state.assets.values()].some((asset) => asset.kind === highlightKind)) setHighlightKind(null);
+      } else if (highlightKind !== "action" && !(state.exploration?.nodes.some((node) => node.kind === highlightKind) ?? false)) {
+        setHighlightKind(null);
+      }
+    }, [highlightKind, state.view, state.assets, state.exploration]);
+    useEffect(() => {
+      if (previousViewRef.current === state.view) return;
+      previousViewRef.current = state.view;
+      const selected2 = store.getSnapshot().selected;
+      if (selected2?.kind === "asset" || selected2?.kind === "edge") store.select(null);
+      setMenu(null);
+    }, [state.view, store]);
     useEffect(() => {
       const appearance = state.settings?.appearance;
       if (appearance === void 0) return;
       setLabels(appearance.labels);
       rendererRef.current?.setMinimap(appearance.minimap);
+      rendererRef.current?.setAnimationMode(appearance.graphAnimation ?? "full");
     }, [state.settings?.appearance]);
     useEffect(() => {
       const close = () => setMenu(null);
@@ -5821,7 +6287,18 @@ ${node.sublabel}`.toLowerCase().includes(search));
           ref: canvasRef,
           "aria-label": state.view === "assets" ? t("view.assets") : t("view.exploration"),
           role: "img",
-          tabIndex: 0
+          tabIndex: 0,
+          onKeyDown: (event) => {
+            if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+              event.preventDefault();
+              rendererRef.current?.selectRelative(1);
+            } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+              event.preventDefault();
+              rendererRef.current?.selectRelative(-1);
+            } else if (event.key === "ContextMenu" || event.shiftKey === true && event.key === "F10") {
+              if (rendererRef.current?.openContextForSelected() === true) event.preventDefault();
+            }
+          }
         }),
         (state.view === "assets" ? state.assets.size === 0 : explorationEmpty(exploration)) ? h("div", { className: "v-graph-empty" }, h("strong", null, state.view === "assets" ? "\u8FD8\u6CA1\u6709\u767B\u8BB0\u8D44\u4EA7" : "\u8FD8\u6CA1\u6709\u63A2\u7D22\u8282\u70B9"), h("span", null, state.view === "assets" ? "\u4FE1\u606F\u6536\u96C6\u4E13\u5458\u6267\u884C DNS\u3001\u7AEF\u53E3\u6216\u6307\u7EB9\u4EFB\u52A1\u540E\uFF0C\u8D44\u4EA7\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\u3002" : "\u6279\u51C6\u8BA1\u5212\u540E\uFF0C\u4EFB\u52A1\u548C\u53EF\u6267\u884C\u52A8\u4F5C\u4F1A\u51FA\u73B0\u5728\u63A2\u7D22\u56FE\u4E2D\u3002")) : null,
         state.view === "exploration" && (exploration !== null || activeTasks.length > 0) ? h(
@@ -5971,11 +6448,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
           legendCollapsed ? null : h(
             "div",
             { className: "v-legend-body" },
+            h("div", { className: "v-legend-stats" }, state.view === "assets" ? `\u8D44\u4EA7 ${visibleAssets.length} \xB7 \u5173\u7CFB ${stats.edges} \xB7 \u6F0F\u6D1E ${stats.findings}\uFF08\u5F71\u54CD\u8D44\u4EA7 ${stats.affectedAssets}\uFF0C\u672A\u7ED1\u5B9A ${stats.unboundFindings}\uFF09` : `\u771F\u5B9E\u8282\u70B9 ${stats.realNodes} \xB7 \u5019\u9009\u52A8\u4F5C ${stats.candidateActions} \xB7 \u524D\u6CBF ${stats.frontier} \xB7 \u6267\u884C\u4E2D ${stats.activeActions}`),
             h(
               "div",
               { className: "v-legend-types" },
               legendKinds(state).map((kind) => {
-                const count = state.view === "assets" ? [...state.assets.values()].filter((asset) => asset.kind === kind).length : (state.exploration?.nodes ?? []).filter((node) => node.kind === kind).length;
+                const count = state.view === "assets" ? visibleAssets.filter((asset) => asset.kind === kind).length : kind === "action" ? stats.candidateActions : (state.exploration?.nodes ?? []).filter((node) => node.kind === kind).length;
                 return h(
                   "button",
                   {
@@ -6105,19 +6583,6 @@ ${node.sublabel}`.toLowerCase().includes(search));
         }
       }, `${t("common.copy")} ${asset.value.slice(0, 24)}`),
       h("button", {
-        key: "task",
-        type: "button",
-        role: "menuitem",
-        onClick: () => {
-          void store.createTask({
-            title: `\u8D44\u4EA7\u68C0\u67E5\uFF1A${asset.value}`,
-            goal: `\u5BF9 ${asset.value} \u505A\u6388\u6743\u8303\u56F4\u5185\u7684\u53EA\u8BFB\u6838\u67E5\uFF0C\u53D6\u8BC1\u636E`,
-            acceptance: "\u7ED9\u51FA commandId/\u8282\u70B9\u8BC1\u636E\u6216\u660E\u786E\u963B\u585E\u539F\u56E0",
-            role: "vuln"
-          });
-        }
-      }, "\u6D3E Task"),
-      h("button", {
         key: "delete",
         type: "button",
         role: "menuitem",
@@ -6243,6 +6708,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         )
       );
     }
+    const terminal = edge.status === "dead" || edge.status === "blocked";
+    const canMark = state.capabilities.includes("exploration.mark") && !terminal;
     return h(
       "div",
       { className: "v-node-detail", role: "region", "aria-label": "\u63A2\u7D22\u8FB9\u8BE6\u60C5" },
@@ -6269,8 +6736,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "div",
         { className: "v-task-actions", style: { marginTop: "6px" } },
         h(Button, { label: "\u6B7B\u8DEF", onClick: () => {
-          void store.explorationMark(id, "dead", "ui");
-        }, variant: "ghost" })
+          void store.explorationMark(id, "dead", "human_marked_dead");
+        }, variant: "ghost", disabled: !canMark, disabledReason: !canMark ? t("reason.permission") : null })
       )
     );
   }
@@ -6312,13 +6779,15 @@ ${node.sublabel}`.toLowerCase().includes(search));
         dragRef.current = null;
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
     };
     return h(
       "aside",
-      { className: "v-panel v-right", "aria-label": t("findings.title") },
+      { className: "v-panel v-right", "aria-label": "\u6F0F\u6D1E\u4E0E\u770B\u677F" },
       h(
         "div",
         { className: "v-right-split" },
@@ -6607,112 +7076,6 @@ ${node.sublabel}`.toLowerCase().includes(search));
     );
   }
 
-  // src/shared/specialist-roles.ts
-  var SPECIALIST_ROLE_KEYS = ["recon", "vuln", "exploit", "reverse", "privesc", "lateral", "report"];
-  var COMMON_TOOLS = [
-    "venery_task_context",
-    "venery_graph_query",
-    "venery_board_post",
-    "venery_trace_record",
-    "venery_memory_search"
-  ];
-  var SUBMIT_TOOLS = ["venery_task_submit", "venery_task_block", "venery_handoff_write"];
-  var SPECIALIST_ROLES = {
-    recon: {
-      key: "recon",
-      label: "\u4FE1\u606F\u6536\u96C6",
-      aliases: ["scout", "discovery", "info", "enum"],
-      summary: "DNS/\u5B50\u57DF/\u7AEF\u53E3/\u6307\u7EB9/\u8BC1\u4E66/\u8D44\u4EA7\u767B\u8BB0\uFF1B\u53EA\u6536\u96C6\uFF0C\u4E0D\u9A8C\u8BC1\u6F0F\u6D1E",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u4FE1\u606F\u6536\u96C6\uFF08recon\uFF09
-- \u53EA\u505A\u6388\u6743\u8303\u56F4\u5185\u7684\u88AB\u52A8/\u4E3B\u52A8\u4FE1\u606F\u6536\u96C6\uFF1ADNS\u3001\u5B50\u57DF\u3001\u7AEF\u53E3\u3001\u670D\u52A1\u6307\u7EB9\u3001\u8BC1\u4E66\u3001URL\u3001\u6280\u672F\u6808\u3002
-- \u65B0\u8D44\u4EA7\u7528 venery_asset_upsert \u767B\u8BB0\uFF0C\u5173\u7CFB\u7528 venery_asset_link\uFF1B\u547D\u4EE4\u5FC5\u987B\u5E26 commandId \u8BC1\u636E\u3002
-- \u4E0D\u9A8C\u8BC1\u6F0F\u6D1E\u3001\u4E0D\u767B\u8BB0 finding\u3001\u4E0D\u5229\u7528\u3001\u4E0D\u63D0\u6743\uFF1B\u53D1\u73B0\u53EF\u7591\u70B9\u5199\u5165 board \u4EA4\u7ED9\u540E\u7EED\u89D2\u8272\u3002
-- \u4E25\u683C\u8D34\u5408 scope\uFF1B\u76EE\u6807\u89E3\u6790\u4E0D\u51FA\u6765\u5C31 block\uFF0C\u4E0D\u8981\u731C\u3002`,
-      tools: [...COMMON_TOOLS, "venery_run_command", "venery_browser", "venery_asset_upsert", "venery_asset_link", ...SUBMIT_TOOLS]
-    },
-    vuln: {
-      key: "vuln",
-      label: "\u6F0F\u6D1E\u63A2\u6D4B",
-      aliases: ["web", "scan", "vulnerability", "detect"],
-      summary: "\u5728\u5DF2\u77E5\u8D44\u4EA7\u4E0A\u505A\u6F0F\u6D1E\u8BC6\u522B\u4E0E\u53EF\u590D\u6838\u9A8C\u8BC1\uFF0C\u53EA\u767B\u8BB0 open \u6F0F\u6D1E",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u6F0F\u6D1E\u63A2\u6D4B\uFF08vuln\uFF09
-- \u57FA\u4E8E\u5DF2\u77E5\u8D44\u4EA7\u505A\u6F0F\u6D1E\u63A2\u6D4B\u3001\u6307\u7EB9\u5339\u914D\u3001PoC/\u8BF7\u6C42\u9A8C\u8BC1\uFF1B\u6BCF\u6761\u7ED3\u8BBA\u5FC5\u987B\u6709 commandId \u6216\u53EF\u590D\u6838\u9875\u9762\u8BC1\u636E\u3002
-- \u65B0\u6F0F\u6D1E\u7528 venery_finding_upsert \u767B\u8BB0\uFF0C\u72B6\u6001\u53EA\u80FD\u662F open\uFF1B\u4E0D\u8981\u5199 verified\uFF0C\u4E0D\u8981\u4EE3\u66FF QA\u3002
-- \u53EA\u9A8C\u8BC1\u201C\u662F\u5426\u5B58\u5728\u201D\uFF0C\u4E0D\u6269\u5927\u5229\u7528\u3001\u4E0D\u63D0\u6743\u3001\u4E0D\u6A2A\u5411\uFF1B\u5229\u7528\u94FE\u4EA4\u7ED9 exploit\u3002
-- \u8D85\u51FA scope \u6216\u65E0\u6CD5\u590D\u6838\u65F6 block \u5E76\u8BF4\u660E\u7F3A\u53E3\u3002`,
-      tools: [...COMMON_TOOLS, "venery_run_command", "venery_browser", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
-    },
-    exploit: {
-      key: "exploit",
-      label: "\u6F0F\u6D1E\u5229\u7528",
-      aliases: ["exploitation", "poc", "rce"],
-      summary: "\u5728\u6388\u6743\u8303\u56F4\u5185\u9A8C\u8BC1\u6F0F\u6D1E\u53EF\u5229\u7528\u6027\u4E0E\u5F71\u54CD\uFF0C\u8BB0\u5F55\u5229\u7528\u94FE",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u6F0F\u6D1E\u5229\u7528\uFF08exploit\uFF09
-- \u4EC5\u5BF9\u5DF2\u63A2\u6D4B\u3001\u5DF2\u767B\u8BB0\u4E14\u6388\u6743\u8303\u56F4\u5185\u7684\u6F0F\u6D1E\u505A\u53EF\u5229\u7528\u6027\u9A8C\u8BC1\uFF0C\u8BC1\u660E\u5F71\u54CD\u5373\u53EF\uFF0C\u4E0D\u505A\u7834\u574F\u6027\u52A8\u4F5C\u3002
-- \u4FDD\u7559\u5B8C\u6574\u547D\u4EE4/\u8BF7\u6C42\u8BC1\u636E\uFF1B\u5229\u7528\u94FE\u3001\u524D\u7F6E\u6761\u4EF6\u3001\u5F71\u54CD\u5199\u5165 board \u4E0E finding \u8BC1\u636E\u3002
-- \u4E0D\u63D0\u6743\u3001\u4E0D\u6A2A\u5411\u3001\u4E0D\u6301\u4E45\u5316\uFF1B\u9700\u8981\u63D0\u6743\u6216\u6A2A\u5411\u65F6\u521B\u5EFA/\u4EA4\u7ED9\u540E\u7EED\u89D2\u8272\u3002
-- \u4EFB\u4F55\u8D8A\u754C\u76EE\u6807\u6216\u51ED\u636E\u4F7F\u7528\u90FD\u5FC5\u987B\u7ACB\u5373\u505C\u6B62\u5E76 block\u3002`,
-      tools: [...COMMON_TOOLS, "venery_run_command", "venery_browser", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
-    },
-    reverse: {
-      key: "reverse",
-      label: "\u9006\u5411\u5BA1\u8BA1",
-      aliases: ["audit", "code-audit", "reversing", "analysis"],
-      summary: "\u6837\u672C/\u6D41\u91CF/JS/\u4E8C\u8FDB\u5236\u53EA\u8BFB\u5206\u6790\uFF0C\u4EA7\u51FA IOC\u3001\u884C\u4E3A\u4E0E\u5BA1\u8BA1\u7ED3\u8BBA",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u9006\u5411\u5BA1\u8BA1\uFF08reverse\uFF09
-- \u53EA\u5BF9\u5DF2\u6709\u6837\u672C\u3001\u6293\u5305\u3001JS\u3001\u4E8C\u8FDB\u5236\u6216\u6E90\u7801\u505A\u53EA\u8BFB\u5206\u6790\uFF1B\u4E0D\u4E0A\u4F20\u6837\u672C\uFF0C\u4E0D\u6267\u884C\u4E0D\u53EF\u4FE1\u4E8C\u8FDB\u5236\u3002
-- \u7528\u53EA\u8BFB\u547D\u4EE4\uFF08file/strings/\u54C8\u5E0C/\u6587\u672C\u5904\u7406\uFF09\u63D0\u53D6 IOC\u3001\u884C\u4E3A\u3001\u8C03\u7528\u94FE\u4E0E\u98CE\u9669\uFF0C\u7ED3\u8BBA\u5199\u5165 board/trace\u3002
-- \u9700\u8981\u52A8\u6001\u6267\u884C\u65F6\u53EA\u8FD0\u884C\u53D7\u63A7\u3001\u65E0\u7F51\u7EDC\u7684\u68C0\u67E5\uFF0C\u5E76\u4FDD\u7559 commandId\uFF1B\u4E0D\u5F97\u7ED5\u8FC7 ScopeGuard\u3002
-- \u4E0D\u5199 verified\u3001\u4E0D\u6D3E Task\u3001\u4E0D\u8054\u7CFB\u5176\u4ED6 Agent\u3002`,
-      tools: [...COMMON_TOOLS, "venery_evidence_read", "venery_run_command", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
-    },
-    privesc: {
-      key: "privesc",
-      label: "\u5185\u7F51\u63D0\u6743",
-      aliases: ["escalate", "privilege", "priv"],
-      summary: "\u53D6\u5F97\u7ACB\u8DB3\u70B9\u540E\u7684\u672C\u5730\u679A\u4E3E\u4E0E\u63D0\u6743\u9A8C\u8BC1\uFF0C\u4FDD\u7559\u547D\u4EE4\u8BC1\u636E",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u5185\u7F51\u63D0\u6743\uFF08privesc\uFF09
-- \u53EA\u5728\u5DF2\u6388\u6743\u3001\u5DF2\u53D6\u5F97\u4F4E\u6743\u9650\u7ACB\u8DB3\u70B9\u7684\u76EE\u6807\u4E0A\u505A\u672C\u5730\u679A\u4E3E\u4E0E\u63D0\u6743\u9A8C\u8BC1\u3002
-- \u6BCF\u6B65\u4FDD\u7559\u547D\u4EE4\u8BC1\u636E\uFF1B\u63D0\u6743\u6210\u529F\u540E\u8BB0\u5F55\u8EAB\u4EFD\u3001\u8DEF\u5F84\u3001\u5F71\u54CD\u4E0E\u6E05\u7406\u52A8\u4F5C\uFF0C\u4E0D\u5B89\u88C5\u540E\u95E8\u3002
-- \u4E0D\u6A2A\u5411\u79FB\u52A8\u3001\u4E0D\u78B0\u51ED\u636E\u6587\u4EF6\u4EE5\u5916\u7684\u6570\u636E\uFF1B\u4E0D\u8D8A\u51FA scope\u3002
-- \u65E0\u6CD5\u7EE7\u7EED\u65F6 block \u5E76\u8BF4\u660E\u5177\u4F53\u963B\u585E\uFF08\u6743\u9650/EDR/\u7F51\u7EDC/\u8BC1\u636E\u4E0D\u8DB3\uFF09\u3002`,
-      tools: [...COMMON_TOOLS, "venery_run_command", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
-    },
-    lateral: {
-      key: "lateral",
-      label: "\u5185\u7F51\u6A2A\u5411",
-      aliases: ["pivot", "movement", "lateral-movement"],
-      summary: "\u51ED\u636E\u4E0E\u4FE1\u4EFB\u5173\u7CFB\u5206\u6790\u3001\u6A2A\u5411\u8DEF\u5F84\u9A8C\u8BC1\uFF0C\u4E25\u683C\u9650\u5236\u5728 scope \u5185",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u5185\u7F51\u6A2A\u5411\uFF08lateral\uFF09
-- \u53EA\u57FA\u4E8E\u5DF2\u6709\u51ED\u636E/\u4FE1\u4EFB\u5173\u7CFB\u505A\u6A2A\u5411\u8DEF\u5F84\u9A8C\u8BC1\uFF1B\u6BCF\u4E00\u6B65\u5FC5\u987B\u6709\u547D\u4EE4\u8BC1\u636E\u5E76\u9650\u5236\u5728 scope \u5185\u3002
-- \u8BB0\u5F55\u6765\u6E90\u3001\u76EE\u6807\u3001\u534F\u8BAE\u3001\u8D26\u53F7\u4E0E\u5F71\u54CD\uFF1B\u4E0D\u6279\u91CF\u7206\u7834\u3001\u4E0D\u6301\u4E45\u5316\u3001\u4E0D\u4FEE\u6539\u76EE\u6807\u914D\u7F6E\u3002
-- \u4E0D\u505A\u63D0\u6743\u672C\u8EAB\u3001\u4E0D\u5199 verified\u3001\u4E0D\u4EE3\u66FF QA\u3002
-- \u76EE\u6807\u8D85\u51FA scope \u6216\u51ED\u636E\u6765\u6E90\u4E0D\u660E\u65F6\u7ACB\u5373 block\u3002`,
-      tools: [...COMMON_TOOLS, "venery_run_command", "venery_asset_upsert", "venery_asset_link", "venery_finding_upsert", ...SUBMIT_TOOLS]
-    },
-    report: {
-      key: "report",
-      label: "\u62A5\u544A\u4EA7\u51FA",
-      aliases: ["reporting", "summary", "writer"],
-      summary: "\u53EA\u8BFB\u6C47\u603B\u8BC1\u636E\uFF0C\u4EA7\u51FA\u4EA4\u4ED8\u62A5\u544A\uFF1B\u7981\u6B62\u6267\u884C\u547D\u4EE4\u4E0E\u4FEE\u6539\u4E8B\u5B9E",
-      prompt: `## \u4E13\u4E1A\u89D2\u8272\uFF1A\u62A5\u544A\u4EA7\u51FA\uFF08report\uFF09
-- \u53EA\u8BFB\u6C47\u603B Task\u3001\u8D44\u4EA7\u3001\u6F0F\u6D1E\u3001\u547D\u4EE4\u3001\u8F68\u8FF9\u4E0E QA \u7ED3\u8BBA\uFF0C\u4EA7\u51FA\u7ED3\u6784\u5316\u4E2D\u6587\u62A5\u544A\uFF08\u6458\u8981/\u8303\u56F4/\u65B9\u6CD5/\u53D1\u73B0/\u8BC1\u636E/\u5F71\u54CD/\u4FEE\u590D\u5EFA\u8BAE\uFF09\u3002
-- \u4E0D\u5F97\u6267\u884C\u547D\u4EE4\u3001\u4E0D\u5F97\u5199\u8D44\u4EA7/\u6F0F\u6D1E\u3001\u4E0D\u5F97\u4FEE\u6539 scope\u3001\u4E0D\u5F97\u4EE3\u66FF QA\uFF1B\u53EA\u80FD board_post / trace_record / handoff_write\u3002
-- \u6BCF\u4E2A\u7ED3\u8BBA\u5FC5\u987B\u5F15\u7528\u5DF2\u6709 commandId / \u8D44\u4EA7 / \u6F0F\u6D1E / trace\uFF1B\u8BC1\u636E\u4E0D\u8DB3\u8981\u660E\u786E\u6807\u6CE8\u3002
-- \u901A\u8FC7 venery_task_submit \u63D0\u4EA4\uFF0Cpaths \u53EF\u5F15\u7528\u5DF2\u6709\u62A5\u544A\u6587\u4EF6\uFF1B\u4E0D\u8981\u7F16\u9020\u8BC1\u636E\u3002`,
-      tools: [...COMMON_TOOLS, "venery_evidence_read", "venery_report_write", ...SUBMIT_TOOLS]
-    }
-  };
-  var ALIAS_TO_KEY = /* @__PURE__ */ new Map();
-  for (const definition of Object.values(SPECIALIST_ROLES)) {
-    ALIAS_TO_KEY.set(definition.key, definition.key);
-    ALIAS_TO_KEY.set(definition.label, definition.key);
-    for (const alias of definition.aliases) ALIAS_TO_KEY.set(alias.toLowerCase(), definition.key);
-  }
-  function canonicalSpecialistRole(role) {
-    return ALIAS_TO_KEY.get(role.trim().toLowerCase()) ?? null;
-  }
-
   // src/client/model-routing-preview.ts
   function previewRoute(config, role, explicitTier) {
     const explicit = (explicitTier ?? "").trim();
@@ -6798,10 +7161,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }, [state.chat.length]);
     const send = () => {
       if (text.trim().length === 0) return;
-      void store.sendChat(text, chatTier);
-      setText("");
+      void store.sendChat(text, chatTier).then((ok) => {
+        if (ok) setText("");
+      });
     };
     const busy = state.pending.has("chat.send");
+    const commanderRunning = [...state.agents.values()].some((agent) => agent.role === "commander" && agent.core && agent.status === "running");
     const chatRoute = state.settings === null ? null : previewRoute(state.settings, "commander", chatTier);
     return h(
       "div",
@@ -6834,9 +7199,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
             },
             h("option", { value: "" }, "\u8DDF\u968F\u89D2\u8272\u6863\u4F4D"),
             ...Object.entries(state.settings?.modelTiers ?? {}).map(([key, tier]) => h("option", { key, value: key }, `${key} \xB7 ${tier.label}`))
-          )
+          ),
+          chatRoute === null ? null : h("div", { className: "v-route-result", title: chatRoute.warning ?? "" }, `\u672C\u8F6E\u4F7F\u7528\uFF1A${routeSummary(chatRoute)}`)
         ),
-        chatRoute === null ? null : h("div", { className: "v-route-result", title: chatRoute.warning ?? "" }, `\u672C\u8F6E\u4F7F\u7528\uFF1A${routeSummary(chatRoute)}`),
         h(TextArea, {
           value: text,
           onChange: setText,
@@ -6871,9 +7236,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
             },
             state: {
               visible: true,
-              enabled: !busy && state.connection !== "offline",
+              enabled: commanderRunning && !busy && state.connection !== "offline",
               loading: state.pending.has("chat.stop"),
-              disabledReason: state.connection === "offline" ? t("connection.offline") : null
+              disabledReason: state.connection === "offline" ? t("connection.offline") : !commanderRunning ? "\u5F53\u524D\u6CA1\u6709\u8FD0\u884C\u4E2D\u7684\u603B\u6307\u6325" : null
             }
           }),
           h(Button, { label: t("chat.clear"), variant: "ghost", onClick: () => {
@@ -7025,7 +7390,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     );
   }
   function TaskCard({ state, store, t, task }) {
-    const evidenceCount = task.evidence.commandIds.length + task.evidence.nodeIds.length + task.evidence.vulnIds.length + task.evidence.paths.length;
+    const evidenceCount = task.evidence.commandIds.length + (task.evidence.sourceTaskIds ?? []).length + task.evidence.nodeIds.length + task.evidence.vulnIds.length + task.evidence.paths.length;
     const owner = task.owner === null ? void 0 : state.agents.get(task.owner);
     return h(
       "div",
@@ -7043,7 +7408,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(
         "div",
         { className: "v-card-head" },
-        h("span", { className: "v-card-title", style: { flex: 1 } }, task.title),
+        h("span", { className: "v-card-title", style: { flex: 1 } }, task.reworkDepth > 0 ? `\u8FD4\u5DE5 #${task.reworkDepth} \xB7 ${task.title.replace(/^返工 #\d+：/, "")}` : task.title),
         h(Badge, { text: statusText(t, task.status), status: task.status }),
         h(Badge, { text: roleLabel(task.role) })
       ),
@@ -7097,7 +7462,16 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const [title, setTitle] = useState("");
     const [goal, setGoal] = useState("");
     const valid = title.trim().length > 0 && goal.trim().length > 0;
-    const running = agents.filter((agent) => agent.status === "running").length;
+    const specialists = agents.filter((agent) => agent.role === "specialist" && !agent.core);
+    const running = specialists.filter((agent) => agent.status === "running" || agent.currentTaskId !== null).length;
+    const ready = [...state.tasks.values()].filter((task) => task.status === "ready").length;
+    const review = [...state.tasks.values()].filter((task) => task.status === "review").length;
+    const proposed = [...state.tasks.values()].filter((task) => task.status === "proposed").length;
+    const active = [...state.tasks.values()].some((task) => ["ready", "running", "review", "proposed"].includes(task.status));
+    const stalled = state.mission?.status === "running" && state.runtime.status === "running" && state.tasks.size > 0 && !active;
+    const hardLimit = state.bootstrap?.limits.maxConcurrentSpecialists ?? 0;
+    const configuredLimit = state.settings?.agents.maxConcurrentSpecialists ?? hardLimit;
+    const limit = hardLimit > 0 && configuredLimit > 0 ? Math.min(hardLimit, configuredLimit) : configuredLimit || hardLimit;
     return h(
       "div",
       { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } },
@@ -7105,10 +7479,14 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "div",
         { className: "v-stats" },
         h("span", { className: "v-chip" }, `\u6210\u5458 ${agents.length}`),
-        h("span", { className: "v-chip" }, `\u8FD0\u884C ${running}`),
+        h("span", { className: "v-chip", title: "\u6B63\u5728\u5B9E\u9645\u6267\u884C\u7684\u4E13\u5458\u6570 / \u6709\u6548\u5E76\u53D1\u4E0A\u9650\uFF08\u6838\u5FC3\u5E2D\u4F4D\u4E0E\u5F85\u9A8C\u6536\u4EFB\u52A1\u4E0D\u8BA1\u5165\uFF09" }, `\u4E13\u5458\u8FD0\u884C ${running}/${limit || "?"}`),
+        h("span", { className: "v-chip" }, `\u5F85\u6D3E\u53D1 ${ready}`),
+        h("span", { className: "v-chip" }, `\u5F85\u9A8C\u6536 ${review}`),
+        proposed === 0 ? null : h("span", { className: "v-chip" }, `\u5F85\u5BA1\u6279 ${proposed}`),
+        h("span", { className: "v-chip", title: "Mission \u4ECD\u5728\u8FD0\u884C\uFF0C\u4F46\u5F53\u524D\u6CA1\u6709 running/ready/review/proposed Task" }, stalled ? "\u8C03\u5EA6\u505C\u6EDE" : "\u8C03\u5EA6\u7A7A\u95F2"),
         h("span", { className: "v-spacer" }),
         h(Button, {
-          label: t("team.stopAll"),
+          label: "\u6682\u505C\u56E2\u961F",
           variant: "danger",
           onClick: () => {
             void store.pauseTeam();
@@ -7123,7 +7501,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(
           "div",
           { className: "v-member" },
-          h("div", { className: "v-card-title" }, t("team.dispatch")),
+          h("div", { className: "v-card-title" }, "\u521B\u5EFA\u4EFB\u52A1"),
           h(
             "div",
             { className: "v-inline" },
@@ -7140,10 +7518,10 @@ ${node.sublabel}`.toLowerCase().includes(search));
           h(TextArea, { value: goal, onChange: setGoal, placeholder: t("team.taskGoal"), ariaLabel: t("team.taskGoal"), rows: 2 }),
           h(TextArea, { value: prompt, onChange: setPrompt, placeholder: t("team.prompt"), ariaLabel: t("team.prompt"), rows: 2 }),
           h(Button, {
-            label: t("team.dispatch"),
+            label: "\u521B\u5EFA\u4EFB\u52A1",
             variant: "primary",
             onClick: () => {
-              void store.createTask({ title: codename.length > 0 ? `${codename}\xB7${title}` : title, goal, acceptance: "\u7ED9\u51FA\u53EF\u590D\u6838\u8BC1\u636E\u6216\u660E\u786E\u963B\u585E\u539F\u56E0", role }).then((ok) => {
+              void store.createTask({ title: codename.length > 0 ? `${codename}\xB7${title}` : title, goal, acceptance: "\u7ED9\u51FA\u53EF\u590D\u6838\u8BC1\u636E\u6216\u660E\u786E\u963B\u585E\u539F\u56E0", role, agentName: codename, agentPrompt: prompt }).then((ok) => {
                 if (ok) {
                   setTitle("");
                   setGoal("");
@@ -7169,7 +7547,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "div",
         { className: "v-card-head" },
         h("span", { className: "v-card-title", style: { flex: 1 } }, agent.name),
-        h(Badge, { text: roleLabel(agent.role) }),
+        h(Badge, { text: agentRoleDisplayLabel(state, agent) }),
         h(Badge, { text: statusText(t, agent.status), status: agent.status })
       ),
       h("div", { className: "v-card-sub" }, `${t("tasks.owner")}\uFF1A${task === void 0 ? "\u5F53\u524D\u6CA1\u6709\u4EFB\u52A1" : task.title}`),
@@ -7282,11 +7660,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const [servers, setServers] = useState(initial.mcp.servers);
     const [serverDraft, setServerDraft] = useState({ name: "", transport: "streamable-http", command: "", args: "", env: "", url: "", headers: "", startupTimeoutMs: 3e4 });
     const [addingServer, setAddingServer] = useState(false);
+    const [editingServer, setEditingServer] = useState(null);
     const initialTier = (() => {
       const saved = initial.ai.tier;
       if (saved.length === 0) return "";
-      const tier = (config.modelTiers ?? {})[saved];
-      return tier !== void 0 && (tier.provider ?? "").length > 0 && (tier.model ?? "").length > 0 ? saved : "";
+      return previewRoute(config, "commander", saved).valid ? saved : "";
     })();
     const [ai, setAi] = useState({ ...initial.ai, tier: initialTier });
     const [scan, setScan] = useState(null);
@@ -7317,7 +7695,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       };
       void store.saveConfig({ capability }).then((ok) => {
         if (!ok) return;
-        void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }).then((result) => {
+        void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((result) => {
           if (result !== null) {
             setScan(result);
             store.notify("success", `\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\uFF0C\u626B\u63CF\u5B8C\u6210\uFF1A${result.skills.length} \u4E2A\u6280\u80FD`);
@@ -7362,6 +7740,39 @@ ${node.sublabel}`.toLowerCase().includes(search));
         } })
       )
     ));
+    const configuredMcpCards = servers.map((server) => h(
+      "div",
+      { key: String(server.name), className: "v-capability-card" },
+      h(
+        "div",
+        { className: "v-card-head" },
+        h("strong", { className: "v-card-title", style: { flex: 1 } }, String(server.name)),
+        h("span", { className: "v-badge", "data-tone": server.enabled === false ? "neutral" : "success" }, server.enabled === false ? "\u5DF2\u505C\u7528" : "\u5DF2\u542F\u7528")
+      ),
+      h("div", { className: "v-card-sub" }, `${String(server.transport ?? "streamable-http")} \xB7 ${server.url ? String(server.url) : String(server.command ?? "")}`),
+      h(
+        "div",
+        { className: "v-inline" },
+        h(Button, { label: "\u7F16\u8F91", size: "sm", onClick: () => {
+          setEditingServer(String(server.name));
+          setServerDraft({
+            name: String(server.name),
+            transport: String(server.transport ?? "streamable-http"),
+            command: String(server.command ?? ""),
+            args: Array.isArray(server.args) ? server.args.join(" ") : "",
+            env: Object.entries(server.env ?? {}).map(([key, value]) => `${key}=${value}`).join("\n"),
+            url: String(server.url ?? ""),
+            headers: Object.entries(server.headers ?? {}).map(([key, value]) => `${key}=${value}`).join("\n"),
+            startupTimeoutMs: Number(server.startupTimeoutMs) || 3e4
+          });
+          setAddingServer(true);
+        } }),
+        h(Button, { label: server.enabled === false ? "\u542F\u7528" : "\u505C\u7528", size: "sm", variant: "ghost", onClick: () => setServers(servers.map((row) => row.name === server.name ? { ...row, enabled: row.enabled === false } : row)) }),
+        h(Button, { label: "\u5220\u9664", size: "sm", variant: "danger", onClick: () => {
+          if (window.confirm(`\u5220\u9664 MCP \u670D\u52A1\u300C${String(server.name)}\u300D\uFF1F\u4FDD\u5B58\u540E\u751F\u6548\u3002`)) setServers(servers.filter((row) => row.name !== server.name));
+        } })
+      )
+    ));
     const mcpContent = mcp === null ? h(Empty, { text: "\u6B63\u5728\u8BFB\u53D6 MCP \u670D\u52A1\u2026" }) : mcp.available === false ? h("div", { className: "v-warning-box" }, mcp.error ?? "\u5F53\u524D DSH \u73AF\u5883\u6CA1\u6709\u542F\u7528 mcp-manager \u670D\u52A1") : mcpServices.length === 0 ? h(Empty, { text: "DSH \u4E2D\u8FD8\u6CA1\u6709\u53EF\u7528\u7684 MCP \u670D\u52A1\u3002\u8BF7\u5148\u5728 DSH \u7684 MCP \u7BA1\u7406\u5668\u4E2D\u914D\u7F6E\u3002" }) : h("div", null, ...mcpCards);
     return h(
       "div",
@@ -7400,7 +7811,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
           } }),
           h(Button, { label: busy === "scan" ? "\u626B\u63CF\u4E2D\u2026" : "\u91CD\u65B0\u626B\u63CF", size: "sm", loading: busy === "scan", disabled: busy === "scan", onClick: () => {
             setBusy("scan");
-            void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }).then((result) => {
+            void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((result) => {
               if (result !== null) {
                 setScan(result);
                 store.notify(result.skills.length > 0 ? "success" : "error", result.skills.length > 0 ? `\u626B\u63CF\u5B8C\u6210\uFF1A${result.skills.length} \u4E2A\u6280\u80FD\uFF0C${result.invalid.length} \u4E2A\u65E0\u6548\u6761\u76EE` : `\u626B\u63CF\u5B8C\u6210\uFF1A0 \u4E2A\u6280\u80FD\u3002\u5DF2\u68C0\u67E5 ${result.diagnostics?.totalDirectoriesVisited ?? 0} \u4E2A\u76EE\u5F55\u3001${result.diagnostics?.totalFilesInspected ?? 0} \u4E2A\u6587\u4EF6\u3002`);
@@ -7515,11 +7926,16 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(
           "div",
           { className: "v-inline", style: { marginBottom: "10px" } },
-          h(Button, { label: "\u6DFB\u52A0 MCP \u670D\u52A1", size: "sm", onClick: () => setAddingServer(true) }),
+          h(Button, { label: "\u6DFB\u52A0 MCP \u670D\u52A1", size: "sm", onClick: () => {
+            setEditingServer(null);
+            setServerDraft({ name: "", transport: "streamable-http", command: "", args: "", env: "", url: "", headers: "", startupTimeoutMs: 3e4 });
+            setAddingServer(true);
+          } }),
           h(Button, { label: "\u5237\u65B0\u72B6\u6001", size: "sm", variant: "ghost", onClick: () => {
             void load();
           } })
         ),
+        configuredMcpCards.length > 0 ? h("div", { style: { marginBottom: "12px" } }, h("div", { className: "v-card-sub" }, "\u5DF2\u914D\u7F6E\u7684\u63D2\u4EF6\u4FA7 MCP \u670D\u52A1"), configuredMcpCards) : null,
         mcpContent
       ) : null,
       tab === "assign" ? h(
@@ -7571,7 +7987,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(Field, { label: "\u5982\u679C\u8FD9\u6B21\u914D\u5F97\u4E0D\u597D\uFF0C\u544A\u8BC9 AI \u600E\u4E48\u6539\uFF08\u53EF\u9009\uFF09" }, h(TextArea, { value: feedback, onChange: setFeedback, rows: 3, placeholder: "\u4F8B\u5982\uFF1A\u4FE1\u606F\u6536\u96C6\u4E0D\u8981\u6302 MCP\uFF1B\u6F0F\u6D1E\u63A2\u6D4B\u591A\u7ED9 web \u6280\u80FD\uFF1B\u62A5\u544A\u89D2\u8272\u53EA\u4FDD\u7559\u62A5\u544A\u6280\u80FD", ariaLabel: "AI \u53CD\u9988" })),
         h(Button, { label: busy === "ai" ? "AI \u5206\u6790\u4E2D\u2026" : "AI \u81EA\u52A8\u914D\u7F6E", size: "lg", loading: busy === "ai", disabled: !aiValid || skillList.length === 0, disabledReason: !aiValid ? aiTier === "fast" ? "\u5FEB\u901F\u6863 fast \u5C1A\u672A\u914D\u7F6E provider/model\uFF1B\u53EF\u6539\u7528\u8DDF\u968F DSH \u6216\u5148\u8865\u5168 fast \u6863" : "AI \u6863\u4F4D\u7F3A\u5C11 provider/model" : "\u6CA1\u6709\u53EF\u5206\u6790\u7684\u6280\u80FD", onClick: () => {
           setBusy("ai");
-          void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }).then((current) => {
+          void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((current) => {
             if (current === null || current.skills.length === 0) {
               store.notify("error", "\u6CA1\u6709\u53EF\u5206\u6790\u7684\u6280\u80FD\u3002\u8BF7\u68C0\u67E5\u76EE\u5F55\u3001\u9012\u5F52\u626B\u63CF\u548C\u626B\u63CF\u8BCA\u65AD\u3002");
               return null;
@@ -7611,17 +8027,23 @@ ${node.sublabel}`.toLowerCase().includes(search));
       ) : null,
       h("div", { className: "v-form-actions" }, h(Button, { label: "\u4FDD\u5B58\u6280\u80FD\u4E0E MCP \u8BBE\u7F6E", variant: "primary", onClick: save })),
       addingServer ? h(Modal, {
-        title: "\u6DFB\u52A0 MCP \u670D\u52A1",
-        onClose: () => setAddingServer(false),
+        title: editingServer === null ? "\u6DFB\u52A0 MCP \u670D\u52A1" : "\u7F16\u8F91 MCP \u670D\u52A1",
+        onClose: () => {
+          setAddingServer(false);
+          setEditingServer(null);
+        },
         actions: [
-          h(Button, { key: "cancel", label: "\u53D6\u6D88", variant: "ghost", onClick: () => setAddingServer(false) }),
-          h(Button, { key: "ok", label: "\u6DFB\u52A0", variant: "primary", onClick: () => {
+          h(Button, { key: "cancel", label: "\u53D6\u6D88", variant: "ghost", onClick: () => {
+            setAddingServer(false);
+            setEditingServer(null);
+          } }),
+          h(Button, { key: "ok", label: editingServer === null ? "\u6DFB\u52A0" : "\u4FDD\u5B58", variant: "primary", onClick: () => {
             const name = String(serverDraft.name ?? "").trim();
             if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
               store.notify("error", "\u670D\u52A1\u540D\u53EA\u80FD\u5305\u542B\u5B57\u6BCD\u3001\u6570\u5B57\u3001_\u3001-");
               return;
             }
-            if (servers.some((row) => row.name === name)) {
+            if (servers.some((row) => row.name === name && row.name !== editingServer)) {
               store.notify("error", "\u670D\u52A1\u540D\u5DF2\u5B58\u5728");
               return;
             }
@@ -7639,8 +8061,10 @@ ${node.sublabel}`.toLowerCase().includes(search));
             const headerMap = parseMap(serverDraft.headers);
             const secretLike = Object.entries({ ...envMap, ...headerMap }).some(([key, value]) => !value.includes("${credential:") && (/authorization|cookie|token|secret|password|api[-_]?key/i.test(key) || /^(bearer\s+)?[A-Za-z0-9_\-]{24,}$/.test(value)));
             if (secretLike) store.notify("info", "\u68C0\u6D4B\u5230\u7591\u4F3C\u660E\u6587\u51ED\u636E\uFF1A\u5C06\u6309\u5F53\u524D\u4E2A\u4EBA\u672C\u5730\u63D2\u4EF6\u7B56\u7565\u660E\u6587\u4FDD\u5B58\uFF0C\u8BF7\u6CE8\u610F settings.json \u672C\u673A\u53EF\u89C1\u3002");
-            setServers([...servers, { name, enabled: true, transport, command: String(serverDraft.command ?? ""), args: String(serverDraft.args ?? "").split(/\s+/).filter(Boolean), env: envMap, cwd: "", url: String(serverDraft.url ?? ""), headers: headerMap, startupTimeoutMs: Number(serverDraft.startupTimeoutMs) || 3e4 }]);
+            const nextServer = { name, enabled: true, transport, command: String(serverDraft.command ?? ""), args: String(serverDraft.args ?? "").split(/\s+/).filter(Boolean), env: envMap, cwd: "", url: String(serverDraft.url ?? ""), headers: headerMap, startupTimeoutMs: Number(serverDraft.startupTimeoutMs) || 3e4 };
+            setServers(editingServer === null ? [...servers, nextServer] : servers.map((row) => row.name === editingServer ? { ...nextServer, enabled: row.enabled !== false } : row));
             setAddingServer(false);
+            setEditingServer(null);
             setServerDraft({ name: "", transport: "streamable-http", command: "", args: "", env: "", url: "", headers: "", startupTimeoutMs: 3e4 });
           } })
         ]
@@ -7695,11 +8119,145 @@ ${node.sublabel}`.toLowerCase().includes(search));
     );
   }
 
+  // src/client/components/WechatPanel.tsx
+  function Check({ label, checked, onChange }) {
+    return h("label", { className: "v-check" }, h("input", { type: "checkbox", checked, onChange: (event) => onChange(event.target.checked) }), label);
+  }
+  function WechatPanel({ config, store, t }) {
+    const wechat = config.wechat ?? {};
+    const [qr, setQr] = useState(null);
+    useEffect(() => {
+      const timer = window.setInterval(() => {
+        void store.loadConfig();
+      }, 3e4);
+      return () => window.clearInterval(timer);
+    }, [store]);
+    const [status, setStatus] = useState("");
+    const [pin, setPin] = useState("");
+    const [needPin, setNeedPin] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [baseUrl, setBaseUrl] = useState(String(wechat.baseUrl ?? "https://ilinkai.weixin.qq.com"));
+    const [baseUrlDirty, setBaseUrlDirty] = useState(false);
+    const pinRef = useRef(pin);
+    useEffect(() => {
+      pinRef.current = pin;
+    }, [pin]);
+    useEffect(() => {
+      if (!baseUrlDirty) setBaseUrl(String(wechat.baseUrl ?? "https://ilinkai.weixin.qq.com"));
+    }, [wechat.baseUrl, baseUrlDirty]);
+    useEffect(() => {
+      if (qr === null) return;
+      let cancelled = false;
+      let timer;
+      const poll = async () => {
+        if (cancelled) return;
+        setBusy(true);
+        const result = await store.pollWechatLogin(qr.qrcode, pinRef.current ?? "");
+        if (cancelled) return;
+        setBusy(false);
+        if (result === null) {
+          timer = window.setTimeout(() => {
+            void poll();
+          }, 3e3);
+          return;
+        }
+        setStatus(result.message ?? result.status);
+        if (result.bound === true) {
+          setQr(null);
+          setStatus("\u5DF2\u7ED1\u5B9A\uFF0C\u6D88\u606F\u4F1A\u8F6C\u53D1\u7ED9\u5F53\u524D\u9879\u76EE\u603B\u6307\u6325");
+          return;
+        }
+        if (result.needVerifyCode === true) setNeedPin(true);
+        if (result.status === "expired" || result.status === "verify_code_blocked") {
+          setQr(null);
+          return;
+        }
+        timer = window.setTimeout(() => {
+          void poll();
+        }, 2500);
+      };
+      timer = window.setTimeout(() => {
+        void poll();
+      }, 1200);
+      return () => {
+        cancelled = true;
+        if (timer !== void 0) window.clearTimeout(timer);
+      };
+    }, [qr, store]);
+    const start = () => {
+      setBusy(true);
+      setStatus("");
+      setNeedPin(false);
+      setPin("");
+      void store.startWechatLogin().then((result) => {
+        if (result !== null) setQr(result);
+        else setStatus("\u65E0\u6CD5\u83B7\u53D6\u4E8C\u7EF4\u7801");
+      }).finally(() => setBusy(false));
+    };
+    const fields = h(
+      "div",
+      { className: "v-form-grid" },
+      h(Field, { label: "\u6865\u63A5\u72B6\u6001" }, h("span", { className: "v-muted" }, wechat.bridgeStatus === "online" ? "\u5728\u7EBF" : wechat.bridgeStatus === "awaiting_first_message" ? "\u7B49\u5F85\u9996\u6761\u6D88\u606F" : wechat.bridgeStatus === "degraded" ? "\u8FDE\u63A5\u5F02\u5E38" : wechat.bridgeStatus === "connecting" ? "\u8FDE\u63A5\u4E2D" : wechat.bridgeStatus === "binding" ? "\u626B\u7801\u7ED1\u5B9A\u4E2D" : wechat.bridgeStatus === "disabled" ? "\u5DF2\u7981\u7528" : "\u672A\u7ED1\u5B9A")),
+      h(Field, { label: "\u6700\u8FD1\u8F6E\u8BE2" }, h("span", { className: "v-muted" }, String(wechat.lastPollAt ? new Date(wechat.lastPollAt).toLocaleString() : "\u2014"))),
+      h(Field, { label: "\u6700\u8FD1\u6536\u6D88\u606F" }, h("span", { className: "v-muted" }, String(wechat.lastMessageAt ? new Date(wechat.lastMessageAt).toLocaleString() : "\u2014"))),
+      h(Field, { label: "\u6700\u8FD1\u53D1\u6D88\u606F" }, h("span", { className: "v-muted" }, String(wechat.lastSendAt ? new Date(wechat.lastSendAt).toLocaleString() : "\u2014"))),
+      h(Field, { label: "\u7ED1\u5B9A\u72B6\u6001" }, h("div", { className: "v-inline" }, h("span", { className: "v-badge", "data-tone": wechat.enabled === true ? "success" : "neutral" }, wechat.enabled === true ? "\u5DF2\u542F\u7528" : "\u672A\u542F\u7528"), h("span", { className: "v-muted" }, wechat.botId ? `Bot ${wechat.botId}` : "\u672A\u7ED1\u5B9A"))),
+      h(Field, { label: "\u9ED8\u8BA4\u63A5\u6536\u4EBA" }, h("span", { className: "v-muted" }, wechat.defaultTo || "\u626B\u7801\u540E\u81EA\u52A8\u5199\u5165")),
+      h(Field, { label: "\u5FAE\u4FE1\u5F53\u524D\u9879\u76EE" }, h("span", { className: "v-muted" }, wechat.projectId || "\u672A\u9009\u62E9\uFF1B\u53EF\u5728\u5FAE\u4FE1\u53D1\u9001 /project \u9009\u62E9")),
+      h(Field, { label: "ClawBot Base URL" }, h(TextInput, { value: baseUrl, onChange: (value) => {
+        setBaseUrlDirty(true);
+        setBaseUrl(value);
+      }, ariaLabel: "ClawBot Base URL" })),
+      h(Field, { label: "\u4FDD\u5B58 Base URL" }, h(Button, { label: "\u4FDD\u5B58", size: "sm", onClick: () => {
+        setBaseUrlDirty(false);
+        void store.saveConfig({ wechat: { ...wechat, baseUrl: baseUrl.trim() || "https://ilinkai.weixin.qq.com" } });
+      } }))
+    );
+    const qrBlock = qr === null ? null : h(
+      "div",
+      { className: "v-wechat-qr" },
+      needPin ? h("div", { className: "v-warning-box" }, "\u624B\u673A\u5FAE\u4FE1\u663E\u793A\u4E86\u9A8C\u8BC1\u6570\u5B57\uFF0C\u8BF7\u5728\u4E0B\u9762\u8F93\u5165\u540E\u7B49\u5F85\u786E\u8BA4\u3002") : null,
+      needPin ? h(Field, { label: "\u5FAE\u4FE1\u9A8C\u8BC1\u6570\u5B57" }, h(TextInput, { value: pin, onChange: setPin, ariaLabel: "\u5FAE\u4FE1\u9A8C\u8BC1\u6570\u5B57" })) : null,
+      h("img", { src: /^data:image\//i.test(qr.image) ? qr.image : `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qr.image)}`, alt: "\u5FAE\u4FE1 ClawBot \u7ED1\u5B9A\u4E8C\u7EF4\u7801", className: "v-wechat-qr-img" }),
+      h("a", { href: qr.image, target: "_blank", rel: "noreferrer", className: "v-wechat-link" }, "\u4E8C\u7EF4\u7801\u4E0D\u663E\u793A\uFF1F\u6253\u5F00\u5FAE\u4FE1\u7ED1\u5B9A\u9875"),
+      h("p", { className: "v-muted" }, "\u5FAE\u4FE1 \u2192 \u6211 \u2192 \u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u2192 \u626B\u63CF\u4E8C\u7EF4\u7801 / \u6309\u63D0\u793A\u786E\u8BA4\u3002"),
+      h("p", { className: "v-muted" }, status || "\u7B49\u5F85\u626B\u7801\u2026")
+    );
+    return h(
+      "div",
+      null,
+      h("p", { className: "v-muted" }, "\u628A\u5FAE\u4FE1 ClawBot \u5BF9\u63A5\u5230\u603B\u6307\u6325\u3002\u7ED1\u5B9A\u540E\uFF0C\u5FAE\u4FE1\u91CC\u53D1\u7684\u6D88\u606F\u4F1A\u8FDB\u5165\u5FAE\u4FE1\u5F53\u524D\u9879\u76EE\u7684\u603B\u6307\u6325\uFF1B\u53EF\u76F4\u63A5\u5728\u5FAE\u4FE1\u53D1\u9001 /help \u67E5\u770B\u6307\u4EE4\uFF0C\u53D1\u9001 /create \u9879\u76EE\u540D \u6388\u6743\u8303\u56F4 \u521B\u5EFA\u9879\u76EE\uFF0C\u6216\u53D1\u9001 /project \u9009\u62E9\u5DF2\u6709\u9879\u76EE\u3002\u603B\u6307\u6325\u56DE\u590D\u4F1A\u56DE\u5230\u5FAE\u4FE1\u3002"),
+      fields,
+      h(Check, { label: "\u542F\u7528\u5FAE\u4FE1 ClawBot \u6D88\u606F\u6865\u63A5", checked: wechat.enabled === true, onChange: (value) => {
+        void store.saveConfig({ wechat: { ...wechat, enabled: value } });
+      } }),
+      wechat.lastError ? h("div", { className: "v-warning-box" }, String(wechat.lastError)) : null,
+      h(SectionTitle, { text: "\u626B\u7801\u7ED1\u5B9A" }),
+      h(
+        "div",
+        { className: "v-inline" },
+        h(Button, { label: busy && qr !== null ? "\u8F6E\u8BE2\u4E2D\u2026" : "\u83B7\u53D6\u7ED1\u5B9A\u4E8C\u7EF4\u7801", variant: "primary", loading: busy && qr !== null, onClick: start }),
+        h(Button, { label: "\u89E3\u9664\u7ED1\u5B9A", variant: "danger", disabled: wechat.enabled !== true && !wechat.botId, onClick: () => {
+          if (!window.confirm("\u89E3\u9664\u5FAE\u4FE1 ClawBot \u7ED1\u5B9A\uFF1F")) return;
+          void store.logoutWechat();
+        } }),
+        h(Button, { label: "\u91CD\u65B0\u8FDE\u63A5", onClick: () => {
+          void store.reconnectWechat();
+        } }),
+        h(Button, { label: "\u53D1\u9001\u6D4B\u8BD5\u5E2E\u52A9", onClick: () => {
+          void store.testWechatHelp();
+        } })
+      ),
+      qrBlock,
+      h("p", { className: "v-muted" }, "\u6D88\u606F\u4F1A\u53D1\u9001\u7ED9\u5F53\u524D\u9009\u4E2D\u7684\u9879\u76EE\u3002\u82E5\u6CA1\u6709\u9879\u76EE\u5904\u4E8E\u6253\u5F00\u72B6\u6001\uFF0C\u5FAE\u4FE1\u4F1A\u6536\u5230\u201C\u8BF7\u5148\u6253\u5F00\u9879\u76EE\u201D\u7684\u63D0\u793A\u3002")
+    );
+  }
+
   // src/client/components/SettingsDrawer.tsx
-  var TABS2 = ["operator", "custom", "models", "roles", "prompts", "agents", "capability", "security", "exploration", "memory", "report", "automation", "board", "appearance"];
+  var TABS2 = ["operator", "custom", "models", "roles", "prompts", "agents", "capability", "skills", "mcp", "wechat", "security", "exploration", "memory", "report", "automation", "board", "appearance"];
   var TAB_GROUPS = [
     { id: "identity", label: "\u8EAB\u4EFD\u4E0E\u6388\u6743", icon: "\u25C7", tabs: ["operator", "security"] },
-    { id: "models", label: "\u6A21\u578B\u4E0E Agent", icon: "\u2B21", tabs: ["custom", "models", "roles", "agents", "capability", "prompts"] },
+    { id: "models", label: "\u6A21\u578B\u4E0E Agent", icon: "\u2B21", tabs: ["custom", "models", "roles", "agents", "capability", "skills", "mcp", "wechat", "prompts"] },
     { id: "runtime", label: "\u8FD0\u884C\u4E0E\u81EA\u52A8\u5316", icon: "\u2630", tabs: ["exploration", "automation"] },
     { id: "content", label: "\u5185\u5BB9\u4E0E\u62A5\u544A", icon: "\u25A4", tabs: ["memory", "board", "report"] },
     { id: "system", label: "\u754C\u9762\u4E0E\u7CFB\u7EDF", icon: "\u25A3", tabs: ["appearance"] }
@@ -7713,6 +8271,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     prompts: "\u5168\u90E8\u7CFB\u7EDF\u63D0\u793A\u8BCD\u3001\u4E0A\u4E0B\u6587\u4E0E\u6A21\u677F",
     agents: "Agent \u9ED8\u8BA4\u8EAB\u4EFD\u4E0E\u8FD0\u884C\u65F6\u53C2\u6570",
     capability: "\u6280\u80FD\u76EE\u5F55\u3001MCP \u72B6\u6001\u3001\u89D2\u8272\u6302\u8F7D\u4E0E AI \u81EA\u52A8\u914D\u7F6E",
+    wechat: "\u626B\u7801\u5BF9\u63A5\u5FAE\u4FE1 ClawBot\uFF0C\u4E0E\u603B\u6307\u6325\u5B9E\u65F6\u5BF9\u8BDD",
     skills: "\u6309\u4E13\u5458\u89D2\u8272\u914D\u7F6E\u9ED8\u8BA4\u6280\u80FD",
     mcp: "\u6309\u4E13\u5458\u89D2\u8272\u914D\u7F6E MCP \u670D\u52A1\u540D",
     exploration: "\u524D\u6CBF\u4E0A\u9650\u3001\u98CE\u9669\u4E0A\u9650\u4E0E\u81EA\u52A8\u6269\u5C55",
@@ -7739,6 +8298,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     prompts: "\u63D0\u793A\u8BCD\u4E2D\u5FC3",
     agents: "Agent \u9ED8\u8BA4\u914D\u7F6E",
     capability: "\u6280\u80FD\u4E0E MCP",
+    wechat: "\u5FAE\u4FE1 ClawBot",
     skills: "\u6280\u80FD",
     mcp: "MCP",
     exploration: "\u63A2\u7D22\u7B56\u7565",
@@ -7801,20 +8361,35 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const config = state.settings;
     const [visited, setVisited] = useState(() => /* @__PURE__ */ new Set([state.settingsTab]));
     const [dirty, setDirty] = useState(false);
+    const [draftRevision, setDraftRevision] = useState(null);
     const [confirmClose, setConfirmClose] = useState(false);
+    const markDirty = () => {
+      setDirty((current) => {
+        if (!current) setDraftRevision(state.settings?.revision ?? null);
+        return true;
+      });
+    };
     useEffect(() => {
       setVisited((current) => current.has(state.settingsTab) ? current : /* @__PURE__ */ new Set([...current, state.settingsTab]));
     }, [state.settingsTab]);
+    const wasSavingRef = useRef(false);
     useEffect(() => {
-      setDirty(false);
-    }, [state.settings?.revision]);
+      const saving = state.pending.has("config.set");
+      if (wasSavingRef.current && !saving && state.lastError === null) {
+        setDirty(false);
+        setDraftRevision(null);
+      }
+      wasSavingRef.current = saving;
+    }, [state.pending, state.lastError]);
     const requestClose = () => {
       if (dirty) setConfirmClose(true);
       else store.closeSettings();
     };
     useEffect(() => {
       const onKey = (event) => {
-        if (event.key === "Escape") requestClose();
+        if (event.key !== "Escape") return;
+        if (confirmClose) setConfirmClose(false);
+        else requestClose();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
@@ -7878,16 +8453,31 @@ ${node.sublabel}`.toLowerCase().includes(search));
             ),
             h(
               "div",
-              { className: "v-settings-page-body", onChange: () => setDirty(true), onInput: () => setDirty(true) },
+              { className: "v-settings-page-body", onChange: markDirty, onInput: markDirty },
               config === null ? h(Empty, { text: t("common.loading") }) : TABS2.filter((tab) => visited.has(tab)).map((tab) => h("div", {
                 key: tab,
                 className: "v-settings-page",
                 style: { display: tab === state.settingsTab ? "block" : "none" }
-              }, h(ErrorBoundary, null, h(SettingsPageContent, { tab, config, state, store, t }))))
+              }, h(ErrorBoundary, null, h(SettingsPageContent, { key: `${tab}:${dirty ? draftRevision ?? config.revision : config.revision}`, tab, config, state, store, t }))))
             )
           )
         )
-      )
+      ),
+      confirmClose ? h(Modal, {
+        title: "\u672A\u4FDD\u5B58\u4FEE\u6539",
+        onClose: () => setConfirmClose(false),
+        actions: h(
+          "div",
+          { className: "v-inline" },
+          h(Button, { label: "\u7EE7\u7EED\u7F16\u8F91", onClick: () => setConfirmClose(false) }),
+          h(Button, { label: "\u653E\u5F03\u4FEE\u6539", variant: "danger", onClick: () => {
+            setConfirmClose(false);
+            setDirty(false);
+            setDraftRevision(null);
+            store.closeSettings();
+          } })
+        )
+      }, h("p", null, "\u5F53\u524D\u8BBE\u7F6E\u9875\u6709\u672A\u4FDD\u5B58\u4FEE\u6539\uFF0C\u5173\u95ED\u540E\u8FD9\u4E9B\u4FEE\u6539\u4F1A\u4E22\u5931\u3002")) : null
     );
   }
   function SettingsPageContent({ tab, config, state, store, t }) {
@@ -7900,6 +8490,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         return h(AgentsTab, { config, store, t });
       case "capability":
         return h(CapabilityPanel, { config, store, t });
+      case "wechat":
+        return h(WechatPanel, { config, store, t });
       case "security":
         return h(SecurityTab, { config, store, t });
       case "exploration":
@@ -7936,7 +8528,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, "config.set"), disabledReason: null }
     });
   }
-  function Check({ label, checked, onChange }) {
+  function Check2({ label, checked, onChange }) {
     return h("label", { className: "v-check" }, h("input", { type: "checkbox", checked, onChange: (event) => onChange(event.target.checked) }), label);
   }
   function state_pendingPlaceholder(store, key) {
@@ -7958,7 +8550,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(Field, { label: "\u7EC4\u7EC7 / \u56E2\u961F" }, h(TextInput, { value: form.organization, onChange: (value) => setForm({ ...form, organization: value }), ariaLabel: "\u7EC4\u7EC7" })),
       h(Field, { label: "\u9ED8\u8BA4 scope\uFF08\u65B0\u5EFA\u9879\u76EE\u9884\u586B\uFF09" }, h(TextInput, { value: form.defaultScope, onChange: (value) => setForm({ ...form, defaultScope: value }), ariaLabel: "\u9ED8\u8BA4 scope" })),
       h(Field, { label: "\u957F\u671F\u6388\u6743\u8BF4\u660E\uFF08\u5199\u5165\u4E0A\u4E0B\u6587\uFF09" }, h(TextArea, { value: form.authorizationNote, onChange: (value) => setForm({ ...form, authorizationNote: value }), rows: 3, ariaLabel: "\u6388\u6743\u8BF4\u660E" })),
-      h(Check, { label: "\u5371\u9669\u64CD\u4F5C\u9700\u8981\u4EBA\u5DE5\u4E8C\u6B21\u786E\u8BA4", checked: form.confirmDestructive, onChange: (value) => setForm({ ...form, confirmDestructive: value }) }),
+      h(Check2, { label: "\u5371\u9669\u64CD\u4F5C\u9700\u8981\u4EBA\u5DE5\u4E8C\u6B21\u786E\u8BA4", checked: form.confirmDestructive, onChange: (value) => setForm({ ...form, confirmDestructive: value }) }),
       h(SaveButton, { store, t, patch: { operator: form } })
     );
   }
@@ -7982,7 +8574,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
       specialist: String(config.agents.timeoutMs.specialist),
       qa: String(config.agents.timeoutMs.qa),
       maxStepsPerSpecialist: String(config.agents.maxStepsPerSpecialist),
-      maxMinutesPerSpecialist: String(config.agents.maxMinutesPerSpecialist)
+      maxMinutesPerSpecialist: String(config.agents.maxMinutesPerSpecialist),
+      maxCommandsPerSpecialist: String(config.agents.maxCommandsPerSpecialist),
+      maxTokensPerSpecialist: String(config.agents.maxTokensPerSpecialist),
+      maxReworkDepth: String(config.agents.maxReworkDepth),
+      maxQaNoConclusionAttempts: String(config.agents.maxQaNoConclusionAttempts)
     }));
     const [defaults, setDefaults] = useState(() => {
       const initial = {};
@@ -8024,7 +8620,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
             qa: num(form.qa, config.agents.timeoutMs.qa)
           },
           maxStepsPerSpecialist: num(form.maxStepsPerSpecialist, config.agents.maxStepsPerSpecialist),
-          maxMinutesPerSpecialist: num(form.maxMinutesPerSpecialist, config.agents.maxMinutesPerSpecialist)
+          maxMinutesPerSpecialist: num(form.maxMinutesPerSpecialist, config.agents.maxMinutesPerSpecialist),
+          maxCommandsPerSpecialist: num(form.maxCommandsPerSpecialist, config.agents.maxCommandsPerSpecialist),
+          maxTokensPerSpecialist: num(form.maxTokensPerSpecialist, config.agents.maxTokensPerSpecialist),
+          maxReworkDepth: num(form.maxReworkDepth, config.agents.maxReworkDepth),
+          maxQaNoConclusionAttempts: num(form.maxQaNoConclusionAttempts, config.agents.maxQaNoConclusionAttempts)
         }
       });
     };
@@ -8038,7 +8638,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(Field, { label: "\u5E76\u53D1\u4E13\u5458\u4E0A\u9650" }, h(TextInput, { value: form.maxConcurrentSpecialists, onChange: (value) => setForm({ ...form, maxConcurrentSpecialists: value }), ariaLabel: "\u5E76\u53D1\u4E13\u5458" })),
         h(Field, { label: "\u81EA\u52A8\u5316\u5E76\u53D1" }, h(TextInput, { value: form.maxAutomationAgents, onChange: (value) => setForm({ ...form, maxAutomationAgents: value }), ariaLabel: "\u81EA\u52A8\u5316\u5E76\u53D1" }))
       ),
-      h(Check, { label: "\u542F\u7528 Agent \u81EA\u52A8\u6D3E\u53D1", checked: form.enableAgents, onChange: (value) => setForm({ ...form, enableAgents: value }) }),
+      h(Check2, { label: "\u542F\u7528 Agent \u81EA\u52A8\u6D3E\u53D1", checked: form.enableAgents, onChange: (value) => setForm({ ...form, enableAgents: value }) }),
       h(SectionTitle, { text: "Agent \u8D85\u65F6\uFF08\u6BEB\u79D2\uFF09" }),
       h(
         "div",
@@ -8048,11 +8648,16 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(Field, { label: "\u4E13\u5458" }, h(TextInput, { value: form.specialist, onChange: (value) => setForm({ ...form, specialist: value }), ariaLabel: "\u4E13\u5458\u8D85\u65F6" })),
         h(Field, { label: "QA" }, h(TextInput, { value: form.qa, onChange: (value) => setForm({ ...form, qa: value }), ariaLabel: "QA \u8D85\u65F6" }))
       ),
+      h(SectionTitle, { text: "\u4E13\u5458 Task \u9884\u7B97\uFF08\u65B0\u5EFA Task \u9ED8\u8BA4\u503C\uFF09" }),
       h(
         "div",
-        { className: "v-inline" },
-        h(Field, { label: "\u4E13\u5458\u6700\u5927\u6B65\u6570" }, h(TextInput, { value: form.maxStepsPerSpecialist, onChange: (value) => setForm({ ...form, maxStepsPerSpecialist: value }), ariaLabel: "\u6700\u5927\u6B65\u6570" })),
-        h(Field, { label: "\u4E13\u5458\u6700\u5927\u5206\u949F" }, h(TextInput, { value: form.maxMinutesPerSpecialist, onChange: (value) => setForm({ ...form, maxMinutesPerSpecialist: value }), ariaLabel: "\u6700\u5927\u5206\u949F" }))
+        { className: "v-form-grid" },
+        h(Field, { label: "\u4E13\u5458\u6700\u5927\u6B65\u6570\uFF081-1000\uFF09" }, h(TextInput, { value: form.maxStepsPerSpecialist, onChange: (value) => setForm({ ...form, maxStepsPerSpecialist: value }), ariaLabel: "\u6700\u5927\u6B65\u6570" })),
+        h(Field, { label: "\u4E13\u5458\u6700\u5927\u5206\u949F\uFF081-2880\uFF09" }, h(TextInput, { value: form.maxMinutesPerSpecialist, onChange: (value) => setForm({ ...form, maxMinutesPerSpecialist: value }), ariaLabel: "\u6700\u5927\u5206\u949F" })),
+        h(Field, { label: "\u4E13\u5458\u6700\u5927\u547D\u4EE4\u6570\uFF081-2000\uFF09" }, h(TextInput, { value: form.maxCommandsPerSpecialist, onChange: (value) => setForm({ ...form, maxCommandsPerSpecialist: value }), ariaLabel: "\u6700\u5927\u547D\u4EE4\u6570" })),
+        h(Field, { label: "\u4E13\u5458\u6700\u5927 Tokens\uFF081k-5M\uFF09" }, h(TextInput, { value: form.maxTokensPerSpecialist, onChange: (value) => setForm({ ...form, maxTokensPerSpecialist: value }), ariaLabel: "\u6700\u5927 Tokens" })),
+        h(Field, { label: "\u6700\u5927\u8FD4\u5DE5\u8F6E\u6B21\uFF080-5\uFF09" }, h(TextInput, { value: form.maxReworkDepth, onChange: (value) => setForm({ ...form, maxReworkDepth: value }), ariaLabel: "\u6700\u5927\u8FD4\u5DE5\u8F6E\u6B21" })),
+        h(Field, { label: "QA \u65E0\u7ED3\u8BBA\u4E0A\u9650\uFF081-5\uFF09" }, h(TextInput, { value: form.maxQaNoConclusionAttempts, onChange: (value) => setForm({ ...form, maxQaNoConclusionAttempts: value }), ariaLabel: "QA \u65E0\u7ED3\u8BBA\u4E0A\u9650" }))
       ),
       h(SectionTitle, { text: "\u4E13\u5458\u9ED8\u8BA4\u914D\u7F6E\uFF08\u65B0\u5EFA Agent \u65F6\u5E94\u7528\uFF09" }),
       ...SPECIALIST_ROLE_KEYS.map((role) => {
@@ -8084,7 +8689,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
   }
   function SecurityTab({ config, store, t }) {
     const [form, setForm] = useState(() => ({
-      commandMode: config.security.commandMode ?? "sandbox",
+      commandMode: config.security.commandMode ?? "host",
       commandTimeoutMs: String(config.security.commandTimeoutMs)
     }));
     const save = () => {
@@ -8109,7 +8714,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         }, h("option", { value: "sandbox" }, "\u6C99\u7BB1\u6A21\u5F0F\uFF08\u4EC5 Docker\uFF09"), h("option", { value: "host" }, "\u8DDF\u968F\u4E3B\u673A\u7528\u6237"))
       ),
       h("p", { className: "v-muted" }, form.commandMode === "host" ? "\u8DDF\u968F\u4E3B\u673A\uFF1ADSH \u4EE5\u54EA\u4E2A\u7CFB\u7EDF\u7528\u6237\u8FD0\u884C\uFF0C\u5C31\u62E5\u6709\u8BE5\u7528\u6237\u80FD\u6267\u884C\u7684\u5168\u90E8\u547D\u4EE4\u6743\u9650\u3002" : "\u6C99\u7BB1\uFF1A\u53EA\u5141\u8BB8 Docker\uFF0C\u53EF\u4E0B\u8F7D\u955C\u50CF\u3001\u521B\u5EFA/\u8FD0\u884C\u5BB9\u5668\u3001\u5728\u5BB9\u5668\u5185\u4EE5 root \u5B89\u88C5\u548C\u6267\u884C\u547D\u4EE4\uFF1B\u7981\u6B62\u4EFB\u4F55\u5BBF\u4E3B\u76EE\u5F55\u6302\u8F7D\u3001\u7279\u6743\u5BB9\u5668\u548C\u5BBF\u4E3B\u547D\u540D\u7A7A\u95F4\u3002"),
-      h(Field, { label: "\u547D\u4EE4\u8D85\u65F6\uFF08\u6BEB\u79D2\uFF09" }, h(TextInput, { value: form.commandTimeoutMs, onChange: (value) => setForm({ ...form, commandTimeoutMs: value }), ariaLabel: "\u547D\u4EE4\u8D85\u65F6" })),
+      h(Field, { label: "\u547D\u4EE4\u8D85\u65F6\uFF08\u6BEB\u79D2\uFF1B0 = \u4E0D\u8D85\u65F6\uFF0C\u6700\u5927 86400000\uFF09" }, h(TextInput, { value: form.commandTimeoutMs, onChange: (value) => setForm({ ...form, commandTimeoutMs: value }), ariaLabel: "\u547D\u4EE4\u8D85\u65F6" })),
+      h(Check2, { label: "\u4E0D\u9650\u5236\u547D\u4EE4\u8D85\u65F6\uFF08\u7B49\u540C\u4E8E 0\uFF0C\u9002\u5408\u957F\u65F6\u95F4\u626B\u63CF\uFF09", checked: Number(form.commandTimeoutMs) === 0, onChange: (value) => setForm({ ...form, commandTimeoutMs: value ? "0" : String(config.security.commandTimeoutMs || 36e5) }) }),
       h(Button, { label: t("settings.save"), variant: "primary", onClick: save, state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, "config.set"), disabledReason: null } })
     );
   }
@@ -8117,7 +8723,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const [form, setForm] = useState(() => ({
       frontierLimit: String(config.exploration.frontierLimit),
       riskCeiling: String(config.exploration.riskCeiling),
-      autoExpand: config.exploration.autoExpand
+      autoExpand: config.exploration.autoExpand,
+      autoApproveRisk: String(config.exploration.autoApproveRisk),
+      parallelBatchMax: String(config.exploration.parallelBatchMax),
+      maxInlineCandidatesPerNode: String(config.exploration.maxInlineCandidatesPerNode),
+      staffReviewEnabled: config.exploration.staffReviewEnabled,
+      staffReviewBatchMax: String(config.exploration.staffReviewBatchMax)
     }));
     return h(
       "div",
@@ -8127,13 +8738,18 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "div",
         { className: "v-inline" },
         h(Field, { label: "\u524D\u6CBF\u4E0A\u9650" }, h(TextInput, { value: form.frontierLimit, onChange: (value) => setForm({ ...form, frontierLimit: value }), ariaLabel: "\u524D\u6CBF\u4E0A\u9650" })),
-        h(Field, { label: "\u98CE\u9669\u4E0A\u9650 0..5" }, h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: "\u98CE\u9669\u4E0A\u9650" }))
+        h(Field, { label: "\u98CE\u9669\u4E0A\u9650 0..5" }, h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: "\u98CE\u9669\u4E0A\u9650" })),
+        h(Field, { label: "\u81EA\u52A8\u6279\u51C6\u98CE\u9669 0..5" }, h(TextInput, { value: form.autoApproveRisk, onChange: (value) => setForm({ ...form, autoApproveRisk: value }), ariaLabel: "\u81EA\u52A8\u6279\u51C6\u98CE\u9669" })),
+        h(Field, { label: "\u5E76\u884C\u6279\u6B21\u4E0A\u9650" }, h(TextInput, { value: form.parallelBatchMax, onChange: (value) => setForm({ ...form, parallelBatchMax: value }), ariaLabel: "\u5E76\u884C\u6279\u6B21\u4E0A\u9650" })),
+        h(Field, { label: "\u6BCF\u8282\u70B9\u5019\u9009\u5361\u4E0A\u9650" }, h(TextInput, { value: form.maxInlineCandidatesPerNode, onChange: (value) => setForm({ ...form, maxInlineCandidatesPerNode: value }), ariaLabel: "\u6BCF\u8282\u70B9\u5019\u9009\u5361\u4E0A\u9650" })),
+        h(Field, { label: "\u53C2\u8C0B\u8BC4\u5BA1\u6279\u6B21\u4E0A\u9650" }, h(TextInput, { value: form.staffReviewBatchMax, onChange: (value) => setForm({ ...form, staffReviewBatchMax: value }), ariaLabel: "\u53C2\u8C0B\u8BC4\u5BA1\u6279\u6B21\u4E0A\u9650" }))
       ),
-      h(Check, { label: "\u81EA\u52A8\u6269\u5C55\u63A2\u7D22\u524D\u6CBF", checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
+      h(Check2, { label: "\u5141\u8BB8\u53C2\u8C0B\u4E3A\u76EE\u6807\u8865\u5145\u5019\u9009\u52A8\u4F5C", checked: form.staffReviewEnabled, onChange: (value) => setForm({ ...form, staffReviewEnabled: value }) }),
+      h(Check2, { label: "\u81EA\u52A8\u6269\u5C55\u63A2\u7D22\u524D\u6CBF", checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
       h(
         "div",
         { className: "v-form-actions" },
-        h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand } } })
+        h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand, autoApproveRisk: num(form.autoApproveRisk, config.exploration.autoApproveRisk), parallelBatchMax: num(form.parallelBatchMax, config.exploration.parallelBatchMax), maxInlineCandidatesPerNode: num(form.maxInlineCandidatesPerNode, config.exploration.maxInlineCandidatesPerNode), staffReviewEnabled: form.staffReviewEnabled, staffReviewBatchMax: num(form.staffReviewBatchMax, config.exploration.staffReviewBatchMax) } } })
       )
     );
   }
@@ -8148,7 +8764,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "div",
         { className: "v-inline" },
         h(Field, { label: "\u8BED\u8A00" }, h("select", { className: "v-select", value: form.language, onChange: (event) => setForm({ ...form, language: event.target.value === "en" ? "en" : "zh" }) }, h("option", { value: "zh" }, "\u4E2D\u6587"), h("option", { value: "en" }, "English"))),
-        h(Check, { label: "\u5305\u542B\u8BC1\u636E\u9644\u5F55", checked: form.includeEvidence, onChange: (value) => setForm({ ...form, includeEvidence: value }) })
+        h(Check2, { label: "\u5305\u542B\u8BC1\u636E\u9644\u5F55", checked: form.includeEvidence, onChange: (value) => setForm({ ...form, includeEvidence: value }) })
       ),
       h(SaveButton, { store, t, patch: { report: form } })
     );
@@ -8168,12 +8784,13 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(
         "div",
         { className: "v-inline" },
-        h(Check, { label: "\u626B\u63CF\u7EBF", checked: form.scanlines, onChange: (value) => setForm({ ...form, scanlines: value }) }),
-        h(Check, { label: "\u7F51\u683C\u80CC\u666F", checked: form.grid, onChange: (value) => setForm({ ...form, grid: value }) }),
-        h(Check, { label: "\u5BFC\u822A\u5C0F\u5730\u56FE", checked: form.minimap, onChange: (value) => setForm({ ...form, minimap: value }) }),
-        h(Check, { label: "\u8282\u70B9\u6807\u7B7E", checked: form.labels, onChange: (value) => setForm({ ...form, labels: value }) }),
-        h(Check, { label: "\u8DDF\u968F DSH \u4E3B\u9898", checked: form.followTheme === true, onChange: (value) => setForm({ ...form, followTheme: value }) })
+        h(Check2, { label: "\u626B\u63CF\u7EBF", checked: form.scanlines, onChange: (value) => setForm({ ...form, scanlines: value }) }),
+        h(Check2, { label: "\u7F51\u683C\u80CC\u666F", checked: form.grid, onChange: (value) => setForm({ ...form, grid: value }) }),
+        h(Check2, { label: "\u5BFC\u822A\u5C0F\u5730\u56FE", checked: form.minimap, onChange: (value) => setForm({ ...form, minimap: value }) }),
+        h(Check2, { label: "\u8282\u70B9\u6807\u7B7E", checked: form.labels, onChange: (value) => setForm({ ...form, labels: value }) }),
+        h(Check2, { label: "\u8DDF\u968F DSH \u4E3B\u9898", checked: form.followTheme === true, onChange: (value) => setForm({ ...form, followTheme: value }) })
       ),
+      h(Field, { label: "\u56FE\u8C31\u52A8\u753B" }, h("select", { className: "v-select", value: form.graphAnimation ?? "full", onChange: (event) => setForm({ ...form, graphAnimation: event.target.value === "off" ? "off" : event.target.value === "subtle" ? "subtle" : "full" }) }, h("option", { value: "off" }, "\u5173\u95ED"), h("option", { value: "subtle" }, "\u8F7B\u5FAE"), h("option", { value: "full" }, "\u5B8C\u6574"))),
       h(Field, { label: "\u5BC6\u5EA6" }, h(
         "select",
         { className: "v-select", value: form.density, onChange: (event) => setForm({ ...form, density: event.target.value === "compact" ? "compact" : event.target.value === "comfortable" ? "comfortable" : "normal" }) },
@@ -8562,8 +9179,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
     );
   }
   function RolesTab({ config, store, t }) {
-    const [prompts, setPrompts] = useState(() => ({ ...config.rolePrompts }));
-    const [common, setCommon] = useState(config.commonPrompt ?? "");
+    const [prompts, setPrompts] = useState(() => ({ ...config.prompts.coreRoles }));
+    const [common, setCommon] = useState(config.prompts.common);
     return h(
       "div",
       null,
@@ -8586,7 +9203,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         label: t("settings.save"),
         variant: "primary",
         onClick: () => {
-          void store.saveConfig({ rolePrompts: prompts, commonPrompt: common });
+          void store.saveConfig({ prompts: { ...config.prompts, common, coreRoles: prompts } });
         },
         state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, "config.set"), disabledReason: null }
       })
@@ -8741,6 +9358,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const [acceptance, setAcceptance] = useState("\u7ED9\u51FA commandId \u4E0E\u7ED3\u8BBA");
     const [risk, setRisk] = useState("1");
     const [cooldown, setCooldown] = useState("45");
+    const [interval, setInterval] = useState("60");
     const [modelTier, setModelTier] = useState("");
     const [depth, setDepth] = useState("2");
     const [filterKind, setFilterKind] = useState("");
@@ -8807,6 +9425,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "div",
         { className: "v-inline" },
         h(Field, { label: "\u51B7\u5374\uFF08\u79D2\uFF09" }, h(TextInput, { value: cooldown, onChange: setCooldown, ariaLabel: "\u51B7\u5374\u79D2" })),
+        h(Field, { label: "\u95F4\u9694\uFF08\u79D2\uFF0Cinterval.tick \u7528\uFF09" }, h(TextInput, { value: interval, onChange: setInterval, ariaLabel: "\u95F4\u9694\u79D2" })),
         h(Field, { label: "\u9012\u5F52\u4E0A\u9650" }, h(TextInput, { value: depth, onChange: setDepth, ariaLabel: "\u9012\u5F52\u4E0A\u9650" })),
         h(Field, { label: "\u8FC7\u6EE4\u8D44\u4EA7\u7C7B\u578B" }, h("select", {
           className: "v-select",
@@ -8833,7 +9452,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(Field, { label: "\u6280\u80FD\uFF08\u9017\u53F7\uFF09" }, h(TextInput, { value: skills, onChange: setSkills, ariaLabel: "\u81EA\u52A8\u5316\u6280\u80FD" })),
         h(Field, { label: "MCP\uFF08\u9017\u53F7\uFF09" }, h(TextInput, { value: mcp, onChange: setMcp, ariaLabel: "\u81EA\u52A8\u5316 MCP" }))
       ),
-      h(Check, { label: "\u9700\u8981\u4EBA\u7C7B/\u603B\u6307\u6325\u6279\u51C6\u540E\u624D\u6D3E\u53D1", checked: requiresApproval, onChange: setRequiresApproval }),
+      h(Check2, { label: "\u9700\u8981\u4EBA\u7C7B/\u603B\u6307\u6325\u6279\u51C6\u540E\u624D\u6D3E\u53D1", checked: requiresApproval, onChange: setRequiresApproval }),
       h(Button, {
         label: t("settings.automation.add"),
         variant: "primary",
@@ -8850,6 +9469,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
             skills: skills.split(",").map((item) => item.trim()).filter(Boolean),
             mcp: mcp.split(",").map((item) => item.trim()).filter(Boolean),
             cooldownMs: Math.max(0, Number.parseInt(cooldown, 10) || 0) * 1e3,
+            intervalMs: Math.max(1, Number.parseInt(interval, 10) || 60) * 1e3,
             dedupeKey: "",
             requiresApproval,
             maxAutomationDepth: Math.max(0, Math.min(10, Number.parseInt(depth, 10) || 0)),
@@ -9264,7 +9884,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     return h(
       "div",
       null,
-      h("section", { className: "v-detail-section" }, h("h4", null, "\u804C\u8D23"), h("p", { className: "v-detail-para" }, `${roleLabel(agent.role)} \xB7 ${agent.skills.length > 0 ? agent.skills.join("\u3001") : "\u672A\u914D\u7F6E\u6280\u80FD"}`)),
+      h("section", { className: "v-detail-section" }, h("h4", null, "\u804C\u8D23"), h("p", { className: "v-detail-para" }, `${agentRoleDisplayLabel(state, agent)} \xB7 ${agent.skills.length > 0 ? agent.skills.join("\u3001") : "\u672A\u914D\u7F6E\u6280\u80FD"}`)),
       h("section", { className: "v-detail-section" }, h("h4", null, "\u5F53\u524D\u4EFB\u52A1"), h("p", null, current?.title ?? "\u5F53\u524D\u6CA1\u6709\u4EFB\u52A1")),
       last === void 0 ? null : h("section", { className: "v-detail-section" }, h("h4", null, "\u4E0A\u4E00\u4EFB\u52A1"), h("p", null, last.title)),
       h("section", { className: "v-detail-section" }, h("h4", null, "\u6A21\u578B\u6863\u4F4D"), h("p", null, agent.modelTier || "\u8DDF\u968F\u89D2\u8272\u6863\u4F4D")),
@@ -9373,7 +9993,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         "section",
         { className: "v-detail-section" },
         h("h4", null, "\u5173\u8054\u4EFB\u52A1"),
-        task === void 0 ? h("p", { className: "v-muted" }, "\u5C1A\u672A\u6D3E\u53D1\u4EFB\u52A1\u3002\u53EF\u70B9\u51FB\u753B\u5E03\u4E0A\u7684\u201C\u6D3E Task\u201D\u521B\u5EFA\u4EFB\u52A1\u3002") : h(Ref, { state, store, kind: "task", id: task.id })
+        task === void 0 ? h("p", { className: "v-muted" }, "\u5C1A\u672A\u6D3E\u53D1\u4EFB\u52A1\u3002") : h(Ref, { state, store, kind: "task", id: task.id })
       ),
       h(
         "section",
@@ -9386,6 +10006,606 @@ ${node.sublabel}`.toLowerCase().includes(search));
         )
       ),
       h("p", { className: "v-muted" }, `\u52A8\u4F5C\uFF1A${action}`)
+    );
+  }
+
+  // src/client/audit-markdown.ts
+  function inline(text, key) {
+    const nodes = [];
+    const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+    let last = 0;
+    let match;
+    let index = 0;
+    while ((match = regex.exec(text)) !== null) {
+      if (match.index > last) nodes.push(text.slice(last, match.index));
+      const token = match[0];
+      if (token.startsWith("`")) nodes.push(h("code", { key: `${key}:c${index}` }, token.slice(1, -1)));
+      else nodes.push(h("strong", { key: `${key}:b${index}` }, token.slice(2, -2)));
+      last = match.index + token.length;
+      index += 1;
+    }
+    if (last < text.length) nodes.push(text.slice(last));
+    return nodes;
+  }
+  function renderAuditMarkdown(input) {
+    const lines = input.replace(/\r\n/g, "\n").split("\n");
+    const nodes = [];
+    let code = null;
+    let list = null;
+    const flushList = () => {
+      if (list === null) return;
+      nodes.push(h("ul", { key: `ul${nodes.length}` }, list.map((item, index) => h("li", { key: index }, inline(item, `li${nodes.length}:${index}`)))));
+      list = null;
+    };
+    for (const line of lines) {
+      if (line.startsWith("```")) {
+        if (code === null) {
+          flushList();
+          code = [];
+        } else {
+          nodes.push(h("pre", { key: `pre${nodes.length}`, className: "v-audit-md-code" }, h("code", null, (code ?? []).join("\n"))));
+          code = null;
+        }
+        continue;
+      }
+      if (code !== null) {
+        code.push(line);
+        continue;
+      }
+      const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+      if (heading !== null) {
+        flushList();
+        const level = heading[1]?.length ?? 1;
+        nodes.push(h(`h${level}`, { key: `h${nodes.length}`, className: `v-audit-md-h${level}` }, inline(heading[2] ?? "", `h${nodes.length}`)));
+        continue;
+      }
+      const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
+      if (bullet !== null) {
+        if (list === null) list = [];
+        list.push(bullet[1] ?? "");
+        continue;
+      }
+      const ordered = /^\s*\d+\.\s+(.*)$/.exec(line);
+      if (ordered !== null) {
+        flushList();
+        nodes.push(h("ol", { key: `ol${nodes.length}` }, h("li", null, inline(ordered[1] ?? "", `oli${nodes.length}`))));
+        continue;
+      }
+      flushList();
+      if (line.trim().length === 0) {
+        nodes.push(h("div", { key: `br${nodes.length}`, className: "v-audit-md-gap" }));
+        continue;
+      }
+      nodes.push(h("p", { key: `p${nodes.length}`, className: "v-audit-md-p" }, inline(line, `p${nodes.length}`)));
+    }
+    flushList();
+    if (code !== null) nodes.push(h("pre", { key: `pre${nodes.length}`, className: "v-audit-md-code" }, h("code", null, (code ?? []).join("\n"))));
+    return nodes;
+  }
+
+  // src/client/audit-timeline.ts
+  function extractCommandFromToolResult(entry) {
+    let candidate = entry.resultJson;
+    if (candidate === void 0) {
+      try {
+        candidate = JSON.parse(entry.resultText ?? "");
+      } catch {
+        candidate = void 0;
+      }
+    }
+    if (typeof candidate !== "object" || candidate === null) return null;
+    const obj = candidate;
+    return {
+      ...typeof obj.commandId === "string" ? { commandId: obj.commandId } : {},
+      ...typeof obj.exitCode === "number" ? { exitCode: obj.exitCode } : {},
+      ...obj.exitCode === null ? { exitCode: null } : {},
+      ...typeof obj.outputPath === "string" ? { outputPath: obj.outputPath } : {},
+      ...typeof obj.durationMs === "number" ? { durationMs: obj.durationMs } : {},
+      ...typeof obj.stdoutTail === "string" ? { text: obj.stdoutTail } : {}
+    };
+  }
+  function formatTime2(ts) {
+    return new Date(ts).toLocaleTimeString("zh-CN", { hour12: false });
+  }
+  function lifecycleOutcome(item) {
+    switch (item.kind) {
+      case "task-submitted":
+        return { status: "info", title: "Task \u5DF2\u63D0\u4EA4" };
+      case "task-accepted":
+        return { status: "passed", title: "QA \u901A\u8FC7" };
+      case "task-rejected":
+        return { status: "failed", title: "QA \u9A73\u56DE" };
+      case "task-blocked":
+        return { status: "blocked", title: "Task \u963B\u585E" };
+      case "task-reopened":
+        return { status: "info", title: "Task \u91CD\u5F00" };
+      case "task-canceled":
+        return { status: "blocked", title: "Task \u53D6\u6D88" };
+      case "task-failed":
+        return { status: "failed", title: "Task \u5931\u8D25" };
+      case "agent-offboarded":
+        return { status: "blocked", title: "\u4E13\u5458\u5DF2\u79BB\u5C97" };
+      case "run-failed":
+        return { status: "failed", title: "\u8FD0\u884C\u5931\u8D25" };
+      case "run-timeout":
+        return { status: "failed", title: "\u8FD0\u884C\u8D85\u65F6" };
+      case "task-qa-attempted":
+        return item.detail.length > 0 ? { status: "blocked", title: "QA \u590D\u6838\u672A\u5B8C\u6210" } : null;
+      default:
+        return null;
+    }
+  }
+  function buildAuditItems(dossier, transcripts) {
+    const sortable = [];
+    let order = 0;
+    const add = (item, sortOrder = 0) => {
+      sortable.push({ item, order: sortOrder, index: order++ });
+    };
+    add({ id: "create", kind: "create", ts: dossier.agent.createdAt, dossier }, -100);
+    const runs = [...dossier.runs].sort((a, b) => a.startedAt - b.startedAt);
+    const coveredCommands = /* @__PURE__ */ new Set();
+    runs.forEach((run, index) => {
+      add({ id: `run:${run.runId}`, kind: "divider", ts: run.startedAt, label: `\u7B2C ${index + 1} \u6B21\u8FD0\u884C \xB7 ${run.runId} \xB7 ${formatTime2(run.startedAt)}` }, 0);
+      const transcript = transcripts[run.runId];
+      const entries = transcript?.entries ?? [];
+      const firstSystem = entries.find((entry) => entry.kind === "system-message");
+      const userMessages = entries.filter((entry) => entry.kind === "user-message");
+      const runtimeContext = userMessages.filter((entry) => entry.source === "runtime-context").map((entry) => entry.text ?? "").join("\n\n");
+      const actualUser = userMessages.find((entry) => entry.source !== "runtime-context");
+      const metadata = entries.find((entry) => entry.kind === "metadata");
+      const launch = transcript?.launch ?? null;
+      const modelLine = metadata?.model === void 0 ? launch?.modelRoute === null || launch?.modelRoute === void 0 ? dossier.agent.modelTier : `${launch.modelRoute.provider}/${launch.modelRoute.model} ${launch.modelRoute.reasoningEffort ?? ""}`.trim() : `${metadata.model.provider ?? ""}/${metadata.model.model ?? ""} ${metadata.model.reasoningEffort ?? ""}`.trim();
+      const prompt = {
+        injectedSystemPrompt: launch?.prompt.injectedSystemPrompt ?? "",
+        actualSystemPrompt: firstSystem?.text ?? "",
+        actualUserPrompt: actualUser?.text ?? "",
+        runtimeContext,
+        agentPrompt: dossier.agent.prompt,
+        modelLine,
+        toolNames: metadata?.toolNames ?? [],
+        launch
+      };
+      add({ id: `prompt:${run.runId}`, kind: "prompt", ts: run.startedAt, runId: run.runId, taskId: run.taskId, title: "\u672C\u6B21\u8FD0\u884C\u63D0\u793A\u8BCD", prompt, incomplete: transcript === void 0 }, 50);
+      if (transcript === void 0) {
+        add({ id: `notice:${run.runId}`, kind: "notice", ts: run.startedAt, text: "\u8BE5\u8FD0\u884C\u65E9\u4E8E\u9010\u8F6E\u91C7\u96C6\uFF1A\u5DF2\u6839\u636E\u4E8B\u4EF6\u65E5\u5FD7\u91CD\u5EFA\u547D\u4EE4/\u8F68\u8FF9/\u6C47\u62A5\uFF1B\u9010\u8F6E\u5BF9\u8BDD\u5185\u5BB9\u4E0D\u53EF\u7528\u3002" }, 60);
+        const end = run.endedAt ?? Number.POSITIVE_INFINITY;
+        for (const item of dossier.lifecycle) {
+          if (item.ts < run.startedAt || item.ts > end) continue;
+          if (item.kind === "command") {
+            add({ id: `legacy-cmd:${item.seq}`, kind: "tool", ts: item.ts, runId: run.runId, taskId: run.taskId, toolName: "venery_run_command", resultText: "", ...item.commandId === void 0 ? {} : { commandId: item.commandId }, ...item.command === void 0 ? {} : { command: item.command }, ...item.purpose === void 0 ? {} : { purpose: item.purpose }, ...item.exitCode === void 0 ? {} : { exitCode: item.exitCode }, ...item.durationMs === void 0 ? {} : { durationMs: item.durationMs }, ...item.outputPath === void 0 ? {} : { outputPath: item.outputPath }, status: item.exitCode === 0 ? "ok" : "error" }, 100);
+          } else if (item.kind === "trace" && item.traceKind !== "execution") {
+            add({ id: `legacy-trace:${item.seq}`, kind: "trace", ts: item.ts, runId: run.runId, ...item.taskId === void 0 ? {} : { taskId: item.taskId }, title: item.title, detail: item.detail }, 150);
+          }
+        }
+        if (run.finalText.trim().length > 0) add({ id: `final:${run.runId}`, kind: "assistant-message", ts: run.endedAt ?? run.startedAt, runId: run.runId, blocks: [{ type: "text", text: run.finalText }], final: true }, 100);
+        return;
+      }
+      const toolCalls = /* @__PURE__ */ new Map();
+      let firstSystemUsed = false;
+      let firstUserUsed = false;
+      let metadataUsed = false;
+      let lastAssistantText = "";
+      for (const [entryIndex, entry] of transcript.entries.entries()) {
+        if (entry.kind === "system-message") {
+          if (!firstSystemUsed) {
+            firstSystemUsed = true;
+          }
+          continue;
+        }
+        if (entry.kind === "user-message") {
+          if (entry.source === "runtime-context") continue;
+          if (!firstUserUsed) {
+            firstUserUsed = true;
+            continue;
+          }
+          add({ id: entry.id, kind: "user-message", ts: entry.ts, runId: run.runId, taskId: run.taskId, text: entry.text ?? "", source: entry.source ?? "user" }, 100 + entryIndex);
+          continue;
+        }
+        if (entry.kind === "metadata") {
+          if (!metadataUsed) {
+            metadataUsed = true;
+          }
+          ;
+          continue;
+        }
+        if (entry.kind === "assistant-message") {
+          const blocks = entry.blocks ?? [];
+          for (const block of blocks) if (block.type === "tool-call" && block.callId !== void 0) toolCalls.set(block.callId, { name: block.name ?? "tool", args: block.arguments ?? "" });
+          lastAssistantText = blocks.filter((block) => block.type === "text").map((block) => block.text ?? "").join("").trim();
+          add({ id: entry.id, kind: "assistant-message", ts: entry.ts, runId: run.runId, blocks, ...entry.usage === void 0 ? {} : { usage: entry.usage } }, 100 + entryIndex);
+          continue;
+        }
+        if (entry.kind === "tool-result") {
+          const callId = entry.toolCallId ?? "";
+          const call = toolCalls.get(callId);
+          const command = entry.toolName === "venery_run_command" ? extractCommandFromToolResult(entry) : null;
+          const commandId = command?.commandId;
+          if (commandId !== void 0) coveredCommands.add(commandId);
+          const lifecycle = commandId === void 0 ? void 0 : dossier.lifecycle.find((item) => item.kind === "command" && item.commandId === commandId);
+          const exitCode = lifecycle?.exitCode ?? command?.exitCode;
+          add({
+            id: entry.id,
+            kind: "tool",
+            ts: entry.ts,
+            runId: run.runId,
+            taskId: run.taskId,
+            toolName: entry.toolName ?? call?.name ?? "tool",
+            ...callId.length > 0 ? { callId } : {},
+            ...call?.args === void 0 ? {} : { args: call.args },
+            resultText: entry.resultText ?? "",
+            ...commandId === void 0 ? {} : { commandId },
+            ...lifecycle?.command === void 0 ? {} : { command: lifecycle.command },
+            ...lifecycle?.purpose === void 0 ? {} : { purpose: lifecycle.purpose },
+            ...exitCode === void 0 ? {} : { exitCode },
+            ...lifecycle?.durationMs === void 0 ? {} : { durationMs: lifecycle.durationMs },
+            ...lifecycle?.outputPath === void 0 ? {} : { outputPath: lifecycle.outputPath },
+            ...entry.truncated === true ? { truncated: true } : {},
+            status: exitCode === void 0 ? entry.resultText?.includes('"error"') === true ? "error" : "ok" : exitCode === 0 ? "ok" : "error"
+          }, 100 + entryIndex);
+        }
+      }
+      const final = run.finalText.trim();
+      if (final.length > 0 && lastAssistantText !== final && !lastAssistantText.includes(final)) {
+        add({ id: `final:${run.runId}`, kind: "assistant-message", ts: run.endedAt ?? run.startedAt, runId: run.runId, blocks: [{ type: "text", text: run.finalText }], final: true }, 190);
+      }
+    });
+    for (const item of dossier.lifecycle) {
+      const outcome = lifecycleOutcome(item);
+      if (outcome !== null) {
+        add({
+          id: `outcome:${item.seq}`,
+          kind: "outcome",
+          ts: item.ts,
+          ...item.runId === void 0 ? {} : { runId: item.runId },
+          ...item.taskId === void 0 ? {} : { taskId: item.taskId },
+          status: outcome.status,
+          title: outcome.title,
+          detail: item.detail,
+          meta: [item.taskId ?? "", formatTime2(item.ts)].filter((value) => value.length > 0)
+        }, 200);
+        continue;
+      }
+      if (item.kind === "command" && item.commandId !== void 0) {
+        if (coveredCommands.has(item.commandId)) continue;
+        add({ id: `cmd:${item.seq}`, kind: "tool", ts: item.ts, runId: item.runId ?? "", taskId: item.taskId ?? null, toolName: "venery_run_command", resultText: "", ...item.commandId === void 0 ? {} : { commandId: item.commandId }, ...item.command === void 0 ? {} : { command: item.command }, ...item.purpose === void 0 ? {} : { purpose: item.purpose }, ...item.exitCode === void 0 ? {} : { exitCode: item.exitCode }, ...item.durationMs === void 0 ? {} : { durationMs: item.durationMs }, ...item.outputPath === void 0 ? {} : { outputPath: item.outputPath }, status: item.exitCode === 0 ? "ok" : "error" }, 210);
+      } else if (item.kind === "trace" && item.traceKind !== "execution") {
+        add({ id: `trace:${item.seq}`, kind: "trace", ts: item.ts, ...item.runId === void 0 ? {} : { runId: item.runId }, ...item.taskId === void 0 ? {} : { taskId: item.taskId }, title: item.title, detail: item.detail }, 210);
+      }
+    }
+    sortable.sort((a, b) => a.item.ts - b.item.ts || a.order - b.order || a.index - b.index);
+    return sortable.map((entry) => entry.item);
+  }
+  function buildAuditSummary(dossier) {
+    const lines = [
+      `# \u4E13\u5458\u5BA1\u8BA1\u6458\u8981 \xB7 ${dossier.agent.name}`,
+      `- Agent ID: ${dossier.agent.id}`,
+      `- \u72B6\u6001: ${dossier.agent.status}`,
+      `- \u521B\u5EFA\u65F6\u95F4: ${new Date(dossier.agent.createdAt).toISOString()}`,
+      `- \u5173\u8054 Task: ${dossier.tasks.map((task) => task.id).join(", ") || "\u65E0"}`,
+      `- \u8FD0\u884C\u6B21\u6570: ${dossier.stats.runCount} \xB7 \u547D\u4EE4\u6570: ${dossier.stats.commandCount} \xB7 Token: ${dossier.stats.tokenInput}/${dossier.stats.tokenOutput}`,
+      "## \u8FD0\u884C\u8BB0\u5F55"
+    ];
+    for (const [index, run] of dossier.runs.entries()) {
+      lines.push(`${index + 1}. ${run.runId} \xB7 ${run.status} \xB7 ${formatTime2(run.startedAt)}\u2013${run.endedAt === null ? "\u8FD0\u884C\u4E2D" : formatTime2(run.endedAt)} \xB7 \u547D\u4EE4 ${run.transcriptEntries < 0 ? "\u2014" : run.transcriptEntries}`);
+    }
+    lines.push("## \u6700\u8FD1 QA");
+    for (const item of dossier.lifecycle.filter((entry) => ["task-accepted", "task-rejected"].includes(entry.kind)).slice(-5)) lines.push(`- ${item.taskId ?? ""}: ${item.title} \xB7 ${item.detail.slice(0, 200)}`);
+    return lines.join("\n");
+  }
+
+  // src/client/components/AgentAuditPanel.tsx
+  function auditableAgents(state) {
+    const rank = { running: 0, idle: 1, blocked: 2, offboarded: 3 };
+    const roleOrder = ["commander", "staff", "qa", "recon", "vuln", "exploit", "reverse", "privesc", "lateral", "report"];
+    return [...state.agents.values()].filter((agent) => agent.role !== "system").sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || roleOrder.indexOf(specialistRoleOfAgent(state, a) ?? "") - roleOrder.indexOf(specialistRoleOfAgent(state, b) ?? "") || a.id.localeCompare(b.id));
+  }
+  function pickDefaultAgent(state) {
+    const agents = auditableAgents(state);
+    if (agents.length === 0) return null;
+    if (state.selected?.kind === "agent") {
+      const selected = agents.find((agent) => agent.id === state.selected?.id);
+      if (selected !== void 0) return selected.id;
+    }
+    try {
+      const stored = window.localStorage.getItem("venery.audit.agentId");
+      if (stored !== null && agents.some((agent) => agent.id === stored)) return stored;
+    } catch {
+    }
+    const running = agents.find((agent) => agent.currentTaskId !== null);
+    return (running ?? agents[0])?.id ?? null;
+  }
+  function agentLabel(state, agent) {
+    const role = specialistRoleOfAgent(state, agent);
+    const roleName = role === null ? roleLabel(agent.role) : specialistHandLabel(role);
+    const task = agent.currentTaskId !== null ? state.tasks.get(agent.currentTaskId) : agent.lastTaskId !== null ? state.tasks.get(agent.lastTaskId) : void 0;
+    const status = agent.status === "running" ? "\u8FD0\u884C\u4E2D" : agent.status === "offboarded" ? "\u5DF2\u79BB\u5C97" : agent.status === "blocked" ? "\u963B\u585E" : "\u7A7A\u95F2";
+    return `${roleName} \xB7 ${agent.name} \xB7 ${status}${task === void 0 ? "" : ` \xB7 ${task.title.slice(0, 28)}`}`;
+  }
+  function AgentAuditPanel({ state, store, t, onClose }) {
+    const agents = useMemo(() => auditableAgents(state), [state.agents]);
+    const [agentId, setAgentId] = useState(() => pickDefaultAgent(state));
+    const [dossier, setDossier] = useState(null);
+    const [transcripts, setTranscripts] = useState({});
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    const [commandOutputs, setCommandOutputs] = useState({});
+    const [expandedPrompts, setExpandedPrompts] = useState({});
+    const [atBottom, setAtBottom] = useState(false);
+    const [showNew, setShowNew] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const requestRef = useRef(0);
+    const streamRef = useRef(null);
+    const openOutput = async (commandId) => {
+      const current = commandOutputs[commandId];
+      if (current?.text !== void 0) {
+        setCommandOutputs((prev) => ({ ...prev, [commandId]: { ...prev[commandId], open: !prev[commandId]?.open } }));
+        return;
+      }
+      setCommandOutputs((prev) => ({ ...prev, [commandId]: { loading: true, open: true } }));
+      try {
+        const output = await store.readCommandOutput(commandId);
+        if (output === null) throw new Error("\u547D\u4EE4\u8F93\u51FA\u4E0D\u53EF\u7528");
+        setCommandOutputs((prev) => ({ ...prev, [commandId]: { loading: false, open: true, text: output.text, truncated: output.truncated } }));
+      } catch (e) {
+        setCommandOutputs((prev) => ({ ...prev, [commandId]: { loading: false, open: true, error: e instanceof Error ? e.message : String(e) } }));
+      }
+    };
+    const load = async (id, mode) => {
+      const request = (requestRef.current ?? 0) + 1;
+      requestRef.current = request;
+      if (mode === "reset") {
+        setLoading(true);
+        setDossier(null);
+        setTranscripts({});
+        setError(null);
+        setCommandOutputs({});
+      }
+      try {
+        const next = await store.auditAgent(id);
+        if (request !== requestRef.current) return;
+        setDossier(next);
+        const wanted = next.runs.filter((run) => run.hasTranscript);
+        const nextTranscripts = mode === "refresh" ? { ...transcripts } : {};
+        const todo = wanted.filter((run) => nextTranscripts[run.runId] === void 0 || run.status === "running");
+        for (let index = 0; index < todo.length; index += 3) {
+          const batch = todo.slice(index, index + 3);
+          const results = await Promise.all(batch.map(async (run) => {
+            try {
+              return await store.auditRunTranscript(run.runId);
+            } catch {
+              return null;
+            }
+          }));
+          if (request !== requestRef.current) return;
+          for (const result of results) if (result !== null) nextTranscripts[result.runId] = result;
+        }
+        setTranscripts(nextTranscripts);
+        if (mode === "reset" && streamRef.current !== null) streamRef.current.scrollTop = 0;
+      } catch (e) {
+        if (request !== requestRef.current) return;
+        const err = e;
+        setError({ code: err.code ?? "INTERNAL", message: err.message ?? String(e) });
+      } finally {
+        if (request === requestRef.current) setLoading(false);
+      }
+    };
+    useEffect(() => {
+      if (agentId === null) return;
+      try {
+        window.localStorage.setItem("venery.audit.agentId", agentId);
+      } catch {
+      }
+      void load(agentId, "reset");
+    }, [agentId]);
+    useEffect(() => {
+      const previousOverflow = document.body.style.overflow;
+      const previousFocus = document.activeElement;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = previousOverflow;
+        if (previousFocus instanceof HTMLElement && document.contains(previousFocus)) previousFocus.focus();
+      };
+    }, []);
+    useEffect(() => {
+      if (agentId === null) return;
+      const timer = window.setTimeout(() => {
+        void load(agentId, "refresh");
+      }, 500);
+      return () => window.clearTimeout(timer);
+    }, [state.seq]);
+    const items = useMemo(() => dossier === null ? [] : buildAuditItems(dossier, transcripts), [dossier, transcripts]);
+    const promptFor = (agent, runId) => items.find((item) => item.kind === "prompt" && item.runId === runId)?.prompt ?? null;
+    const scroll = () => {
+      const element = streamRef.current;
+      if (element === null) return;
+      const bottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 32;
+      setAtBottom(bottom);
+      if (bottom) setShowNew(false);
+    };
+    const copySummary = async () => {
+      if (dossier === null) return;
+      try {
+        await navigator.clipboard.writeText(buildAuditSummary(dossier));
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      } catch {
+        setCopied(false);
+      }
+    };
+    const renderPrompt = (item) => {
+      const prompt = item.prompt;
+      const brief = (label, content, id, fallback = "\uFF08\u672A\u8BB0\u5F55\uFF09") => {
+        const expanded = expandedPrompts[`${item.runId}:${id}`] === true;
+        return h("details", {
+          key: id,
+          className: "v-audit-prompt-block",
+          open: expanded,
+          onToggle: (event) => setExpandedPrompts((prev) => ({ ...prev, [`${item.runId}:${id}`]: event.target.open }))
+        }, h("summary", null, label), h("pre", { className: "v-audit-pre" }, content.trim().length === 0 ? fallback : content));
+      };
+      return h(
+        "section",
+        { key: item.id, className: "v-audit-prompt-card" },
+        h("header", null, item.title, " \xB7 ", item.runId),
+        item.incomplete ? h("div", { className: "v-audit-banner", "data-kind": "info" }, "\u9010\u8F6E\u63D0\u793A\u8BCD\u672A\u91C7\u96C6\uFF0C\u4EE5\u4E0B\u4E3A\u542F\u52A8\u65F6\u6CE8\u5165\u53C2\u6570") : null,
+        brief("\u2460 \u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF08\u5B9E\u9645\u4E0B\u53D1\uFF09", prompt.actualSystemPrompt || prompt.injectedSystemPrompt, "system"),
+        brief("\u2461 \u4EFB\u52A1\u4E0A\u4E0B\u6587\uFF08\u5B9E\u9645 user prompt\uFF09", prompt.actualUserPrompt || prompt.launch?.prompt.userPrompt || "", "user"),
+        brief("\u2462 \u8FD0\u884C\u65F6\u4E0A\u4E0B\u6587 / \u6A21\u578B / \u5DE5\u5177", [prompt.runtimeContext, prompt.modelLine, prompt.toolNames.length > 0 ? `\u5DE5\u5177\uFF1A${prompt.toolNames.join(", ")}` : "\u5DE5\u5177\uFF1A\u2014"].filter(Boolean).join("\n\n"), "runtime"),
+        brief("\u2463 \u521B\u5EFA\u65F6\u89D2\u8272\u63D0\u793A\u8BCD", prompt.agentPrompt, "agent", "\uFF08\u672A\u5355\u72EC\u914D\u7F6E\uFF09")
+      );
+    };
+    const renderTool = (item) => {
+      const commandId = item.commandId;
+      const output = commandId === void 0 ? void 0 : commandOutputs[commandId];
+      return h(
+        "article",
+        { key: item.id, className: "v-audit-tool", "data-status": item.status },
+        h(
+          "header",
+          null,
+          h("span", { className: "v-audit-tool-name" }, item.toolName),
+          h("span", { className: "v-audit-tool-purpose" }, item.purpose ?? (item.args ?? "").slice(0, 120)),
+          h("span", { className: "v-audit-tool-status" }, item.status === "error" ? "\u5931\u8D25" : item.status === "running" ? "\u8FD0\u884C\u4E2D" : "\u5B8C\u6210")
+        ),
+        item.command !== void 0 ? h("pre", { className: "v-audit-command" }, `$ ${item.command}`) : null,
+        item.resultText.trim().length > 0 ? h("pre", { className: "v-audit-result" }, item.resultText.slice(0, 3e3)) : null,
+        commandId === void 0 ? null : h(
+          "div",
+          { className: "v-audit-tool-actions" },
+          h("button", { type: "button", className: "v-btn", "data-variant": "ghost", onClick: () => {
+            void openOutput(commandId);
+          } }, output?.open === true ? "\u6536\u8D77\u8F93\u51FA" : "\u5C55\u5F00\u8F93\u51FA"),
+          item.outputPath === void 0 ? null : h("span", { className: "v-audit-path" }, `\u5B8C\u6574\u8F93\u51FA\uFF1A${item.outputPath}`)
+        ),
+        output?.open === true && commandId !== void 0 ? h(
+          "div",
+          { className: "v-audit-output" },
+          output.loading === true ? h("span", { className: "v-muted" }, "\u8BFB\u53D6\u4E2D\u2026") : output.error !== void 0 ? h("span", { className: "v-error-text" }, output.error) : h("pre", { className: "v-audit-result" }, `${output.text ?? ""}${output.truncated === true ? "\n\u2026[truncated]" : ""}`)
+        ) : null
+      );
+    };
+    const renderItem = (item) => {
+      switch (item.kind) {
+        case "divider":
+          return h("div", { key: item.id, className: "v-audit-divider" }, item.label);
+        case "create": {
+          const agent = item.dossier.agent;
+          return h(
+            "section",
+            { key: item.id, className: "v-audit-create-card" },
+            h("header", null, "\u4E13\u5458\u521B\u5EFA"),
+            h(
+              "dl",
+              { className: "v-audit-kv" },
+              h("dt", null, "Agent"),
+              h("dd", null, agent.name),
+              h("dt", null, "\u72B6\u6001"),
+              h("dd", null, agent.status),
+              h("dt", null, "\u89D2\u8272"),
+              h("dd", null, agent.roleKey === null ? roleLabel(agent.role) : specialistHandLabel(agent.roleKey)),
+              h("dt", null, "\u521B\u5EFA\u8005"),
+              h("dd", null, agent.createdBy === null ? "\u2014" : `${agent.createdBy.kind}:${agent.createdBy.name}`),
+              h("dt", null, "\u521B\u5EFA\u65F6\u95F4"),
+              h("dd", null, formatTime(agent.createdAt)),
+              h("dt", null, "\u6280\u80FD"),
+              h("dd", null, agent.skills.join(", ") || "\u2014"),
+              h("dt", null, "MCP"),
+              h("dd", null, agent.mcp.join(", ") || "\u2014"),
+              h("dt", null, "\u6A21\u578B\u6863\u4F4D"),
+              h("dd", null, agent.modelTier || "\u2014"),
+              h("dt", null, "\u5173\u8054 Task"),
+              h("dd", null, item.dossier.tasks.map((task) => `${task.id} \xB7 ${task.title}`).join("\uFF1B") || "\u2014")
+            )
+          );
+        }
+        case "prompt":
+          return renderPrompt(item);
+        case "user-message":
+          return h("div", { key: item.id, className: "v-audit-bubble", "data-role": "user" }, h("div", { className: "v-audit-bubble-meta" }, `\u7528\u6237 \xB7 ${formatTime(item.ts)}`), h("div", { className: "v-audit-bubble-body" }, item.text));
+        case "assistant-message":
+          return h(
+            "div",
+            { key: item.id, className: "v-audit-bubble", "data-role": "assistant" },
+            h("div", { className: "v-audit-bubble-meta" }, `${dossier?.agent.roleKey === null || dossier?.agent.roleKey === void 0 ? dossier === null ? "\u4E13\u5458" : roleLabel(dossier.agent.role) : specialistHandLabel(dossier.agent.roleKey)} \xB7 ${formatTime(item.ts)}${item.final === true ? " \xB7 FINAL" : ""}`),
+            h(
+              "div",
+              { className: "v-audit-bubble-body" },
+              (item.blocks ?? []).map((block, index) => block.type === "reasoning" ? h("details", { key: index, className: "v-audit-reasoning" }, h("summary", null, `\u601D\u8003\u8FC7\u7A0B\uFF08${(block.text ?? "").length} \u5B57\uFF09`), h("pre", { className: "v-audit-pre" }, block.text ?? "")) : block.type === "text" ? h("div", { key: index, className: "v-audit-text" }, renderAuditMarkdown(block.text ?? "")) : null)
+            )
+          );
+        case "tool":
+          return renderTool(item);
+        case "outcome":
+          return h(
+            "div",
+            { key: item.id, className: "v-audit-outcome", "data-status": item.status },
+            h("strong", null, item.title),
+            h("p", null, item.detail),
+            h("div", { className: "v-audit-meta" }, item.meta.join(" \xB7 "))
+          );
+        case "notice":
+          return h("div", { key: item.id, className: "v-audit-banner", "data-kind": "info" }, item.text);
+        case "trace":
+          return h("details", { key: item.id, className: "v-audit-trace" }, h("summary", null, item.title), h("pre", { className: "v-audit-pre" }, item.detail));
+        default:
+          return null;
+      }
+    };
+    return h(
+      "div",
+      { className: "v-audit-backdrop", role: "presentation", onClick: (event) => {
+        if (event.target === event.currentTarget) onClose();
+      } },
+      h(
+        "section",
+        { className: "v-audit-panel", role: "dialog", "aria-label": "\u89D2\u8272\u5BA1\u8BA1", "aria-modal": "true" },
+        h(
+          "header",
+          { className: "v-audit-header" },
+          h("div", { className: "v-audit-title" }, "\u25C9 \u89D2\u8272\u5BA1\u8BA1"),
+          h(
+            "div",
+            { className: "v-audit-picker" },
+            h("span", { className: "v-label" }, "\u89D2\u8272"),
+            h(
+              "select",
+              { className: "v-select v-audit-select", value: agentId ?? "", disabled: agents.length === 0, "aria-label": "\u9009\u62E9\u5BA1\u8BA1\u89D2\u8272", onChange: (event) => setAgentId(event.target.value) },
+              agents.length === 0 ? h("option", { value: "" }, "\u6682\u65E0\u53EF\u5BA1\u8BA1\u89D2\u8272") : null,
+              agents.map((agent) => h("option", { key: agent.id, value: agent.id }, agentLabel(state, agent)))
+            )
+          ),
+          h("button", { type: "button", className: "v-btn", "data-variant": "ghost", onClick: () => {
+            if (agentId !== null) void load(agentId, "refresh");
+          } }, "\u5237\u65B0"),
+          h("button", { type: "button", className: "v-btn", "data-variant": "ghost", "aria-label": "\u5173\u95ED\u5BA1\u8BA1", onClick: onClose }, "\u2715")
+        ),
+        dossier === null ? null : h(
+          "div",
+          { className: "v-audit-summary" },
+          h("span", null, `\u25CF ${dossier.agent.status}`),
+          h("span", null, dossier.agent.roleKey === null ? roleLabel(dossier.agent.role) : specialistHandLabel(dossier.agent.roleKey)),
+          h("span", null, `\u8FD0\u884C ${dossier.stats.runCount}`),
+          h("span", null, `\u547D\u4EE4 ${dossier.stats.commandCount}`),
+          h("span", null, `${dossier.stats.tokenInput + dossier.stats.tokenOutput} tokens`),
+          h("span", { className: "v-spacer" }),
+          h("button", { type: "button", className: "v-btn", "data-variant": "ghost", onClick: () => {
+            void copySummary();
+          } }, copied ? "\u5DF2\u590D\u5236" : "\u590D\u5236\u6458\u8981")
+        ),
+        error === null ? null : h("div", { className: "v-audit-error", role: "alert" }, `${error.code}: ${error.message}`),
+        loading ? h("div", { className: "v-audit-loading" }, "\u6B63\u5728\u8BFB\u53D6\u5BA1\u8BA1\u4E0A\u4E0B\u6587\u2026") : null,
+        h(
+          "div",
+          { className: "v-audit-stream", ref: streamRef, onScroll: scroll },
+          dossier === null ? null : items.length === 0 ? h("div", { className: "v-audit-empty" }, "\u8BE5\u4E13\u5458\u5C1A\u672A\u5F00\u59CB\u6267\u884C\u3002") : items.map(renderItem)
+        ),
+        showNew ? h("button", { type: "button", className: "v-audit-new", onClick: () => {
+          const element = streamRef.current;
+          if (element !== null) element.scrollTop = element.scrollHeight;
+          setShowNew(false);
+        } }, "\u6709\u65B0\u5185\u5BB9\uFF0C\u70B9\u51FB\u67E5\u770B\u6700\u65B0") : null,
+        h("footer", { className: "v-audit-footer" }, h("span", null, "\u53EA\u8BFB\u5BA1\u8BA1 \xB7 \u4E0D\u80FD\u5411\u4E13\u5458\u53D1\u9001\u6D88\u606F"))
+      )
     );
   }
 
@@ -9425,6 +10645,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
   function Root({ store, t }) {
     const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
     const [dialog, setDialog] = useState("none");
+    const [auditOpen, setAuditOpen] = useState(false);
     const [layout, setLayout] = useState(() => loadLayout());
     const dragRef = useRef(null);
     const dockDragRef = useRef(null);
@@ -9552,11 +10773,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }, []);
     useEffect(() => {
       const onKey = (event) => {
+        if (event.key === "Escape" && auditOpen) setAuditOpen(false);
         if (event.key === "Escape" && state.settingsOpen) store.closeSettings();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [state.settingsOpen]);
+    }, [state.settingsOpen, auditOpen]);
     const banner = state.connection === "offline" ? t("connection.offline") : state.connection === "reconnecting" ? t("connection.reconnecting") : null;
     const appearance = state.settings?.appearance;
     const rootStyle = {
@@ -9590,7 +10812,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
         t,
         onNewProject: () => setDialog("create"),
         onEditScope: () => setDialog("scope"),
-        onDeleteProject: () => setDialog("delete")
+        onDeleteProject: () => setDialog("delete"),
+        auditOpen,
+        onOpenAudit: () => setAuditOpen(true)
       }),
       state.lastError === null ? null : h(
         "div",
@@ -9618,7 +10842,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         },
         h(TracePanel, { state, store, t }),
         h(ResizeHandle, { orientation: "vertical", label: "\u62D6\u52A8\u8C03\u6574\u8F68\u8FF9\u680F\u5BBD\u5EA6\uFF0C\u53CC\u51FB\u91CD\u7F6E", onStart: (e) => startResize("left", e), onReset: resetLayout }),
-        h(GraphStage, { state, store, t }),
+        h(GraphStage, { key: state.projectId ?? "no-project", state, store, t }),
         h(ResizeHandle, { orientation: "vertical", label: "\u62D6\u52A8\u8C03\u6574\u60C5\u62A5\u680F\u5BBD\u5EA6\uFF0C\u53CC\u51FB\u91CD\u7F6E", onStart: (e) => startResize("right", e), onReset: resetLayout }),
         h(RightPanel, { state, store, t })
       ),
@@ -9666,7 +10890,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h("i", { className: "v-frame-c br" })
       ),
       h(SettingsDrawer, { state, store, t }),
-      state.selected !== null && state.selected.kind !== "asset" && state.selected.kind !== "edge" ? h(EntityDetailDrawer, { state, store, t }) : null,
+      auditOpen ? h(AgentAuditPanel, { state, store, t, onClose: () => setAuditOpen(false) }) : null,
+      state.selected !== null && state.selected.kind !== "asset" && state.selected.kind !== "edge" ? h(EntityDetailDrawer, { key: `${state.selected.kind}:${state.selected.id}`, state, store, t }) : null,
       dialog === "create" ? h(CreateDialog, { store, t, onClose: () => setDialog("none") }) : null,
       dialog === "scope" ? h(ScopeDialog, { state, store, t, onClose: () => setDialog("none") }) : null,
       dialog === "delete" ? h(DeleteDialog, { state, store, t, onClose: () => setDialog("none") }) : null,
@@ -9782,7 +11007,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
                 if (ok) onClose();
               });
             },
-            state: { visible: true, enabled: confirm === name && name.length > 0 && !busy, loading: busy, disabledReason: confirm !== name ? t("project.deleteConfirm") : busy ? t("common.loading") : null }
+            state: { visible: true, enabled: confirm.trim().toLowerCase() === name.trim().toLowerCase() && name.length > 0 && !busy, loading: busy, disabledReason: confirm.trim().toLowerCase() !== name.trim().toLowerCase() ? t("project.deleteConfirm") : busy ? t("common.loading") : null }
           })
         ]
       },

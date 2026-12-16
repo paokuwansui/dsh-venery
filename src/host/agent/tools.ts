@@ -21,6 +21,7 @@ export interface ToolDeps {
   specialistRole?: string
   skillRuntime?: import('../skills/skill-router.js').RunSkillRuntime
   api: RoleApi
+  toolTimeoutMs?: number
 }
 
 interface ToolSpec {
@@ -88,6 +89,18 @@ const SPECS: ToolSpec[] = [
     run: async (api) => api.taskContext(),
   },
   {
+    name: 'venery_task_list',
+    description: '列出当前 Mission 的任务、状态、角色、负责人与验收摘要（无绑定 Task 的角色使用）。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    run: async (api) => api.taskList(),
+  },
+  {
+    name: 'venery_finding_list',
+    description: '列出当前 Mission 的 findings（含 assetId 为空的 finding），支持严重度/状态过滤。',
+    parameters: { type: 'object', additionalProperties: false, properties: { severity: optionalStr('严重度'), status: optionalStr('状态'), limit: num('数量上限') } },
+    run: async (api, args) => api.findingList({ ...(optionalString(args, 'severity') === undefined ? {} : { severity: optionalString(args, 'severity') as string }), ...(optionalString(args, 'status') === undefined ? {} : { status: optionalString(args, 'status') as string }), limit: optionalNumber(args, 'limit') ?? 500 }),
+  },
+  {
     name: 'venery_graph_query',
     description: '只读查询资产图（按关键词/类型），返回当前视野内的节点、关系与漏洞。',
     parameters: {
@@ -133,14 +146,14 @@ const SPECS: ToolSpec[] = [
   },
   {
     name: 'venery_browser',
-    description: '受控页面读取：抓取授权 scope 内 URL 的文本并保存 artifact。截图能力未启用。',
+    description: '受控页面读取：只抓取授权 scope 内 URL 的文本并保存 artifact；不支持截图。',
     parameters: {
       type: 'object', additionalProperties: false,
-      properties: { action: { type: 'string', enum: ['fetch', 'screenshot'], description: '动作' }, url: optionalStr('目标 URL'), note: optionalStr('备注') },
+      properties: { action: { type: 'string', enum: ['fetch'], description: '动作：只支持 fetch' }, url: optionalStr('目标 URL'), note: optionalStr('备注') },
       required: ['action'],
     },
     run: async (api, args) => specialist(api).browser({
-      action: requireString(args, 'action') === 'screenshot' ? 'screenshot' : 'fetch',
+      action: 'fetch',
       ...(optionalString(args, 'url') === undefined ? {} : { url: optionalString(args, 'url') as string }),
       ...(optionalString(args, 'note') === undefined ? {} : { note: optionalString(args, 'note') as string }),
     }),
@@ -235,7 +248,7 @@ const SPECS: ToolSpec[] = [
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        summary: str('结论摘要'), commandIds: strArray('命令 ID'), nodeIds: strArray('资产 ID'),
+        summary: str('结论摘要'), commandIds: strArray('命令 ID'), sourceTaskIds: strArray('引用的上游 Task ID（报告 Task 使用）'), nodeIds: strArray('资产 ID'),
         vulnIds: strArray('漏洞 ID'), paths: strArray('blob 相对路径（commands/…、browser/…、artifacts/…）'),
       },
       required: ['summary'],
@@ -246,6 +259,7 @@ const SPECS: ToolSpec[] = [
       return specialist(api).taskSubmit({
         summary: requireString(args, 'summary'),
         commandIds: stringList(args, 'commandIds'),
+        sourceTaskIds: stringList(args, 'sourceTaskIds'),
         nodeIds: stringList(args, 'nodeIds'),
         vulnIds: stringList(args, 'vulnIds'),
         paths,
@@ -364,6 +378,83 @@ const SPECS: ToolSpec[] = [
     }),
   },
   {
+    name: 'venery_candidate_propose',
+    description: '为某个已知目标提交针对性候选动作（仅参谋）。无合理动作时提交空数组，系统会标记该目标已评审。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        nodeId: str('探索节点 ID'),
+        rationale: optionalStr('整体判断理由'),
+        actions: {
+          type: 'array',
+          description: '目标特有候选动作；最多 5 个；没有合理动作时传空数组',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: str('动作代码，小写字母/数字/下划线'),
+              label: str('动作标题'),
+              role: str('执行角色：recon/vuln/exploit/reverse/privesc/lateral/report'),
+              goal: str('本次动作要取得的目标'),
+              acceptance: str('可复核验收标准'),
+              rationale: optionalStr('为什么这个动作适合该目标'),
+              requiredEvidence: strArray('必需证据'),
+              risk: num('风险 0..5'),
+              cost: num('成本 1..5'),
+              infoGain: num('信息增益 1..5'),
+              confidence: num('置信度 0..1'),
+            },
+            required: ['action', 'label', 'role', 'goal', 'acceptance', 'risk', 'cost', 'infoGain', 'confidence'],
+          },
+        },
+      },
+      required: ['nodeId', 'actions'],
+    },
+    run: async (api, args) => {
+      const actions = arrayObjects(args, 'actions').map((item) => {
+        const risk = optionalNumber(item, 'risk')
+        const cost = optionalNumber(item, 'cost')
+        const infoGain = optionalNumber(item, 'infoGain')
+        const confidence = optionalNumber(item, 'confidence')
+        if (risk === undefined || cost === undefined || infoGain === undefined || confidence === undefined) {
+          throw new Error('候选动作必须提供 risk/cost/infoGain/confidence')
+        }
+        return {
+          action: requireString(item, 'action'),
+          label: requireString(item, 'label'),
+          role: requireString(item, 'role'),
+          goal: requireString(item, 'goal'),
+          acceptance: requireString(item, 'acceptance'),
+          rationale: optionalString(item, 'rationale') ?? '',
+          requiredEvidence: stringList(item, 'requiredEvidence'),
+          risk,
+          cost,
+          infoGain,
+          confidence,
+        }
+      })
+      return staff(api).candidatePropose({
+        nodeId: requireString(args, 'nodeId'),
+        rationale: optionalString(args, 'rationale') ?? '',
+        actions,
+      })
+    },
+  },
+  {
+    name: 'venery_plan_get',
+    description: '读取当前 Mission 的待批准计划、阶段、Task、依赖、假设与风险。仅用于展示和审查。',
+    parameters: { type: 'object', additionalProperties: false, properties: { planId: optionalStr('计划 ID，可省略') } },
+    run: async (api, args) => (api as CommanderApi & StaffApi).planGet({
+      ...(optionalString(args, 'planId') === undefined ? {} : { planId: optionalString(args, 'planId') as string }),
+    }),
+  },
+  {
+    name: 'venery_plan_supersede',
+    description: '废止当前计划并取消其未完成 Task；之后可重新规划。',
+    parameters: { type: 'object', additionalProperties: false, properties: { planId: optionalStr('计划 ID，可省略'), reason: str('废止原因') }, required: ['reason'] },
+    run: async (api, args) => (api as CommanderApi).planSupersede({ ...(optionalString(args, 'planId') === undefined ? {} : { planId: optionalString(args, 'planId') as string }), reason: requireString(args, 'reason') }),
+  },
+  {
     name: 'venery_plan_write',
     description: '提交计划与 Task DAG（仅参谋）。任务依赖用标题表达，系统解析为 ID 并检测环。',
     parameters: {
@@ -479,6 +570,12 @@ const SPECS: ToolSpec[] = [
     }),
   },
   {
+    name: 'venery_meeting_close',
+    description: '关闭当前会议并给出明确 decision；最终必须形成可执行结论或 blocker。',
+    parameters: { type: 'object', additionalProperties: false, properties: { meetingId: optionalStr('会议 ID'), decision: str('决议'), action: { type: 'string', enum: ['none', 'reopen', 'cancel', 'fail'], description: '任务动作' }, taskId: optionalStr('Task ID') }, required: ['decision'] },
+    run: async (api, args) => commander(api).meetingClose({ ...(optionalString(args, 'meetingId') === undefined ? {} : { meetingId: optionalString(args, 'meetingId') as string }), decision: requireString(args, 'decision'), action: (optionalString(args, 'action') === 'reopen' || optionalString(args, 'action') === 'cancel' || optionalString(args, 'action') === 'fail') ? optionalString(args, 'action') as 'reopen' | 'cancel' | 'fail' : 'none', ...(optionalString(args, 'taskId') === undefined ? {} : { taskId: optionalString(args, 'taskId') as string }) }),
+  },
+  {
     name: 'venery_mission_close',
     description: '收尾 Mission（仅总指挥；人类可强制）。',
     parameters: {
@@ -529,12 +626,15 @@ const SPECS: ToolSpec[] = [
     description: 'QA 驳回并给出缺口；系统生成返工 Task（最多两层）。',
     parameters: {
       type: 'object', additionalProperties: false,
-      properties: { taskId: optionalStr('Task ID（默认当前 Task）'), reason: str('缺口原因') },
+      properties: { taskId: optionalStr('Task ID（默认当前 Task）'), reason: str('缺口原因'), requiredEvidence: strArray('本次必须补的最小证据'), suggestedRole: optionalStr('建议由哪个角色补证据'), recoverableBySameRole: { type: 'boolean', description: '当前角色能否自行补足' } },
       required: ['reason'],
     },
     run: async (api, args) => qa(api).qaReject({
       ...(optionalString(args, 'taskId') === undefined ? {} : { taskId: optionalString(args, 'taskId') as string }),
       reason: requireString(args, 'reason'),
+      requiredEvidence: stringList(args, 'requiredEvidence'),
+      ...(optionalString(args, 'suggestedRole') === undefined ? {} : { suggestedRole: optionalString(args, 'suggestedRole') as string }),
+      ...(typeof args.recoverableBySameRole === 'boolean' ? { recoverableBySameRole: args.recoverableBySameRole } : {}),
     }),
   },
 ]
@@ -587,7 +687,7 @@ export function registerRunTools(agentCtx: DshAgentContext, deps: ToolDeps): () 
         schema: CONTENT_SCHEMA,
         render: (_args, value) => [{ type: 'text', text: redactSecrets(typeof value === 'string' ? value : JSON.stringify(value, null, 2)) }],
       },
-      timeoutMs: 600_000,
+      timeoutMs: deps.toolTimeoutMs ?? 86_400_000,
       execute: async (args, exec) => {
         if (typeof args !== 'object' || args === null || Array.isArray(args)) {
           throw new Error('工具参数必须是对象')

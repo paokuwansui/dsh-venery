@@ -35,11 +35,11 @@ export interface PluginConfig {
 const BASE: Omit<PluginConfig, 'root'> = {
   maxConcurrentSpecialists: 4,
   maxAutomationAgents: 3,
-  commandTimeoutMs: 300_000,
+  commandTimeoutMs: 3_600_000,
   taskLeaseMs: 900_000,
-  agentTimeoutMs: { commander: 300_000, staff: 600_000, specialist: 1_200_000, qa: 300_000 },
-  maxStepsPerSpecialist: 25,
-  maxMinutesPerSpecialist: 30,
+  agentTimeoutMs: { commander: 600_000, staff: 1_200_000, specialist: 3_600_000, qa: 600_000 },
+  maxStepsPerSpecialist: 100,
+  maxMinutesPerSpecialist: 240,
   frontierLimit: 200,
   boardLimit: 200,
   memoryMaxEntries: 20,
@@ -74,16 +74,16 @@ export function normalizeConfig(input: unknown): PluginConfig {
     root,
     maxConcurrentSpecialists: numberField(raw.maxConcurrentSpecialists, BASE.maxConcurrentSpecialists, 1, 32, 'maxConcurrentSpecialists'),
     maxAutomationAgents: numberField(raw.maxAutomationAgents, BASE.maxAutomationAgents, 0, 32, 'maxAutomationAgents'),
-    commandTimeoutMs: numberField(raw.commandTimeoutMs, BASE.commandTimeoutMs, 1000, 3_600_000, 'commandTimeoutMs'),
+    commandTimeoutMs: numberField(raw.commandTimeoutMs, BASE.commandTimeoutMs, 0, 86_400_000, 'commandTimeoutMs'),
     taskLeaseMs: numberField(raw.taskLeaseMs, BASE.taskLeaseMs, 60_000, 86_400_000, 'taskLeaseMs'),
     agentTimeoutMs: {
-      commander: numberField(timeouts.commander, BASE.agentTimeoutMs.commander, 10_000, 3_600_000, 'agentTimeoutMs.commander'),
-      staff: numberField(timeouts.staff, BASE.agentTimeoutMs.staff, 10_000, 3_600_000, 'agentTimeoutMs.staff'),
-      specialist: numberField(timeouts.specialist, BASE.agentTimeoutMs.specialist, 10_000, 3_600_000, 'agentTimeoutMs.specialist'),
-      qa: numberField(timeouts.qa, BASE.agentTimeoutMs.qa, 10_000, 3_600_000, 'agentTimeoutMs.qa'),
+      commander: numberField(timeouts.commander, BASE.agentTimeoutMs.commander, 10_000, 86_400_000, 'agentTimeoutMs.commander'),
+      staff: numberField(timeouts.staff, BASE.agentTimeoutMs.staff, 10_000, 86_400_000, 'agentTimeoutMs.staff'),
+      specialist: numberField(timeouts.specialist, BASE.agentTimeoutMs.specialist, 10_000, 86_400_000, 'agentTimeoutMs.specialist'),
+      qa: numberField(timeouts.qa, BASE.agentTimeoutMs.qa, 10_000, 86_400_000, 'agentTimeoutMs.qa'),
     },
-    maxStepsPerSpecialist: numberField(raw.maxStepsPerSpecialist, BASE.maxStepsPerSpecialist, 1, 200, 'maxStepsPerSpecialist'),
-    maxMinutesPerSpecialist: numberField(raw.maxMinutesPerSpecialist, BASE.maxMinutesPerSpecialist, 1, 1440, 'maxMinutesPerSpecialist'),
+    maxStepsPerSpecialist: numberField(raw.maxStepsPerSpecialist, BASE.maxStepsPerSpecialist, 1, 1000, 'maxStepsPerSpecialist'),
+    maxMinutesPerSpecialist: numberField(raw.maxMinutesPerSpecialist, BASE.maxMinutesPerSpecialist, 1, 2880, 'maxMinutesPerSpecialist'),
     frontierLimit: numberField(raw.frontierLimit, BASE.frontierLimit, 1, 1000, 'frontierLimit'),
     boardLimit: numberField(raw.boardLimit, BASE.boardLimit, 50, 1000, 'boardLimit'),
     memoryMaxEntries: numberField(raw.memoryMaxEntries, BASE.memoryMaxEntries, 1, 50, 'memoryMaxEntries'),
@@ -100,10 +100,6 @@ export function normalizeConfig(input: unknown): PluginConfig {
 
 /* --------------------------------------------------------------- settings file */
 
-export interface RoleModelSetting {
-  provider: string
-  model: string
-}
 
 export interface OperatorSettings {
   displayName: string
@@ -120,6 +116,10 @@ export interface AgentSettings {
   timeoutMs: { commander: number; staff: number; specialist: number; qa: number }
   maxStepsPerSpecialist: number
   maxMinutesPerSpecialist: number
+  maxCommandsPerSpecialist: number
+  maxTokensPerSpecialist: number
+  maxReworkDepth: number
+  maxQaNoConclusionAttempts: number
 }
 
 export interface SecuritySettings {
@@ -134,6 +134,11 @@ export interface ExplorationSettings {
   frontierLimit: number
   autoExpand: boolean
   riskCeiling: number
+  autoApproveRisk: number
+  parallelBatchMax: number
+  maxInlineCandidatesPerNode: number
+  staffReviewEnabled: boolean
+  staffReviewBatchMax: number
 }
 
 export interface MemorySettings {
@@ -158,6 +163,7 @@ export interface AppearanceSettings {
   density: 'compact' | 'normal' | 'comfortable'
   traceLimit: number
   followTheme: boolean
+  graphAnimation: 'off' | 'subtle' | 'full'
 }
 
 export interface PromptSettings {
@@ -197,11 +203,27 @@ export interface ModelTierSetting {
   maxTokens: number
 }
 
+export interface WeChatSettings {
+  enabled: boolean
+  baseUrl: string
+  botId: string
+  ilinkUserId: string
+  defaultTo: string
+  projectId: string
+  lastError: string
+  boundAt: number
+  bridgeStatus: 'unbound' | 'binding' | 'connecting' | 'awaiting_first_message' | 'online' | 'degraded' | 'disabled'
+  lastPollAt: number
+  lastMessageAt: number
+  lastSendAt: number
+  helpDeliveredAt: number
+}
+
 export interface VenerySettings {
   schemaVersion: 2
+  defaultsVersion: number
   revision: number
   updatedAt: number
-  models: Record<string, RoleModelSetting>
   modelTiers: Record<string, ModelTierSetting>
   roleTiers: Record<string, string>
   customModels: CustomModelSetting[]
@@ -219,14 +241,15 @@ export interface VenerySettings {
   appearance: AppearanceSettings
   agentDefaults: Record<string, AgentSpec>
   capability: CapabilitySettings
+  wechat: WeChatSettings
 }
 
 export function defaultSettings(): VenerySettings {
   return {
     schemaVersion: 2,
+    defaultsVersion: 3,
     revision: 0,
     updatedAt: 0,
-    models: {},
     modelTiers: {
       fast: { label: '快速', modelRef: '', provider: '', model: '', reasoningEffort: 'low', maxTokens: 0 },
       deep: { label: '深度', modelRef: '', provider: '', model: '', reasoningEffort: 'high', maxTokens: 0 },
@@ -245,19 +268,24 @@ export function defaultSettings(): VenerySettings {
       maxConcurrentSpecialists: 4,
       maxAutomationAgents: 3,
       enableAgents: true,
-      timeoutMs: { commander: 300_000, staff: 600_000, specialist: 1_200_000, qa: 300_000 },
-      maxStepsPerSpecialist: 25,
-      maxMinutesPerSpecialist: 30,
+      timeoutMs: { commander: 600_000, staff: 1_200_000, specialist: 3_600_000, qa: 600_000 },
+      maxStepsPerSpecialist: 100,
+      maxMinutesPerSpecialist: 240,
+      maxCommandsPerSpecialist: 500,
+      maxTokensPerSpecialist: 500_000,
+      maxReworkDepth: 2,
+      maxQaNoConclusionAttempts: 2,
     },
-    security: { commandMode: 'sandbox', commandTimeoutMs: 300_000, allowDockerFull: true, allowSudoListing: true, extraExecutables: {} },
-    exploration: { frontierLimit: 200, autoExpand: true, riskCeiling: 5 },
+    security: { commandMode: 'host', commandTimeoutMs: 3_600_000, allowDockerFull: true, allowSudoListing: true, extraExecutables: {} },
+    exploration: { frontierLimit: 200, autoExpand: true, riskCeiling: 5, autoApproveRisk: 1, parallelBatchMax: 4, maxInlineCandidatesPerNode: 5, staffReviewEnabled: true, staffReviewBatchMax: 4 },
     memory: { maxEntries: 20, maxChars: 4000 },
     report: { titlePrefix: '红队评估报告', footer: '', language: 'zh', includeEvidence: true },
     appearance: {
       accent: '#22d3ee', accent2: '#e879f9', scanlines: true, grid: true,
-      minimap: true, labels: true, density: 'normal', traceLimit: 500, followTheme: false,
+      minimap: true, labels: true, density: 'normal', traceLimit: 500, followTheme: false, graphAnimation: 'full',
     },
     agentDefaults: {},
     capability: defaultCapabilitySettings(),
+    wechat: { enabled: false, baseUrl: 'https://ilinkai.weixin.qq.com', botId: '', ilinkUserId: '', defaultTo: '', projectId: '', lastError: '', boundAt: 0, bridgeStatus: 'unbound', lastPollAt: 0, lastMessageAt: 0, lastSendAt: 0, helpDeliveredAt: 0 },
   }
 }

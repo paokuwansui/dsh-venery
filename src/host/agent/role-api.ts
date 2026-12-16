@@ -22,6 +22,7 @@ import { sha256Hex, stableStringify } from '../storage/util.js'
 import { boardRelevantToTask } from '../domain/board.js'
 import { isSafeBlobPath } from '../domain/queries.js'
 import { checkCommandScope, checkUrlScope } from '../integration/scope-guard.js'
+import { resolveReferencedEvidence } from '../domain/evidence.js'
 import type {
   BoardPostInput,
   BrowserInput,
@@ -93,6 +94,9 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
   private get projectId(): string { return this.env.store.projectId }
   private get missionId(): string { return this.env.store.missionId }
 
+  private callSeq = 0
+  private nextCallSuffix(): string { this.callSeq += 1; return `call-${this.callSeq}` }
+
   private async dispatch<T>(op: string, payload: unknown, keySuffix?: string): Promise<T> {
     const key = `${this.binding.runId}:${op}:${keySuffix ?? sha256Hex(stableStringify(payload)).slice(0, 16)}`
     const result = await this.env.bus.dispatch<T>(op, {
@@ -119,13 +123,17 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
     return this.dispatch<GraphSubgraph>('graph.neighbors', { nodeId: input.nodeId, depth: input.depth ?? 1 }, 'read')
   }
 
+  async findingList(input: { severity?: string; status?: string; limit?: number }): Promise<Finding[]> {
+    return this.dispatch<Finding[]>('finding.list', { ...(input.severity === undefined ? {} : { severity: input.severity }), ...(input.status === undefined ? {} : { status: input.status }), limit: input.limit ?? 500 }, 'read')
+  }
+
   async boardPost(input: BoardPostInput): Promise<BoardEntry> {
     return this.dispatch<BoardEntry>('board.post', {
       kind: input.kind,
       summary: input.summary,
       detail: input.detail,
       refs: input.refs ?? {},
-    })
+    }, this.nextCallSuffix())
   }
 
   async traceRecord(input: TraceRecordInput): Promise<Trace> {
@@ -136,7 +144,7 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
       refs: input.refs ?? {},
       ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
       ...(this.binding.taskId === null ? {} : { taskId: this.binding.taskId }),
-    })
+    }, this.nextCallSuffix())
   }
 
   async memorySearch(input: MemorySearchInput): Promise<Memory[]> {
@@ -148,13 +156,33 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
     }, 'read')
   }
 
+  async taskList(): Promise<Task[]> {
+    return this.dispatch<Task[]>('task.list', { limit: 500, role: '' })
+  }
+
   async taskContext(): Promise<SpecialistTaskContext> {
     const state = this.env.store.state
     if (this.binding.taskId === null) throw validation('当前运行没有绑定 Task')
     const task = requireTask(state, this.binding.taskId)
+    const references = resolveReferencedEvidence(state, task)
     return {
       task,
       evidence: {
+        referencedCommands: await Promise.all(references.commands.map(async (reference) => {
+          let outputPreview = ''
+          try { outputPreview = (await this.services.executor.readOutput(reference.command.id)).redacted.slice(-4000) } catch { /* output may still be writing */ }
+          return {
+            id: reference.command.id,
+            command: reference.command.command,
+            originTaskId: reference.originTaskId,
+            originTaskTitle: reference.originTaskTitle,
+            via: reference.via,
+            exitCode: reference.command.exitCode,
+            outputPreview,
+            outputTruncated: outputPreview.length >= 4000,
+          }
+        })),
+        sourceTasks: references.sourceTasks.map((source) => ({ id: source.id, title: source.title, status: source.status })),
         commands: task.evidence.commandIds
           .map((id) => state.commands.get(id))
           .filter((command): command is NonNullable<typeof command> => command !== undefined)
@@ -183,8 +211,24 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
     const state = this.env.store.state
     if (this.binding.taskId === null) throw validation('当前运行没有绑定 Task')
     const task = requireTask(state, this.binding.taskId)
+    const references = resolveReferencedEvidence(state, task)
     return {
       task,
+      referencedCommands: await Promise.all(references.commands.map(async (reference) => {
+        let outputPreview = ''
+        try { outputPreview = (await this.services.executor.readOutput(reference.command.id)).redacted.slice(-4000) } catch { /* output may still be writing */ }
+        return {
+          id: reference.command.id,
+          command: reference.command.command,
+          originTaskId: reference.originTaskId,
+          originTaskTitle: reference.originTaskTitle,
+          via: reference.via,
+          exitCode: reference.command.exitCode,
+          outputPreview,
+          outputTruncated: outputPreview.length >= 4000,
+        }
+      })),
+      sourceTasks: references.sourceTasks.map((source) => ({ id: source.id, title: source.title, status: source.status })),
       commands: await Promise.all(task.evidence.commandIds
         .map((id) => state.commands.get(id))
         .filter((command): command is NonNullable<typeof command> => command !== undefined)
@@ -319,16 +363,18 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
       title: input.title,
       markdown: input.markdown,
       ...(input.filename === undefined ? {} : { filename: input.filename }),
-    }, 'write')
+    }, this.nextCallSuffix())
   }
 
   async taskSubmit(input: TaskSubmitInput): Promise<Task> {
     if (this.binding.taskId === null) throw validation('当前运行没有绑定 Task')
-    const paths = (input.paths ?? []).filter((path) => isSafeBlobPath(path))
+    const paths = input.paths ?? []
+    for (const path of paths) if (!isSafeBlobPath(path)) throw validation(`证据路径非法：${path}`)
     return this.dispatch<Task>('task.submit', {
       taskId: this.binding.taskId,
       evidence: {
         commandIds: input.commandIds ?? [],
+        sourceTaskIds: input.sourceTaskIds ?? [],
         nodeIds: input.nodeIds ?? [],
         vulnIds: input.vulnIds ?? [],
         paths,
@@ -365,11 +411,11 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
       scope: input.scope ?? 'project',
       source: input.source,
       confidence: input.confidence ?? 0.6,
-    })
+    }, this.nextCallSuffix())
   }
 
   async explorationNext(): Promise<ExplorationNextResult> {
-    return this.dispatch<ExplorationNextResult>('exploration.next', {})
+    return this.dispatch<ExplorationNextResult>('exploration.next', {}, this.nextCallSuffix())
   }
 
   async explorationMark(input: ExplorationMarkInput): Promise<unknown> {
@@ -379,6 +425,34 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
       commandIds: input.commandIds ?? [],
       note: input.note ?? '',
     })
+  }
+
+  async candidatePropose(input: import('./api-types.js').CandidateProposeInput): Promise<import('./api-types.js').CandidateProposeResult> {
+    return this.dispatch('exploration.propose', {
+      nodeId: input.nodeId,
+      rationale: input.rationale ?? '',
+      actions: input.actions.map((action) => ({
+        action: action.action,
+        label: action.label,
+        role: action.role,
+        goal: action.goal,
+        acceptance: action.acceptance,
+        rationale: action.rationale ?? '',
+        requiredEvidence: action.requiredEvidence ?? [],
+        risk: action.risk,
+        cost: action.cost,
+        infoGain: action.infoGain,
+        confidence: action.confidence,
+      })),
+    })
+  }
+
+  async planGet(input: { planId?: string }): Promise<unknown> {
+    return this.dispatch('plan.get', { planId: input.planId ?? '' })
+  }
+
+  async planSupersede(input: { planId?: string; reason?: string }): Promise<unknown> {
+    return this.dispatch('plan.supersede', { planId: input.planId ?? '', reason: input.reason ?? 'plan superseded' })
   }
 
   async planWrite(input: import('./api-types.js').PlanWriteInput): Promise<{ planId: string; taskIds: string[] }> {
@@ -413,7 +487,7 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
       assetIds: input.assetIds ?? [],
       agent: input.agent ?? { name: '', prompt: '', skills: [], mcp: [], tier: '' },
       priority: input.priority ?? 50,
-    })
+    }, this.nextCallSuffix())
   }
 
   async planApprove(input: { planId?: string }): Promise<unknown> {
@@ -433,7 +507,11 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
   }
 
   async meetingRequest(input: { reason: string; agenda?: string }): Promise<unknown> {
-    return this.dispatch('meeting.convene', { reason: input.reason, agenda: input.agenda ?? '' })
+    return this.dispatch('meeting.convene', { reason: input.reason, agenda: input.agenda ?? '' }, this.nextCallSuffix())
+  }
+
+  async meetingClose(input: { meetingId?: string; decision: string; action?: 'none' | 'reopen' | 'cancel' | 'fail'; taskId?: string }): Promise<unknown> {
+    return this.dispatch('meeting.close', { meetingId: input.meetingId ?? '', decision: input.decision, action: input.action ?? 'none', taskId: input.taskId ?? '' })
   }
 
   async missionClose(input: { report: string; force?: boolean }): Promise<unknown> {
@@ -451,15 +529,21 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
 
   /* ------------------------------------------------------------ qa */
 
-  async qaAccept(input: { taskId?: string; note?: string }): Promise<Task> {
+  async qaAccept(input: { taskId?: string; note?: string }): Promise<{ task: Task; verifiedFindingIds: string[] }> {
     const taskId = input.taskId ?? this.binding.taskId
     if (taskId === null) throw validation('QA 运行没有绑定 Task')
-    return this.dispatch<Task>('task.qaAccept', { taskId, note: input.note ?? '' })
+    return this.dispatch<{ task: Task; verifiedFindingIds: string[] }>('task.qaAccept', { taskId, note: input.note ?? '' })
   }
 
-  async qaReject(input: { taskId?: string; reason: string }): Promise<{ task: Task; rework: Task | null }> {
+  async qaReject(input: { taskId?: string; reason: string; requiredEvidence?: string[]; suggestedRole?: string; recoverableBySameRole?: boolean }): Promise<{ task: Task; rework: Task | null }> {
     const taskId = input.taskId ?? this.binding.taskId
     if (taskId === null) throw validation('QA 运行没有绑定 Task')
-    return this.dispatch('task.qaReject', { taskId, reason: input.reason })
+    return this.dispatch('task.qaReject', {
+      taskId,
+      reason: input.reason,
+      requiredEvidence: input.requiredEvidence ?? [],
+      ...(input.suggestedRole === undefined ? {} : { suggestedRole: input.suggestedRole }),
+      ...(input.recoverableBySameRole === undefined ? {} : { recoverableBySameRole: input.recoverableBySameRole }),
+    })
   }
 }

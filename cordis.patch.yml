@@ -5,15 +5,15 @@
         root: !!js dshHomePath('recon', 'v2')
         maxConcurrentSpecialists: 4
         maxAutomationAgents: 3
-        commandTimeoutMs: 300000
+        commandTimeoutMs: 3600000
         taskLeaseMs: 900000
         agentTimeoutMs:
-          commander: 300000
-          staff: 600000
-          specialist: 1200000
-          qa: 300000
-        maxStepsPerSpecialist: 25
-        maxMinutesPerSpecialist: 30
+          commander: 600000
+          staff: 1200000
+          specialist: 3600000
+          qa: 600000
+        maxStepsPerSpecialist: 100
+        maxMinutesPerSpecialist: 240
         frontierLimit: 200
         boardLimit: 200
         memoryMaxEntries: 8

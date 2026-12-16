@@ -23,12 +23,13 @@ import type {
 import type { ProjectionMessage } from '../../shared/entities.js'
 import type { BootstrapData } from '../../shared/protocol.js'
 import { ApiClient, ApiError, newId } from '../api-client.js'
+import type { AgentAuditResponse, AgentRunTranscriptResponse, ArtifactReadResponse } from '../../shared/audit-types.js'
 import { SseClient } from '../sse-client.js'
 
 export type ConnectionState = 'loading' | 'ready' | 'empty' | 'offline' | 'reconnecting' | 'error'
 export type ViewMode = 'assets' | 'exploration'
 export type DockTab = 'chat' | 'tasks' | 'team'
-export type SettingsTab = 'operator' | 'custom' | 'models' | 'roles' | 'prompts' | 'agents' | 'capability' | 'security' | 'exploration' | 'memory' | 'report' | 'skills' | 'mcp' | 'automation' | 'board' | 'appearance'
+export type SettingsTab = 'operator' | 'custom' | 'models' | 'roles' | 'prompts' | 'agents' | 'capability' | 'wechat' | 'security' | 'exploration' | 'memory' | 'report' | 'skills' | 'mcp' | 'automation' | 'board' | 'appearance'
 
 export interface ViewFilters {
   traceKind: 'all' | 'decision' | 'execution' | 'discovery' | 'qa' | 'exception'
@@ -45,7 +46,6 @@ export interface ViewFilters {
 
 export interface ConfigView {
   revision: number
-  models: Record<string, { provider: string; model: string }>
   modelTiers: Record<string, { label: string; modelRef: string; provider: string; model: string; reasoningEffort: string; maxTokens: number }>
   customModels: Array<{ id: string; name: string; provider: string; keyRef: string; baseURL: string; protocol: string; model: string; reasoning: string; hasKey: boolean; createdAt: number }>
   roleTiers: Record<string, string>
@@ -88,6 +88,10 @@ export interface ConfigView {
     timeoutMs: { commander: number; staff: number; specialist: number; qa: number }
     maxStepsPerSpecialist: number
     maxMinutesPerSpecialist: number
+    maxCommandsPerSpecialist: number
+    maxTokensPerSpecialist: number
+    maxReworkDepth: number
+    maxQaNoConclusionAttempts: number
   }
   security: {
     commandMode: 'sandbox' | 'host'
@@ -96,7 +100,7 @@ export interface ConfigView {
     allowSudoListing: boolean
     extraExecutables: Record<string, string[]>
   }
-  exploration: { frontierLimit: number; autoExpand: boolean; riskCeiling: number }
+  exploration: { frontierLimit: number; autoExpand: boolean; riskCeiling: number; autoApproveRisk: number; parallelBatchMax: number; maxInlineCandidatesPerNode: number; staffReviewEnabled: boolean; staffReviewBatchMax: number }
   memory: { maxEntries: number; maxChars: number }
   report: { titlePrefix: string; footer: string; language: 'zh' | 'en'; includeEvidence: boolean }
   appearance: {
@@ -109,9 +113,11 @@ export interface ConfigView {
     density: 'compact' | 'normal' | 'comfortable'
     traceLimit: number
     followTheme: boolean
+    graphAnimation: 'off' | 'subtle' | 'full'
   }
   agentDefaults: Record<string, unknown>
   capability: import('../../shared/capability-types.js').CapabilitySettings
+  wechat: { enabled: boolean; baseUrl: string; botId: string; ilinkUserId: string; defaultTo: string; projectId: string; lastError: string; boundAt: number; bridgeStatus: string; lastPollAt: number; lastMessageAt: number; lastSendAt: number; helpDeliveredAt: number }
   automation: { rules: AutomationRule[] }
   plugin: Record<string, unknown>
 }
@@ -216,6 +222,8 @@ export class UiStore {
   private readonly sse: SseClient
   private toastTimer: ReturnType<typeof setTimeout> | null = null
   private resyncing = false
+  private initStarted = false
+  private readonly pendingCounts = new Map<string, number>()
   private selectionGeneration = 0
   private disposed = false
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -276,6 +284,8 @@ export class UiStore {
   /* ------------------------------------------------------------------ lifecycle */
 
   async init(): Promise<void> {
+    if (this.initStarted) return
+    this.initStarted = true
     try {
       this.set({ connection: 'loading' })
       const bootstrap = await this.api.bootstrap()
@@ -295,6 +305,7 @@ export class UiStore {
     } catch (error) {
       this.fail(error)
       this.set({ connection: 'error' })
+      this.initStarted = false
     }
   }
 
@@ -420,19 +431,28 @@ export class UiStore {
     const next = applyProjection(this.state, message)
     this.state = { ...next, seq: message.seq }
     for (const listener of this.listeners) listener()
+    const changes = message.payload.changes
+    if ((changes?.removedAssetIds?.length ?? 0) > 0 || ((changes?.assets?.length ?? 0) > 0 && this.state.counts.assets !== this.state.assets.size)) this.scheduleSnapshot(0)
   }
 
   /* ------------------------------------------------------------------- commands */
 
-  private pendingKey(op: string): string {
+  private pendingKey(op: string, payload: unknown): string {
+    const record = typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : {}
+    for (const field of ['id', 'taskId', 'agentId', 'ruleId', 'nodeId', 'edgeId', 'path', 'projectId']) {
+      const value = record[field]
+      if (typeof value === 'string' && value.length > 0) return `${op}:${value}`
+    }
     return op
   }
 
   private async run<T>(op: string, payload: unknown, options: { projectScoped?: boolean; idempotencyKey?: string; silent?: boolean } = {}): Promise<T | null> {
     const projectId = options.projectScoped === false ? null : this.state.projectId
-    const key = this.pendingKey(op)
+    const key = this.pendingKey(op, payload)
     const pending = new Map(this.state.pending)
     pending.set(key, Date.now())
+    if (key !== op) pending.set(op, Date.now())
+    this.pendingCounts.set(op, (this.pendingCounts.get(op) ?? 0) + 1)
     this.set({ pending })
     try {
       const result = await this.api.command<T>(op, projectId, payload, {
@@ -445,19 +465,21 @@ export class UiStore {
     } finally {
       const after = new Map(this.state.pending)
       after.delete(key)
+      const count = Math.max(0, (this.pendingCounts.get(op) ?? 1) - 1)
+      if (count === 0) { this.pendingCounts.delete(op); after.delete(op) } else this.pendingCounts.set(op, count)
       this.set({ pending: after })
     }
   }
 
-  isLoading(op: string): boolean {
-    return this.state.pending.has(this.pendingKey(op))
+  isLoading(op: string, payload?: unknown): boolean {
+    return this.state.pending.has(payload === undefined ? op : this.pendingKey(op, payload))
   }
 
   /* ------------------------------------------------------------------ projects */
 
   async createProject(name: string, scopeText: string): Promise<boolean> {
     const scope = scopeText.split(/[\s,，;；]+/).map((entry) => entry.trim()).filter((entry) => entry.length > 0)
-    const key = this.pendingKey('project.create')
+    const key = this.pendingKey('project.create', {})
     const pending = new Map(this.state.pending)
     pending.set(key, Date.now())
     this.set({ pending })
@@ -518,14 +540,17 @@ export class UiStore {
     if (result !== null) this.toast('info', '截止时间已更新')
   }
 
-  async createTask(input: { title: string; goal: string; acceptance: string; role: string; priority?: number; tier?: string }): Promise<boolean> {
+  async createTask(input: { title: string; goal: string; acceptance: string; role: string; priority?: number; tier?: string; agentName?: string; agentPrompt?: string }): Promise<boolean> {
+    const agent = {
+      name: input.agentName ?? '', prompt: input.agentPrompt ?? '', skills: [], mcp: [], tier: input.tier ?? '',
+    }
     const result = await this.run('task.create', {
       title: input.title,
       goal: input.goal,
       acceptance: input.acceptance,
       role: input.role,
       priority: input.priority ?? 50,
-      ...(input.tier === undefined || input.tier.length === 0 ? {} : { agent: { name: '', prompt: '', skills: [], mcp: [], tier: input.tier } }),
+      ...(input.tier === undefined && (input.agentName ?? '').length === 0 && (input.agentPrompt ?? '').length === 0 ? {} : { agent }),
     })
     return result !== null
   }
@@ -634,11 +659,12 @@ export class UiStore {
 
   /* --------------------------------------------------------------------- chat */
 
-  async sendChat(text: string, tier?: string): Promise<void> {
-    if (text.trim().length === 0) return
+  async sendChat(text: string, tier?: string): Promise<boolean> {
+    if (text.trim().length === 0) return false
     const result = await this.run('chat.send', { text: text.trim(), ...(tier === undefined || tier.length === 0 ? {} : { tier }) })
-    if (result === null) return
+    if (result === null) return false
     this.set({ dockTab: 'chat', dockCollapsed: false })
+    return true
   }
 
   async stopChat(): Promise<void> {
@@ -662,6 +688,18 @@ export class UiStore {
   }
 
   /* ------------------------------------------------------------------ settings */
+
+  async auditAgent(agentId: string): Promise<AgentAuditResponse> {
+    return this.api.read<AgentAuditResponse>('agent.audit', this.state.projectId, { agentId })
+  }
+
+  async auditRunTranscript(runId: string): Promise<AgentRunTranscriptResponse> {
+    return this.api.read<AgentRunTranscriptResponse>('agent.run.transcript', this.state.projectId, { runId })
+  }
+
+  async readArtifact(path: string): Promise<ArtifactReadResponse> {
+    return this.api.read<ArtifactReadResponse>('artifact.read', this.state.projectId, { path })
+  }
 
   async loadConfig(): Promise<void> {
     try {
@@ -693,6 +731,31 @@ export class UiStore {
 
   async readCommandOutput(id: string): Promise<{ path: string; text: string; truncated: boolean } | null> {
     return this.run('command.output', { id })
+  }
+
+  async startWechatLogin(): Promise<{ qrcode: string; image: string } | null> {
+    return this.run('wechat.login.start', {})
+  }
+
+  async pollWechatLogin(qrcode: string, verifyCode = ''): Promise<{ status: string; needVerifyCode?: boolean; bound?: boolean; message?: string } | null> {
+    const result = await this.run<{ status: string; needVerifyCode?: boolean; bound?: boolean; message?: string }>('wechat.login.poll', { qrcode, verifyCode })
+    if (result !== null && result.bound === true) await this.loadConfig()
+    return result
+  }
+
+  async reconnectWechat(): Promise<boolean> {
+    const result = await this.run('wechat.reconnect', {})
+    return result !== null
+  }
+
+  async testWechatHelp(): Promise<{ ok: boolean; error?: string } | null> {
+    return this.run<{ ok: boolean; error?: string }>('wechat.testHelp', {})
+  }
+
+  async logoutWechat(): Promise<boolean> {
+    const result = await this.run('wechat.logout', {})
+    if (result !== null) await this.loadConfig()
+    return result !== null
   }
 
   async applyMcp(): Promise<{ ok: boolean; errors: string[] } | null> {
@@ -858,13 +921,16 @@ export function applyProjection(state: UiState, message: ProjectionMessage): UiS
       next.meetings = [...meetings.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20)
     }
   }
+  const added = <T extends { id: string }>(items: T[] | undefined, map: Map<string, T>): number =>
+    (items ?? []).filter((item) => !map.has(item.id)).length
+  const removed = (ids: string[] | undefined): number => (ids ?? []).length
   next.counts = {
-    assets: next.assets.size,
-    edges: next.edges.size,
-    findings: next.findings.size,
-    commands: next.commands.size,
-    tasks: next.tasks.size,
-    agents: next.agents.size,
+    assets: Math.max(0, state.counts.assets + added(changes?.assets, state.assets) - removed(changes?.removedAssetIds)),
+    edges: Math.max(0, state.counts.edges + added(changes?.edges, state.edges) - removed(changes?.removedEdgeIds)),
+    findings: Math.max(0, state.counts.findings + added(changes?.findings, state.findings) - removed(changes?.removedFindingIds)),
+    commands: Math.max(0, state.counts.commands + added(changes?.commands, state.commands)),
+    tasks: Math.max(0, state.counts.tasks + added(changes?.tasks, state.tasks) - removed(changes?.removedTaskIds)),
+    agents: Math.max(0, state.counts.agents + added(changes?.agents, state.agents)),
   }
   return next
 }

@@ -15,6 +15,7 @@ import { ProjectionHub } from './http/sse.js'
 import { Dispatcher, type DispatcherConsumer } from './bus/dispatcher.js'
 import { CommandBus } from './services/command-bus.js'
 import type { RuntimeHooks, ServiceEnv } from './services/types.js'
+import type { AnyEvent } from './contracts/events.js'
 import { TaskService } from './services/task-service.js'
 import { QaService } from './services/qa-service.js'
 import { PlanService } from './services/plan-service.js'
@@ -28,6 +29,7 @@ import { ExplorationService } from './services/exploration-service.js'
 import { MissionService } from './services/mission-service.js'
 import { ChatService } from './services/chat-service.js'
 import { AutomationService } from './services/automation-service.js'
+import { AgentAuditService } from './services/agent-audit-service.js'
 import { ConfigService } from './services/config-service.js'
 import { RuntimeService } from './services/runtime-service.js'
 import { AgentService } from './services/agent-service.js'
@@ -44,9 +46,11 @@ import { GoalService } from './runtime/goal-service.js'
 import { recoverSession } from './runtime/recovery.js'
 import { rebuildFrontier } from './domain/exploration.js'
 import type { ExplorationEdge } from '../shared/entities.js'
+import { nodeSemanticFingerprint } from './domain/exploration.js'
 import { buildSnapshot } from './services/snapshot.js'
 import { capabilitiesOf } from './contracts/permissions.js'
 import { projectEvent } from './domain/projections.js'
+import { explorationPatch } from './domain/exploration.js'
 import { asAppError } from './contracts/errors.js'
 import { obj, str } from './validation/v.js'
 import type { Capability, UiSnapshot } from '../shared/entities.js'
@@ -62,6 +66,7 @@ export interface ProjectSessionOptions {
   registry: ProjectRegistry
   settings: SettingsStore
   record: ProjectRecord
+  wechat?: import('./wechat/wechat-bridge.js').WeChatBridge
   log: (level: 'info' | 'warn' | 'error', message: string, detail?: Record<string, unknown>) => void
 }
 
@@ -82,9 +87,13 @@ export class ProjectSession {
   private readonly timers: TimerRegistry
   private readonly chat: ChatController
   private readonly goal: GoalService
+  private readonly automation: AutomationService
   private readonly offsets: ConsumerOffsets
   private readonly offEvents: () => void
   private opened = false
+  private candidateReviewInFlight = false
+  private staffPlanningInFlight = false
+  private readonly candidateReviewFailed = new Map<string, string>()
   private disposed = false
 
   constructor(options: ProjectSessionOptions) {
@@ -107,25 +116,34 @@ export class ProjectSession {
     let killCommands: (reason: string) => number = () => 0
     let killAgentCommands: (agentId: string, reason: string) => number = () => 0
     let killTaskCommands: (taskId: string, reason: string) => number = () => 0
+    let kernelRef: RuntimeKernel | null = null
     const hooks: RuntimeHooks = {
-      startCommanderRun: (text, tier) => this.chat.send(text, tier),
+      startCommanderRun: (text, tier, targetUserId) => this.chat.send(text, tier, targetUserId),
       stopCommanderRun: () => this.chat.stop(),
       requestQa: () => this.kernel.schedule(),
-      stopAgent: (agentId, reason) => { killAgentCommands(agentId, reason); void this.kernel.stopAgent(agentId, reason) },
+      stopAgent: (agentId, reason, runId) => { killAgentCommands(agentId, reason); void this.kernel.stopAgent(agentId, reason, runId) },
       requestPlan: (goal) => { void this.requestPlan(goal) },
+      requestCandidateReview: (nodeIds) => this.requestCandidateReview(nodeIds),
+      candidateReviewPending: () => this.candidateReviewInFlight,
       schedule: () => this.kernel.schedule(),
+      activeSpecialistRuns: () => kernelRef?.activeSpecialistRuns() ?? 0,
       abortAllRuns: (reason) => {
         killCommands(reason)
-        this.runner.abortAll(reason)
+        const commanderRun = this.chat.currentRunId()
+        if (commanderRun !== null && this.runner.abortAllExcept !== undefined) this.runner.abortAllExcept(reason, new Set([commanderRun]))
+        else this.runner.abortAll(reason)
       },
       abortTask: (taskId, reason) => { killTaskCommands(taskId, reason); this.kernel.abortTask(taskId, reason) },
       killAllCommands: (reason) => { killCommands(reason) },
+      notifyCommander: (text) => { this.chat.enqueueSystemEvent({ kind: 'generic', text }) },
+      notifyWeChat: (text, targetUserId) => { void options.wechat?.sendToDefault(text, targetUserId) },
     }
     const bus = new CommandBus({
       store: this.store,
       clock: options.clock,
       ids: options.ids,
       settings: () => options.settings.get(),
+      restoreSettings: (value) => options.settings.restore(value),
       onAfterError: (error, op) => log('warn', `after-hook failed for ${op}`, { error: asAppError(error).message }),
     })
     this.bus = bus
@@ -136,6 +154,7 @@ export class ProjectSession {
       ids: options.ids,
       config: options.config,
       settings: options.settings,
+      ...(options.wechat === undefined ? {} : { wechat: options.wechat }),
       ...(options.ctx === undefined ? {} : { ctx: options.ctx }),
       registry: options.registry,
       blobs: this.blobs,
@@ -164,7 +183,8 @@ export class ProjectSession {
     const exploration = new ExplorationService(env)
     const mission = new MissionService(env)
     const chat = new ChatService(env)
-    const automation = new AutomationService(env, tasks)
+    this.automation = new AutomationService(env, tasks)
+    const agentAudit = new AgentAuditService(env)
     const configService = new ConfigService(env)
     const runtime = new RuntimeService(env)
     const agents = new AgentService(env)
@@ -186,7 +206,8 @@ export class ProjectSession {
     exploration.register()
     mission.register()
     chat.register()
-    automation.register()
+    this.automation.register()
+    agentAudit.register()
     configService.register()
     runtime.register()
     agents.register()
@@ -209,6 +230,7 @@ export class ProjectSession {
     const contextBuilder = new ContextBuilder(env)
     const launcher = new RunLauncher(env, runner, contextBuilder, this.services)
     this.kernel = new RuntimeKernel(env, runner, launcher, this.services)
+    kernelRef = this.kernel
     this.timers = new TimerRegistry(env, (record) => this.kernel.handleTimerDue(record))
     this.kernel.attachTimers(this.timers)
     this.chat = new ChatController(env, runner, launcher, chat)
@@ -229,8 +251,9 @@ export class ProjectSession {
         },
       },
       { id: 'scheduler', handle: async (event) => { await this.kernel.onEvent(event) } },
-      { id: 'automation', handle: async (event) => { await automation.handleEvent(event) } },
+      { id: 'automation', handle: async (event) => { await this.automation.handleEvent(event) } },
       { id: 'goal', handle: async (event) => { await this.goal.handleEvent(event) } },
+      { id: 'plan-presenter', handle: async (event) => { await this.handlePlanProposed(event) } },
     ]
     this.offsets = new ConsumerOffsets(this.store.paths.missionDir, options.clock)
     this.dispatcher = new Dispatcher({
@@ -263,17 +286,37 @@ export class ProjectSession {
       })
     })
     await recoverSession(this.env)
+    await this.autoResumeDisposedPause()
     await this.repairEmptyExploration()
     await this.pruneLegacyPresetEdges()
     await this.dispatcher.kick()
     this.timers.resync()
     this.kernel.start()
+    this.automation.start()
     this.opened = true
     this.options.log('info', 'project session opened', {
       projectId: this.projectId,
       missionId: this.missionId,
       seq: this.store.seq,
     })
+  }
+
+  private async autoResumeDisposedPause(): Promise<void> {
+    const state = this.store.state
+    if (state.mission?.status !== 'running') return
+    if (state.runtime.status !== 'paused' || state.runtime.pauseReason !== 'plugin_dispose') return
+    try {
+      await this.bus.dispatch('runtime.resume', {
+        actor: { kind: 'system', id: 'system', name: 'runtime', projectId: this.projectId, missionId: this.missionId },
+        projectId: this.projectId,
+        missionId: this.missionId,
+        payload: {},
+        idempotencyKey: `sys:auto-resume:${state.runtime.generation}`,
+      })
+      this.options.log('info', 'auto-resumed after plugin reload', { projectId: this.projectId })
+    } catch (error) {
+      this.options.log('warn', 'auto-resume after plugin reload failed', { error: asAppError(error).message })
+    }
   }
 
   /** Rebuild task/known edges if a bad migration erased the graph. */
@@ -322,11 +365,9 @@ export class ProjectSession {
       updatedAt: this.options.clock.now(),
     }
     const actor = { kind: 'system' as const, id: 'system', name: 'repair', projectId: this.projectId, missionId: this.missionId }
-    const events: Parameters<MissionStore['append']>[0] = [{
-      type: 'exploration.updated',
-      payload: { exploration: updated },
-      actor,
-    }]
+    const events: Parameters<MissionStore['append']>[0] = [this.store.state.exploration === null
+      ? { type: 'exploration.updated', payload: { exploration: updated }, actor }
+      : { type: 'exploration.patched', payload: { patch: explorationPatch(this.store.state.exploration, updated), baseVersion: this.store.state.exploration.version ?? 0 }, actor }]
     for (const task of this.store.state.tasks.values()) {
       if (task.explorationEdgeId !== null) continue
       const edge = edges.find((candidate) => candidate.to === `n_task_${task.id}`)
@@ -362,11 +403,10 @@ export class ProjectSession {
       frontier: rebuildFrontier(edges, activeIds, this.options.config.frontierLimit),
       updatedAt: this.options.clock.now(),
     }
-    await this.store.append([{
-      type: 'exploration.updated',
-      payload: { exploration: updated },
-      actor: { kind: 'system', id: 'system', name: 'system', projectId: this.projectId, missionId: this.missionId },
-    }])
+    const actor = { kind: 'system' as const, id: 'system', name: 'system', projectId: this.projectId, missionId: this.missionId }
+    await this.store.append([this.store.state.exploration === null
+      ? { type: 'exploration.updated', payload: { exploration: updated }, actor }
+      : { type: 'exploration.patched', payload: { patch: explorationPatch(this.store.state.exploration, updated), baseVersion: this.store.state.exploration.version ?? 0 }, actor }])
   }
 
   /** Projections for events after `lastSeq`, used to replay a reconnecting SSE client. */
@@ -399,15 +439,134 @@ export class ProjectSession {
     })
   }
 
+  private async handlePlanProposed(event: AnyEvent): Promise<void> {
+    if (event.type !== 'plan.proposed') return
+    const plan = event.payload.plan
+    if (plan.status !== 'proposed') return
+    if (plan.presentedAt !== null && plan.presentedAt !== undefined) return
+    const phaseLines = plan.phases.map((phase, index) => `${index + 1}. ${phase.title}：${phase.intent}`).join('\n')
+    const taskLines = plan.taskIds.map((id, index) => {
+      const task = this.store.state.tasks.get(id)
+      if (task === undefined) return `${index + 1}. ${id}（Task 尚未投影）`
+      return `${index + 1}. ${task.title}（${task.role}）\n   依赖：${task.dependsOn.length === 0 ? '无' : task.dependsOn.join(', ')}\n   验收：${task.acceptance.slice(0, 300)}`
+    }).join('\n')
+    const text = [
+      '事件：参谋已提交计划，等待人类批准。',
+      `计划 ID：${plan.id}`,
+      `计划摘要：${plan.summary}`,
+      '',
+      '阶段：',
+      phaseLines || '（无）',
+      '',
+      'Task：',
+      taskLines || '（无）',
+      '',
+      `假设：${plan.assumptions.length === 0 ? '（无）' : plan.assumptions.join('；')}`,
+      `风险：${plan.risks.length === 0 ? '（无）' : plan.risks.join('；')}`,
+      '',
+      '请调用 venery_plan_get 获取完整计划，并向人类：',
+      '1. 概述计划思路；',
+      '2. 列出 Task 与依赖/并行关系；',
+      '3. 展示风险和假设；',
+      '4. 展示关键验收点；',
+      '5. 明确询问人类：回复“批准计划/开始执行”或提出调整；',
+      '6. 不要调用 venery_request_plan，不要自行批准。',
+    ].join('\n')
+    this.chat.enqueueSystemEvent({ kind: 'plan-proposed', dedupeKey: `plan:${plan.id}`, text })
+    await this.bus.dispatch('plan.presented', {
+      actor: { kind: 'system', id: 'system', name: 'system', projectId: this.projectId, missionId: this.missionId },
+      projectId: this.projectId,
+      missionId: this.missionId,
+      payload: { planId: plan.id, presentedAt: this.env.clock.now() },
+      idempotencyKey: `plan-presented:${plan.id}`,
+    }).catch(() => undefined)
+  }
+
+  requestCandidateReview(nodeIds: string[]): boolean {
+    if (this.candidateReviewInFlight || this.staffPlanningInFlight) return false
+    if (!this.env.settings.get().exploration.staffReviewEnabled) return false
+    const exploration = this.store.state.exploration
+    if (exploration === null) return false
+    const staff = [...this.store.state.agents.values()].find((agent) => agent.role === 'staff' && agent.core)
+    if (staff === undefined || staff.status !== 'idle') return false
+    const candidates = nodeIds
+      .map((id) => exploration.nodes.find((node) => node.id === id))
+      .filter((node): node is NonNullable<typeof node> => node !== undefined)
+      .filter((node) => node.staffReviewHash !== nodeSemanticFingerprint(node))
+      .filter((node) => this.candidateReviewFailed.get(node.id) !== nodeSemanticFingerprint(node))
+    const batch = candidates.slice(0, Math.max(1, this.env.settings.get().exploration.staffReviewBatchMax))
+    if (batch.length === 0) return false
+    const context = batch.map((node) => {
+      const actions = exploration.edges
+        .filter((edge) => edge.from === node.id && edge.kind === 'action')
+        .map((edge) => ({ action: edge.action, status: edge.status, origin: edge.origin ?? 'legacy' }))
+      return {
+        node: {
+          id: node.id,
+          kind: node.kind,
+          value: node.value,
+          label: node.label,
+          assetKind: node.assetKind,
+          tags: node.tags ?? [],
+          tech: node.tech ?? [],
+          findingType: node.findingType,
+          findingSeverity: node.findingSeverity,
+          findingEndpoint: node.findingEndpoint,
+          findingCommandCount: node.findingCommandCount,
+        },
+        existingActions: actions,
+      }
+    })
+    const instruction = [
+      '## 候选动作评审任务',
+      '你是参谋。请只针对下面这些目标生成候选动作，不要做扫描，不要创建 Task，不要修改计划。',
+      '对每个目标调用一次 venery_candidate_propose：',
+      '- 只提交该目标事实支持的针对性动作；不要套用与目标无关的模板。',
+      '- 风险、成本、信息增益、置信度要针对当前目标动态判断。',
+      '- 每个目标最多 5 个动作；没有合理动作也必须调用工具，actions 传空数组并在 rationale 说明。',
+      '- 动作代码可用通用自定义名称；不要复用明显不适用于该目标的已有动作。',
+      `- Mission 范围：${JSON.stringify(this.store.state.mission?.scope ?? [])}`,
+      `目标上下文：${JSON.stringify(context, null, 2)}`,
+    ].join('\n')
+    const runId = this.options.ids.run()
+    const launcher = new RunLauncher(this.env, this.runner, new ContextBuilder(this.env), this.services)
+    this.candidateReviewInFlight = true
+    const batchIds = batch.map((node) => node.id)
+    const hashes = new Map(batch.map((node) => [node.id, nodeSemanticFingerprint(node)]))
+    const launched = launcher.launch({ runId, agent: staff, role: 'staff', taskId: null, instruction })
+    void launched.promise.then((outcome) => {
+      if (outcome.status !== 'completed') {
+        this.options.log('warn', 'staff candidate review failed', { error: outcome.error ?? outcome.status, runId: outcome.runId })
+      }
+    }).catch((error: unknown) => {
+      this.options.log('warn', 'staff candidate review run failed', { error: asAppError(error).message })
+    }).finally(() => {
+      const current = this.store.state.exploration
+      for (const nodeId of batchIds) {
+        const node = current?.nodes.find((candidate) => candidate.id === nodeId)
+        const expected = hashes.get(nodeId)
+        if (node !== undefined && expected !== undefined && node.staffReviewHash !== expected) {
+          this.candidateReviewFailed.set(nodeId, expected)
+        } else {
+          this.candidateReviewFailed.delete(nodeId)
+        }
+      }
+      this.candidateReviewInFlight = false
+      this.kernel.schedule()
+    })
+    return true
+  }
+
   async requestPlan(goal: string): Promise<void> {
     const staff = [...this.store.state.agents.values()].find((agent) => agent.role === 'staff' && agent.core)
     if (staff === undefined) return
-    if (staff.status !== 'idle') {
+    if (staff.status !== 'idle' || this.staffPlanningInFlight || this.candidateReviewInFlight) {
       await this.services.board.postSystem({
         kind: 'blocker',
         summary: '参谋正在执行其他规划，请稍后再试',
         detail: `规划目标：${goal}`,
       }).catch(() => undefined)
+      this.chat.enqueueSystemEvent({ kind: 'staff-failed', dedupeKey: `staff-busy:${goal}`, text: `参谋正在执行其他规划，无法接收本次规划请求。目标：${goal}` })
       return
     }
     const runId = this.options.ids.run()
@@ -418,6 +577,7 @@ export class ProjectSession {
       '不要创建与计划重复的 Task，不要执行扫描，不要验收。',
     ].join('\n')
     const launcher = new RunLauncher(this.env, this.runner, new ContextBuilder(this.env), this.services)
+    this.staffPlanningInFlight = true
     const launched = launcher.launch({ runId, agent: staff, role: 'staff', taskId: null, instruction })
     void launched.promise.then(async (outcome) => {
       if (outcome.status !== 'completed' || this.store.state.mission?.planId === null) {
@@ -426,10 +586,14 @@ export class ProjectSession {
           summary: '参谋未产出计划',
           detail: `目标：${goal}\n结果：${outcome.status}${outcome.error === undefined ? '' : `（${outcome.error}）`}`,
         }).catch(() => undefined)
+        this.chat.enqueueSystemEvent({ kind: 'staff-failed', dedupeKey: `staff-failed:${goal}:${outcome.runId}`, text: `参谋未产出计划。目标：${goal}；结果：${outcome.status}${outcome.error === undefined ? '' : `（${outcome.error}）`}` })
       }
       this.kernel.schedule()
     }).catch((error: unknown) => {
       this.options.log('warn', 'staff plan run failed', { error: asAppError(error).message })
+    }).finally(() => {
+      this.staffPlanningInFlight = false
+      this.kernel.schedule()
     })
   }
 
@@ -455,10 +619,28 @@ export class ProjectSession {
     }
   }
 
+  async receiveHumanMessage(text: string, messageId: string, userId = ''): Promise<boolean> {
+    if (this.disposed) return false
+    try {
+      await this.bus.dispatch('chat.send', {
+        actor: { kind: 'human', id: 'wechat', name: '微信', projectId: this.projectId, missionId: this.missionId },
+        projectId: this.projectId,
+        missionId: this.missionId,
+        payload: { text, ...(userId.length === 0 ? {} : { sourceUserId: userId }) },
+        idempotencyKey: `wechat:${messageId}`,
+      })
+      return true
+    } catch (error) {
+      this.options.log('warn', 'wechat message rejected', { error: asAppError(error).message })
+      return false
+    }
+  }
+
   async dispose(): Promise<void> {
     if (this.disposed) return
     await this.pauseForDispose()
     this.disposed = true
+    this.automation?.dispose()
     this.chat.dispose()
     this.runner.abortAll('dispose')
     this.runner.dispose()

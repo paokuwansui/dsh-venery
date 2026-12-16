@@ -11,6 +11,7 @@ const SendSchema = obj({
   text: str({ min: 1, max: 8000 }),
   screenshotPaths: str({ max: 2000 }).default(''),
   tier: str({ max: 40 }).default(''),
+  sourceUserId: str({ max: 200 }).default(''),
 })
 
 const StopSchema = obj({ runId: str({ max: 120 }).default('') })
@@ -53,7 +54,7 @@ export class ChatService {
           data: message,
           events: [{ type: 'chat.message', payload: { message }, actor: ctx.actor }],
           after: async () => {
-            this.env.hooks.startCommanderRun(ctx.payload.text, ctx.payload.tier)
+            this.env.hooks.startCommanderRun(ctx.payload.text, ctx.payload.tier, ctx.payload.sourceUserId)
           },
         }
       },

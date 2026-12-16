@@ -7,6 +7,7 @@ import type { DisplayKind, EntityDisplay } from '../display.js'
 import { fullTime, humanTime, resolveEntity } from '../display.js'
 import { ASSET_KIND_LABEL, ROLE_LABEL, TASK_STATUS_LABEL, TRACE_KIND_LABEL, roleLabel } from '../labels.js'
 import { Button } from './ui.js'
+import { agentRoleDisplayLabel } from '../specialist-display.js'
 
 interface Props { state: UiState; store: UiStore; t: Translator }
 
@@ -236,7 +237,7 @@ function AgentDetail({ state, store, id }: { state: UiState; store: UiStore; id:
   const current = agent.currentTaskId === null ? undefined : state.tasks.get(agent.currentTaskId)
   const last = agent.lastTaskId === null ? undefined : state.tasks.get(agent.lastTaskId)
   return h('div', null,
-    h('section', { className: 'v-detail-section' }, h('h4', null, '职责'), h('p', { className: 'v-detail-para' }, `${roleLabel(agent.role)} · ${agent.skills.length > 0 ? agent.skills.join('、') : '未配置技能'}`)),
+    h('section', { className: 'v-detail-section' }, h('h4', null, '职责'), h('p', { className: 'v-detail-para' }, `${agentRoleDisplayLabel(state, agent)} · ${agent.skills.length > 0 ? agent.skills.join('、') : '未配置技能'}`)),
     h('section', { className: 'v-detail-section' }, h('h4', null, '当前任务'), h('p', null, current?.title ?? '当前没有任务')),
     last === undefined ? null : h('section', { className: 'v-detail-section' }, h('h4', null, '上一任务'), h('p', null, last.title)),
     h('section', { className: 'v-detail-section' }, h('h4', null, '模型档位'), h('p', null, agent.modelTier || '跟随角色档位')),
@@ -292,7 +293,7 @@ function EdgeDetail({ state, store, id }: { state: UiState; store: UiStore; id: 
         h('dt', null, '信息收益'), h('dd', null, `${edge.infoGain}/5`),
         h('dt', null, '置信度'), h('dd', null, `${Math.round(edge.confidence * 100)}%`))),
     h('section', { className: 'v-detail-section' }, h('h4', null, '关联任务'),
-      task === undefined ? h('p', { className: 'v-muted' }, '尚未派发任务。可点击画布上的“派 Task”创建任务。') : h(Ref, { state, store, kind: 'task', id: task.id })),
+      task === undefined ? h('p', { className: 'v-muted' }, '尚未派发任务。') : h(Ref, { state, store, kind: 'task', id: task.id })),
     h('section', { className: 'v-detail-section' }, h('h4', null, '执行证据'),
       edge.commandIds.length === 0 ? h('p', { className: 'v-muted' }, '还没有执行记录。') : h('div', { className: 'v-entity-refs' },
         edge.commandIds.map((commandId) => h(Ref, { key: commandId, state, store, kind: 'command', id: commandId })))),

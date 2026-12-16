@@ -47,11 +47,13 @@ export function RightPanel({ state, store, t }: RightPanelProps): ReactNode {
       dragRef.current = null
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
-  return h('aside', { className: 'v-panel v-right', 'aria-label': t('findings.title') },
+  return h('aside', { className: 'v-panel v-right', 'aria-label': '漏洞与看板' },
     h('div', { className: 'v-right-split' },
       h('div', { className: 'v-right-section', style: { height: `${top}%` } }, h(FindingsPanel, { state, store, t })),
       h('div', {

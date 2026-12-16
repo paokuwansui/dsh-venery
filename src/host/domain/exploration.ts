@@ -15,6 +15,7 @@ import type {
   Exploration,
   ExplorationEdge,
   ExplorationNode,
+  ExplorationPatch,
   ExplorationNodeKind,
   Finding,
   Severity,
@@ -50,6 +51,8 @@ export const ACTION_CATALOG: readonly ActionDefinition[] = Object.freeze([
   { action: 'reproduce', label: '复现验证', nodes: ['finding'], role: 'exploit', cost: 2, risk: 1, infoGain: 2, confidence: 0.7 },
   { action: 'js_audit', label: 'JS 静态审计', nodes: ['url', 'tech'], role: 'reverse', cost: 2, risk: 0, infoGain: 3, confidence: 0.5 },
   { action: 'sample_audit', label: '样本/流量审计', nodes: ['service', 'tech'], role: 'reverse', cost: 2, risk: 0, infoGain: 2, confidence: 0.55 },
+  { action: 'runtime_config_audit', label: '运行时配置审计', nodes: ['tech', 'service'], role: 'vuln', cost: 2, risk: 1, infoGain: 4, confidence: 0.7 },
+  { action: 'socket_permission_audit', label: 'Socket 权限审计', nodes: ['endpoint'], role: 'privesc', cost: 2, risk: 3, infoGain: 5, confidence: 0.75 },
   { action: 'local_enum', label: '本地环境枚举', nodes: ['service', 'ip'], role: 'privesc', cost: 2, risk: 1, infoGain: 3, confidence: 0.6 },
   { action: 'privesc_check', label: '本地提权检查', nodes: ['service', 'ip'], role: 'privesc', cost: 3, risk: 3, infoGain: 2, confidence: 0.45 },
   { action: 'trust_map', label: '信任关系测绘', nodes: ['service', 'ip'], role: 'lateral', cost: 2, risk: 1, infoGain: 3, confidence: 0.5 },
@@ -82,6 +85,208 @@ export function computeUtility(input: { cost: number; risk: number; infoGain: nu
     1.0 * (input.cost / 5) -
     1.2 * (input.risk / 5)
   )
+}
+
+/** Dynamic metrics for one action on one target; never a single static template. */
+export interface ActionMetrics {
+  cost: number
+  risk: number
+  infoGain: number
+  confidence: number
+}
+
+interface TargetProfile {
+  text: string
+  tags: Set<string>
+  runtime: boolean
+  localSocket: boolean
+  js: boolean
+  traffic: boolean
+  sample: boolean
+  http: boolean
+  hostAsset: boolean
+  trust: boolean
+  versioned: boolean
+  findingSeverity: number
+  findingCommandCount: number
+}
+
+const FINDING_SEVERITY_RANK: Record<string, number> = { info: 1, low: 2, medium: 3, high: 4, critical: 5 }
+
+function targetProfile(node: ExplorationNode): TargetProfile {
+  const tags = new Set((node.tags ?? []).map((tag) => tag.toLowerCase()))
+  const tech = new Set((node.tech ?? []).map((item) => item.toLowerCase()))
+  const text = [node.value, node.label, node.assetKind ?? '', node.findingType ?? '', node.findingEndpoint ?? '', ...tags, ...tech].join(' ').toLowerCase()
+  const urlLike = /^[a-z][a-z0-9+.-]*:\/\//i.test(node.value)
+  const hostAsset = node.assetKind === 'asset' || (node.kind === 'url' && !urlLike && !node.value.includes('/') && /(?:localhost|host|baseline|kali|本机|主机)/i.test(text))
+  const localSocket = node.kind === 'endpoint' && /\.sock$/i.test(node.value)
+  const js = /(?:^|[^a-z0-9])(?:javascript|node\.js|nodejs|webpack|vue|react|angular|jquery|frontend|browser|v8)(?:$|[^a-z0-9])|\.js\b|(?:^|[^a-z0-9])js(?:$|[^a-z0-9])/.test(text)
+  const traffic = /\b(?:pcap|traffic|packet|packets|flow|flows|capture|captures|wireshark|tcpdump|netflow)\b/.test(text)
+  const sample = tags.has('sample') || tags.has('malware') || tags.has('payload') || /\b(?:sample|samples|malware|payload)\b/.test(text)
+  const runtime = tags.has('installed') || tags.has('runtime') || tags.has('service') || /\bservice active\b/.test(text)
+  const trust = tags.has('credential') || tags.has('credentials') || tags.has('trust') || tags.has('token') || tags.has('session') || /\b(?:credential|credentials|trust|session|password|ssh-key|api[-_ ]?key)\b/.test(text)
+  const webPort = /(?:^|:)(?:80|443|3000|3080|3081|5000|8000|8008|8080|8081|8443|8888|9000|9090)(?:\D|$)/.test(node.value)
+  const http = (node.kind === 'url' && !hostAsset) || ((node.kind === 'service' || node.kind === 'endpoint') && !localSocket && (webPort || tags.has('http') || tags.has('https') || tags.has('web') || /\b(?:http|https|nginx|apache)\b/.test(text)))
+  return {
+    text, tags, runtime, localSocket, js, traffic, sample, http, hostAsset, trust,
+    versioned: /\d+\.\d+/.test(text),
+    findingSeverity: FINDING_SEVERITY_RANK[node.findingSeverity ?? 'medium'] ?? 3,
+    findingCommandCount: node.findingCommandCount ?? 0,
+  }
+}
+
+/** Server-side candidate applicability. Action catalog is a vocabulary, not an automatic grant. */
+export function isActionApplicable(node: ExplorationNode, action: string): boolean {
+  return applicableActionsFor(node).some((definition) => definition.action === action)
+}
+
+export function applicableActionsFor(node: ExplorationNode): ActionDefinition[] {
+  const profile = targetProfile(node)
+  const names = new Set<string>()
+  if (node.kind === 'finding') {
+    names.add('evidence_report')
+    if (profile.findingSeverity >= 3) names.add('reproduce')
+    const exploitish = /\b(?:rce|command|injection|deserial|ssrf|xxe|upload|auth|privesc|escape)\b/.test(profile.text)
+    if (profile.findingSeverity >= 4 || (profile.findingSeverity >= 3 && exploitish)) {
+      names.add('exploit_verify')
+      names.add('impact_validate')
+    }
+  } else if (profile.hostAsset) {
+    names.add('local_enum')
+    names.add('privesc_check')
+  } else if (profile.localSocket) {
+    names.add('socket_permission_audit')
+    // A local socket is not an HTTP endpoint; do not fabricate HTTP checks.
+  } else if (node.kind === 'domain') {
+    names.add('resolve_dns')
+    names.add('subdomain_enum')
+    names.add('port_scan')
+  } else if (node.kind === 'ip' || node.kind === 'cidr') {
+    names.add('port_scan')
+  } else if (node.kind === 'service') {
+    names.add('tech_fingerprint')
+    names.add('cve_lookup')
+    if (profile.http) names.add('http_probe')
+    if (profile.traffic || profile.sample) names.add('sample_audit')
+    if (profile.runtime) names.add('runtime_config_audit')
+    if (profile.trust) {
+      names.add('trust_map')
+      names.add('lateral_verify')
+      names.add('cred_reuse')
+    }
+  } else if (node.kind === 'url') {
+    names.add('http_probe')
+    names.add('dir_scan')
+    names.add('js_extract')
+    names.add('vuln_verify')
+    if (profile.js) names.add('js_audit')
+  } else if (node.kind === 'endpoint') {
+    names.add('auth_check')
+    names.add('param_check')
+    names.add('vuln_verify')
+  } else if (node.kind === 'tech') {
+    names.add('cve_lookup')
+    if (profile.js) names.add('js_audit')
+    if (profile.traffic || profile.sample) names.add('sample_audit')
+    if (profile.runtime) names.add('runtime_config_audit')
+  }
+  return ACTION_CATALOG.filter((definition) => names.has(definition.action))
+}
+
+export function actionMetricsFor(node: ExplorationNode, action: string): ActionMetrics {
+  const base = actionDefinition(action)
+  if (base === undefined) return { cost: 2, risk: 1, infoGain: 1, confidence: 0.5 }
+  const profile = targetProfile(node)
+  const metrics = { cost: base.cost, risk: base.risk, infoGain: base.infoGain, confidence: base.confidence }
+  switch (action) {
+    case 'runtime_config_audit':
+      return { cost: 2, risk: profile.tags.has('installed') ? 2 : 1, infoGain: profile.versioned ? 4 : 3, confidence: profile.versioned ? 0.82 : 0.65 }
+    case 'socket_permission_audit':
+      return { cost: 2, risk: profile.tags.has('local-socket') ? 3 : 4, infoGain: 5, confidence: 0.85 }
+    case 'js_audit':
+      return { cost: 2, risk: node.kind === 'url' ? 1 : 0, infoGain: 3, confidence: profile.js ? 0.65 : 0.5 }
+    case 'sample_audit':
+      return { cost: 2, risk: 1, infoGain: profile.traffic ? 3 : 2, confidence: profile.traffic ? 0.75 : 0.55 }
+    case 'cve_lookup':
+      return { cost: 2, risk: 1, infoGain: 3, confidence: profile.versioned ? 0.7 : 0.45 }
+    case 'http_probe':
+      return { cost: 1, risk: 1, infoGain: 3, confidence: profile.http ? 0.78 : 0.4 }
+    case 'dir_scan':
+      return { cost: 2, risk: 1, infoGain: 3, confidence: 0.55 }
+    case 'js_extract':
+      return { cost: 2, risk: 1, infoGain: 4, confidence: 0.6 }
+    case 'auth_check':
+    case 'param_check':
+      return { cost: 2, risk: 2, infoGain: 3, confidence: 0.45 }
+    case 'vuln_verify':
+      return { cost: 3, risk: 3, infoGain: 3, confidence: 0.4 }
+    case 'local_enum':
+      return { cost: 2, risk: 1, infoGain: 3, confidence: 0.75 }
+    case 'privesc_check':
+      return { cost: 3, risk: 3, infoGain: 3, confidence: 0.5 }
+    case 'trust_map':
+      return { cost: 2, risk: 2, infoGain: 3, confidence: 0.65 }
+    case 'lateral_verify':
+      return { cost: 3, risk: 4, infoGain: 2, confidence: 0.45 }
+    case 'cred_reuse':
+      return { cost: 3, risk: 4, infoGain: 2, confidence: 0.4 }
+    case 'exploit_verify':
+      return { cost: 3, risk: profile.findingSeverity >= 5 ? 5 : 4, infoGain: 3, confidence: profile.findingCommandCount > 0 ? 0.55 : 0.35 }
+    case 'impact_validate':
+      return { cost: 3, risk: 3, infoGain: 3, confidence: profile.findingCommandCount > 0 ? 0.55 : 0.4 }
+    case 'reproduce':
+      return { cost: 2, risk: profile.findingSeverity >= 4 ? 2 : 1, infoGain: 2, confidence: profile.findingCommandCount > 0 ? 0.85 : 0.5 }
+    case 'evidence_report':
+      return { cost: 1, risk: 0, infoGain: 1, confidence: 0.9 }
+    default:
+      return metrics
+  }
+}
+
+/** Stable fingerprint of everything that should cause staff to re-review a target. */
+export function nodeSemanticFingerprint(node: ExplorationNode): string {
+  return hashId(JSON.stringify({
+    kind: node.kind,
+    value: node.value,
+    label: node.label,
+    assetKind: node.assetKind ?? '',
+    tags: [...(node.tags ?? [])].sort(),
+    tech: [...(node.tech ?? [])].sort(),
+    findingType: node.findingType ?? '',
+    findingSeverity: node.findingSeverity ?? '',
+    findingEndpoint: node.findingEndpoint ?? '',
+    findingCommandCount: node.findingCommandCount ?? 0,
+  }))
+}
+
+/** Whether candidate generation may target this node at all. */
+export function candidateTargetAllowed(node: ExplorationNode, scope: string[]): boolean {
+  if (node.status !== 'known' || node.kind === 'root' || node.kind === 'task') return false
+  const profile = targetProfile(node)
+  if (SCOPE_KINDS.has(node.kind) && !scopeAllowsValue(node.value, scope) && !profile.hostAsset && !profile.localSocket) return false
+  return true
+}
+
+/** Whether a target is complex/unknown/high-risk enough for staff to supplement it. */
+export function staffReviewRecommended(node: ExplorationNode): boolean {
+  if (node.kind === 'finding') return true
+  if (node.kind === 'tech' || node.kind === 'service') return true
+  const profile = targetProfile(node)
+  if (profile.hostAsset) return true
+  const actions = applicableActionsFor(node)
+  if (actions.length === 0) return true
+  return actions.some((definition) => actionMetricsFor(node, definition.action).risk >= 4)
+}
+
+/** Drop already-generated candidates that no longer match their target's semantics. */
+export function pruneInapplicableCandidateEdges(exploration: Exploration): Exploration {
+  const nodes = new Map(exploration.nodes.map((node) => [node.id, node]))
+  const edges = exploration.edges.filter((edge) => {
+    if (edge.kind !== 'action' || edge.status !== 'candidate' || edge.origin === 'staff') return true
+    const node = nodes.get(edge.from)
+    return node === undefined || isActionApplicable(node, edge.action)
+  })
+  return edges.length === exploration.edges.length ? exploration : { ...exploration, edges }
 }
 
 /** Strict total order: utility desc, risk asc, cost asc, createdAt asc, edgeId asc. */
@@ -159,19 +364,20 @@ export interface CandidateInput {
 export function generateCandidates(input: CandidateInput): ExplorationEdge[] {
   const { exploration, scope, now, limit } = input
   const existing = new Set(exploration.edges.map((edge) => candidateKey(edge.from, edge.action)))
-  const nodeById = new Map(exploration.nodes.map((node) => [node.id, node]))
   const created: ExplorationEdge[] = []
   for (const node of exploration.nodes) {
     if (node.status !== 'known') continue
     if (node.kind === 'root' || node.kind === 'task') continue
     if (created.length >= limit * 4) break
-    if (SCOPE_KINDS.has(node.kind) && !scopeAllowsValue(node.value, scope)) continue
-    for (const definition of actionsFor(node.kind)) {
+    if (!candidateTargetAllowed(node, scope)) continue
+    for (const definition of applicableActionsFor(node)) {
       if (input.maxRisk !== undefined && definition.risk > input.maxRisk) continue
       const key = candidateKey(node.id, definition.action)
       if (existing.has(key)) continue
       existing.add(key)
-      const utility = computeUtility(definition)
+      const metrics = actionMetricsFor(node, definition.action)
+      if (input.maxRisk !== undefined && metrics.risk > input.maxRisk) continue
+      const utility = computeUtility(metrics)
       created.push({
         id: `x_${hashId(`${node.id}|${definition.action}`)}`,
         from: node.id,
@@ -181,35 +387,40 @@ export function generateCandidates(input: CandidateInput): ExplorationEdge[] {
         role: definition.role,
         kind: 'action',
         status: 'candidate',
-        cost: definition.cost,
-        risk: definition.risk,
-        infoGain: definition.infoGain,
-        confidence: definition.confidence,
+        cost: metrics.cost,
+        risk: metrics.risk,
+        infoGain: metrics.infoGain,
+        confidence: metrics.confidence,
         utility: Number(utility.toFixed(6)),
         commandIds: [],
         note: '',
+        origin: 'rule',
         createdAt: now,
         updatedAt: now,
       })
     }
-    if (!nodeById.has(node.id)) continue
   }
   return created
 }
 
 /** Rebuild the executable frontier: candidates only, sorted, capped. */
-export function rebuildFrontier(edges: ExplorationEdge[], activeEdgeIds: ReadonlySet<EdgeId>, limit: number): EdgeId[] {
+export function rebuildFrontier(edges: ExplorationEdge[], activeEdgeIds: ReadonlySet<EdgeId>, limit: number, maxRisk = 5): EdgeId[] {
   return edges
-    .filter((edge) => edge.status === 'candidate' && !activeEdgeIds.has(edge.id))
+    .filter((edge) => edge.status === 'candidate' && !activeEdgeIds.has(edge.id) && edge.risk <= maxRisk)
     .sort(compareEdges)
     .slice(0, limit)
     .map((edge) => edge.id)
 }
 
-export function selectNextEdge(exploration: Exploration): ExplorationEdge | null {
+export function selectNextEdge(exploration: Exploration, maxRisk = 5): ExplorationEdge | null {
   const frontier = new Set(exploration.frontier)
+  const nodes = new Map(exploration.nodes.map((node) => [node.id, node]))
   const edge = exploration.edges
-    .filter((candidate) => frontier.has(candidate.id) && candidate.status === 'candidate')
+    .filter((candidate) => frontier.has(candidate.id) && candidate.status === 'candidate' && candidate.risk <= maxRisk)
+    .filter((candidate) => {
+      const node = nodes.get(candidate.from)
+      return node === undefined || candidate.kind !== 'action' || candidate.origin === 'staff' || isActionApplicable(node, candidate.action)
+    })
     .sort(compareEdges)[0]
   return edge ?? null
 }
@@ -313,6 +524,29 @@ const NODE_KIND_BY_ASSET: Record<AssetKind, ExplorationNodeKind> = {
 export function upsertAssetNode(exploration: Exploration, asset: Asset, now: EpochMs): Exploration {
   const id = explorationNodeIdForAsset(asset.id)
   const kind = NODE_KIND_BY_ASSET[asset.kind]
+  const metadata = {
+    value: asset.value,
+    label: asset.label.length > 0 ? asset.label : asset.value,
+    assetKind: asset.kind,
+    tags: [...(asset.tags ?? [])],
+    tech: [...(asset.tech ?? [])],
+  }
+  const existing = exploration.nodes.find((node) => node.id === id)
+  if (existing !== undefined) {
+    const same = existing.kind === kind
+      && existing.value === metadata.value
+      && existing.label === metadata.label
+      && existing.assetId === asset.id
+      && existing.assetKind === metadata.assetKind
+      && JSON.stringify(existing.tags ?? []) === JSON.stringify(metadata.tags)
+      && JSON.stringify(existing.tech ?? []) === JSON.stringify(metadata.tech)
+    if (same) return exploration
+    return {
+      ...exploration,
+      nodes: exploration.nodes.map((node) => node.id === id ? { ...node, ...metadata, assetId: asset.id, kind } : node),
+      updatedAt: now,
+    }
+  }
   // The project root is created before the root asset; never create a second root card
   // when the asset refresh sees that same root asset again.
   if (kind === 'root') {
@@ -321,17 +555,15 @@ export function upsertAssetNode(exploration: Exploration, asset: Asset, now: Epo
       if (root.assetId === asset.id) return exploration
       return {
         ...exploration,
-        nodes: exploration.nodes.map((node) => node.id === root.id ? { ...node, assetId: asset.id } : node),
+        nodes: exploration.nodes.map((node) => node.id === root.id ? { ...node, ...metadata, assetId: asset.id, kind } : node),
         updatedAt: now,
       }
     }
   }
-  if (exploration.nodes.some((node) => node.id === id)) return exploration
   const node: ExplorationNode = {
     id,
     kind,
-    value: asset.value,
-    label: asset.label.length > 0 ? asset.label : asset.value,
+    ...metadata,
     status: 'known',
     assetId: asset.id,
     createdAt: now,
@@ -435,4 +667,33 @@ export function hashId(value: string): string {
     h2 = Math.imul(h2 + code, 0x85ebca6b) >>> 0
   }
   return `${h1.toString(36)}${h2.toString(36)}`.slice(0, 12)
+}
+
+
+/** Compute a compact delta between two exploration snapshots. */
+export function explorationPatch(previous: Exploration | null, next: Exploration): ExplorationPatch {
+  if (previous === null) {
+    return { nodes: next.nodes, edges: next.edges, frontier: next.frontier, cursor: next.cursor, bestPath: next.bestPath, deadEnds: next.deadEnds, budget: next.budget, termination: next.termination, goal: next.goal, updatedAt: next.updatedAt }
+  }
+  const patch: ExplorationPatch = { updatedAt: next.updatedAt }
+  const prevNodes = new Map(previous.nodes.map((node) => [node.id, node]))
+  const nodes = next.nodes.filter((node) => JSON.stringify(prevNodes.get(node.id)) !== JSON.stringify(node))
+  const nextNodeIds = new Set(next.nodes.map((node) => node.id))
+  const removedNodeIds = previous.nodes.filter((node) => !nextNodeIds.has(node.id)).map((node) => node.id)
+  if (nodes.length > 0) patch.nodes = nodes
+  if (removedNodeIds.length > 0) patch.removedNodeIds = removedNodeIds
+  const prevEdges = new Map(previous.edges.map((edge) => [edge.id, edge]))
+  const edges = next.edges.filter((edge) => JSON.stringify(prevEdges.get(edge.id)) !== JSON.stringify(edge))
+  const nextEdgeIds = new Set(next.edges.map((edge) => edge.id))
+  const removedEdgeIds = previous.edges.filter((edge) => !nextEdgeIds.has(edge.id)).map((edge) => edge.id)
+  if (edges.length > 0) patch.edges = edges
+  if (removedEdgeIds.length > 0) patch.removedEdgeIds = removedEdgeIds
+  if (JSON.stringify(previous.frontier) !== JSON.stringify(next.frontier)) patch.frontier = next.frontier
+  if (previous.cursor !== next.cursor) patch.cursor = next.cursor
+  if (JSON.stringify(previous.bestPath) !== JSON.stringify(next.bestPath)) patch.bestPath = next.bestPath
+  if (JSON.stringify(previous.deadEnds) !== JSON.stringify(next.deadEnds)) patch.deadEnds = next.deadEnds
+  if (JSON.stringify(previous.budget) !== JSON.stringify(next.budget)) patch.budget = next.budget
+  if (previous.termination !== next.termination) patch.termination = next.termination
+  if (JSON.stringify(previous.goal) !== JSON.stringify(next.goal)) patch.goal = next.goal
+  return patch
 }

@@ -13,7 +13,7 @@ export interface SpecialistRoleDefinition {
 }
 
 const COMMON_TOOLS = [
-  'venery_task_context', 'venery_graph_query',
+  'venery_task_context', 'venery_finding_list', 'venery_graph_query',
   'venery_board_post',
   'venery_trace_record', 'venery_memory_search',
 ] as const

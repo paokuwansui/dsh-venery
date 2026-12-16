@@ -17,6 +17,7 @@ import { Badge, Button, Empty, Field, TextArea, TextInput, statusText } from './
 import { roleLabel, TIER_LABEL } from '../labels.js'
 import { SPECIALIST_ROLE_KEYS } from '../../shared/specialist-roles.js'
 import { previewRoute, routeSummary } from '../model-routing-preview.js'
+import { agentRoleDisplayLabel } from '../specialist-display.js'
 
 export interface DockProps {
   state: UiState
@@ -74,10 +75,10 @@ function ChatPanel({ state, store, t }: DockProps): ReactNode {
   }, [state.chat.length])
   const send = (): void => {
     if (text.trim().length === 0) return
-    void store.sendChat(text, chatTier)
-    setText('')
+    void store.sendChat(text, chatTier).then((ok) => { if (ok) setText('') })
   }
   const busy = state.pending.has('chat.send')
+  const commanderRunning = [...state.agents.values()].some((agent) => agent.role === 'commander' && agent.core && agent.status === 'running')
   const chatRoute = state.settings === null ? null : previewRoute(state.settings, 'commander', chatTier)
   return h('div', { className: 'v-chat' },
     h('div', { className: 'v-chat-log', ref: logRef, role: 'log', 'aria-label': t('dock.chat') },
@@ -100,8 +101,8 @@ function ChatPanel({ state, store, t }: DockProps): ReactNode {
           onChange: (event: { target: { value: string } }) => setChatTier(event.target.value),
         },
         h('option', { value: '' }, '跟随角色档位'),
-        ...Object.entries(state.settings?.modelTiers ?? {}).map(([key, tier]) => h('option', { key, value: key }, `${key} · ${tier.label}`)))),
-      chatRoute === null ? null : h('div', { className: 'v-route-result', title: chatRoute.warning ?? '' }, `本轮使用：${routeSummary(chatRoute)}`),
+        ...Object.entries(state.settings?.modelTiers ?? {}).map(([key, tier]) => h('option', { key, value: key }, `${key} · ${tier.label}`))),
+      chatRoute === null ? null : h('div', { className: 'v-route-result', title: chatRoute.warning ?? '' }, `本轮使用：${routeSummary(chatRoute)}`)),
       h(TextArea, {
         value: text,
         onChange: setText,
@@ -132,9 +133,9 @@ function ChatPanel({ state, store, t }: DockProps): ReactNode {
           onClick: () => { void store.stopChat() },
           state: {
             visible: true,
-            enabled: !busy && state.connection !== 'offline',
+            enabled: commanderRunning && !busy && state.connection !== 'offline',
             loading: state.pending.has('chat.stop'),
-            disabledReason: state.connection === 'offline' ? t('connection.offline') : null,
+            disabledReason: state.connection === 'offline' ? t('connection.offline') : !commanderRunning ? '当前没有运行中的总指挥' : null,
           },
         }),
         h(Button, { label: t('chat.clear'), variant: 'ghost', onClick: () => { void store.clearChat() } }))))
@@ -260,7 +261,7 @@ function TaskPanel({ state, store, t }: DockProps): ReactNode {
 }
 
 function TaskCard({ state, store, t, task }: DockProps & { task: Task }): ReactNode {
-  const evidenceCount = task.evidence.commandIds.length + task.evidence.nodeIds.length + task.evidence.vulnIds.length + task.evidence.paths.length
+  const evidenceCount = task.evidence.commandIds.length + (task.evidence.sourceTaskIds ?? []).length + task.evidence.nodeIds.length + task.evidence.vulnIds.length + task.evidence.paths.length
   const owner = task.owner === null ? undefined : state.agents.get(task.owner)
   return h('div', {
     className: 'v-task-card', 'data-status': task.status, role: 'button', tabIndex: 0,
@@ -269,7 +270,7 @@ function TaskCard({ state, store, t, task }: DockProps & { task: Task }): ReactN
     onKeyDown: (event: { key: string }) => { if (event.key === 'Enter' || event.key === ' ') store.select({ kind: 'task', id: task.id }) },
   },
     h('div', { className: 'v-card-head' },
-      h('span', { className: 'v-card-title', style: { flex: 1 } }, task.title),
+      h('span', { className: 'v-card-title', style: { flex: 1 } }, task.reworkDepth > 0 ? `返工 #${task.reworkDepth} · ${task.title.replace(/^返工 #\d+：/, '')}` : task.title),
       h(Badge, { text: statusText(t, task.status), status: task.status }),
       h(Badge, { text: roleLabel(task.role) })),
     h('div', { className: 'v-card-sub' }, `${t('tasks.goal')}：${task.goal.slice(0, 160)}`),
@@ -316,14 +317,30 @@ function TeamPanel({ state, store, t }: DockProps): ReactNode {
   const [title, setTitle] = useState('')
   const [goal, setGoal] = useState('')
   const valid = title.trim().length > 0 && goal.trim().length > 0
-  const running = agents.filter((agent) => agent.status === 'running').length
+  // Only specialists who are actually executing a run count toward the
+  // concurrency meter. Core seats (commander/staff/qa) are excluded, and a
+  // specialist whose task merely sits in review is NOT running.
+  const specialists = agents.filter((agent) => agent.role === 'specialist' && !agent.core)
+  const running = specialists.filter((agent) => agent.status === 'running' || agent.currentTaskId !== null).length
+  const ready = [...state.tasks.values()].filter((task) => task.status === 'ready').length
+  const review = [...state.tasks.values()].filter((task) => task.status === 'review').length
+  const proposed = [...state.tasks.values()].filter((task) => task.status === 'proposed').length
+  const active = [...state.tasks.values()].some((task) => ['ready', 'running', 'review', 'proposed'].includes(task.status))
+  const stalled = state.mission?.status === 'running' && state.runtime.status === 'running' && state.tasks.size > 0 && !active
+  const hardLimit = state.bootstrap?.limits.maxConcurrentSpecialists ?? 0
+  const configuredLimit = state.settings?.agents.maxConcurrentSpecialists ?? hardLimit
+  const limit = hardLimit > 0 && configuredLimit > 0 ? Math.min(hardLimit, configuredLimit) : (configuredLimit || hardLimit)
   return h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } },
     h('div', { className: 'v-stats' },
       h('span', { className: 'v-chip' }, `成员 ${agents.length}`),
-      h('span', { className: 'v-chip' }, `运行 ${running}`),
+      h('span', { className: 'v-chip', title: '正在实际执行的专员数 / 有效并发上限（核心席位与待验收任务不计入）' }, `专员运行 ${running}/${limit || '?'}`),
+      h('span', { className: 'v-chip' }, `待派发 ${ready}`),
+      h('span', { className: 'v-chip' }, `待验收 ${review}`),
+      proposed === 0 ? null : h('span', { className: 'v-chip' }, `待审批 ${proposed}`),
+      h('span', { className: 'v-chip', title: 'Mission 仍在运行，但当前没有 running/ready/review/proposed Task' }, stalled ? '调度停滞' : '调度空闲'),
       h('span', { className: 'v-spacer' }),
       h(Button, {
-        label: t('team.stopAll'),
+        label: '暂停团队',
         variant: 'danger',
         onClick: () => { void store.pauseTeam() },
         state: { visible: true, enabled: state.runtime.status !== 'paused' && running > 0, loading: state.pending.has('runtime.pause'), disabledReason: state.runtime.status === 'paused' ? t('reason.paused') : running === 0 ? t('reason.notRunning') : null },
@@ -331,7 +348,7 @@ function TeamPanel({ state, store, t }: DockProps): ReactNode {
     h('div', { className: 'v-team' },
       agents.map((agent) => h(MemberCard, { key: agent.id, state, store, t, agent })),
       h('div', { className: 'v-member' },
-        h('div', { className: 'v-card-title' }, t('team.dispatch')),
+        h('div', { className: 'v-card-title' }, '创建任务'),
         h('div', { className: 'v-inline' },
           h(TextInput, { value: codename, onChange: setCodename, placeholder: t('team.codename'), ariaLabel: t('team.codename') }),
           h('select', {
@@ -345,10 +362,10 @@ function TeamPanel({ state, store, t }: DockProps): ReactNode {
         h(TextArea, { value: goal, onChange: setGoal, placeholder: t('team.taskGoal'), ariaLabel: t('team.taskGoal'), rows: 2 }),
         h(TextArea, { value: prompt, onChange: setPrompt, placeholder: t('team.prompt'), ariaLabel: t('team.prompt'), rows: 2 }),
         h(Button, {
-          label: t('team.dispatch'),
+          label: '创建任务',
           variant: 'primary',
           onClick: () => {
-            void store.createTask({ title: codename.length > 0 ? `${codename}·${title}` : title, goal, acceptance: '给出可复核证据或明确阻塞原因', role }).then((ok) => {
+            void store.createTask({ title: codename.length > 0 ? `${codename}·${title}` : title, goal, acceptance: '给出可复核证据或明确阻塞原因', role, agentName: codename, agentPrompt: prompt }).then((ok) => {
               if (ok) {
                 setTitle('')
                 setGoal('')
@@ -366,7 +383,7 @@ function MemberCard({ state, store, t, agent }: DockProps & { agent: AgentSpecVi
   return h('div', { className: 'v-member', role: 'button', tabIndex: 0, onClick: () => store.select({ kind: 'agent', id: agent.id }), onKeyDown: (event: { key: string }) => { if (event.key === 'Enter' || event.key === ' ') store.select({ kind: 'agent', id: agent.id }) } },
     h('div', { className: 'v-card-head' },
       h('span', { className: 'v-card-title', style: { flex: 1 } }, agent.name),
-      h(Badge, { text: roleLabel(agent.role) }),
+      h(Badge, { text: agentRoleDisplayLabel(state, agent) }),
       h(Badge, { text: statusText(t, agent.status), status: agent.status })),
     h('div', { className: 'v-card-sub' }, `${t('tasks.owner')}：${task === undefined ? '当前没有任务' : task.title}`),
     agent.skills.length === 0 ? null : h('div', { className: 'v-card-sub' }, `技能：${agent.skills.join('、')}`),

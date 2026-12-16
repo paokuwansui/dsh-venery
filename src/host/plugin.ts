@@ -11,6 +11,7 @@ import { PLUGIN_NAME } from './constants.js'
 import { asAppError, VeneryError } from './contracts/errors.js'
 import { registerVenerySkillProvider } from './skills/skill-provider.js'
 import { applyMcpRegistry, disposeMcpRegistry } from './skills/mcp-registry.js'
+import { WeChatBridge } from './wechat/wechat-bridge.js'
 
 export interface VeneryPlugin {
   dispose(): Promise<void>
@@ -30,7 +31,9 @@ export function createVeneryPlugin(ctx: DshContext, config: PluginConfig): Vener
     else if (level === 'warn') logger.warn(line, detail ?? {})
     else logger.info(line, detail ?? {})
   }
-  const manager = new ProjectManager({ ctx, config, clock, ids, registry, settings, log })
+  const wechat = new WeChatBridge({ ...(ctx === undefined ? {} : { ctx }), settings, log })
+  const manager = new ProjectManager({ ctx, config, clock, ids, registry, settings, log, wechat })
+  wechat.setMessageHandler((text, messageId, _contextToken, userId) => manager.handleWeChatMessage(text, messageId, userId))
   let initFailure: Error | null = null
   // Attach the rejection handler immediately; an unhandled rejection can terminate the Host.
   const ready = manager.init().catch((error: unknown) => {
@@ -89,6 +92,7 @@ export function createVeneryPlugin(ctx: DshContext, config: PluginConfig): Vener
         }
       }
       disposeMcpRegistry()
+      wechat.dispose()
       await manager.disposeAll()
       await ready.catch(() => undefined)
     },

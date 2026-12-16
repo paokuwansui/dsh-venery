@@ -73,11 +73,11 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
   const [servers, setServers] = useState(initial.mcp.servers)
   const [serverDraft, setServerDraft] = useState<Record<string, unknown>>({ name: '', transport: 'streamable-http', command: '', args: '', env: '', url: '', headers: '', startupTimeoutMs: 30000 })
   const [addingServer, setAddingServer] = useState(false)
+  const [editingServer, setEditingServer] = useState<string | null>(null)
   const initialTier = (() => {
     const saved = initial.ai.tier
     if (saved.length === 0) return ''
-    const tier = ((config.modelTiers ?? {}) as Record<string, { provider?: string; model?: string }>)[saved]
-    return tier !== undefined && (tier.provider ?? '').length > 0 && (tier.model ?? '').length > 0 ? saved : ''
+    return previewRoute(config, 'commander', saved).valid ? saved : ''
   })()
   const [ai, setAi] = useState({ ...initial.ai, tier: initialTier })
   const [scan, setScan] = useState<SkillScanResult | null>(null)
@@ -104,7 +104,7 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
       mcp: { assignments: mcpAssign as Record<CapabilityRoleKey, string[]>, servers },
       ai,
     }
-    void store.saveConfig({ capability }).then((ok) => { if (!ok) return; void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }).then((result) => { if (result !== null) { setScan(result); store.notify('success', `设置已保存，扫描完成：${result.skills.length} 个技能`) } }); void store.applyMcp().then((result) => { if (result !== null && result.errors.length > 0) store.notify('error', result.errors.join('；')) }) })
+    void store.saveConfig({ capability }).then((ok) => { if (!ok) return; void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((result) => { if (result !== null) { setScan(result); store.notify('success', `设置已保存，扫描完成：${result.skills.length} 个技能`) } }); void store.applyMcp().then((result) => { if (result !== null && result.errors.length > 0) store.notify('error', result.errors.join('；')) }) })
   }
   const openSkill = async (name: string): Promise<void> => {
     const result = await store.readSkill(name)
@@ -131,6 +131,26 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
         setBusy(`restart-${String(service.name)}`)
         void store.restartMcp(String(service.name)).then(() => load()).finally(() => setBusy(''))
       } }))))
+  const configuredMcpCards = servers.map((server) => h('div', { key: String(server.name), className: 'v-capability-card' },
+    h('div', { className: 'v-card-head' },
+      h('strong', { className: 'v-card-title', style: { flex: 1 } }, String(server.name)),
+      h('span', { className: 'v-badge', 'data-tone': server.enabled === false ? 'neutral' : 'success' }, server.enabled === false ? '已停用' : '已启用')),
+    h('div', { className: 'v-card-sub' }, `${String(server.transport ?? 'streamable-http')} · ${server.url ? String(server.url) : String(server.command ?? '')}`),
+    h('div', { className: 'v-inline' },
+      h(Button, { label: '编辑', size: 'sm', onClick: () => {
+        setEditingServer(String(server.name))
+        setServerDraft({
+          name: String(server.name), transport: String(server.transport ?? 'streamable-http'),
+          command: String(server.command ?? ''), args: Array.isArray(server.args) ? server.args.join(' ') : '',
+          env: Object.entries((server.env ?? {}) as Record<string, string>).map(([key, value]) => `${key}=${value}`).join('\n'),
+          url: String(server.url ?? ''),
+          headers: Object.entries((server.headers ?? {}) as Record<string, string>).map(([key, value]) => `${key}=${value}`).join('\n'),
+          startupTimeoutMs: Number(server.startupTimeoutMs) || 30000,
+        } as Record<string, unknown>)
+        setAddingServer(true)
+      } }),
+      h(Button, { label: server.enabled === false ? '启用' : '停用', size: 'sm', variant: 'ghost', onClick: () => setServers(servers.map((row) => row.name === server.name ? { ...row, enabled: row.enabled === false } : row)) }),
+      h(Button, { label: '删除', size: 'sm', variant: 'danger', onClick: () => { if (window.confirm(`删除 MCP 服务「${String(server.name)}」？保存后生效。`)) setServers(servers.filter((row) => row.name !== server.name)) } }))))
   const mcpContent = mcp === null
     ? h(Empty, { text: '正在读取 MCP 服务…' })
     : mcp.available === false
@@ -157,7 +177,7 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
           setBusy('scan')
           void store.scanSkills({ refresh: true, directories: next }).then((result) => { if (result !== null) setScan(result) }).finally(() => setBusy(''))
         } }),
-        h(Button, { label: busy === 'scan' ? '扫描中…' : '重新扫描', size: 'sm', loading: busy === 'scan', disabled: busy === 'scan', onClick: () => { setBusy('scan'); void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }).then((result) => { if (result !== null) { setScan(result); store.notify(result.skills.length > 0 ? 'success' : 'error', result.skills.length > 0 ? `扫描完成：${result.skills.length} 个技能，${result.invalid.length} 个无效条目` : `扫描完成：0 个技能。已检查 ${(result.diagnostics?.totalDirectoriesVisited ?? 0)} 个目录、${(result.diagnostics?.totalFilesInspected ?? 0)} 个文件。`) } }).finally(() => setBusy('')) } })),
+        h(Button, { label: busy === 'scan' ? '扫描中…' : '重新扫描', size: 'sm', loading: busy === 'scan', disabled: busy === 'scan', onClick: () => { setBusy('scan'); void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((result) => { if (result !== null) { setScan(result); store.notify(result.skills.length > 0 ? 'success' : 'error', result.skills.length > 0 ? `扫描完成：${result.skills.length} 个技能，${result.invalid.length} 个无效条目` : `扫描完成：0 个技能。已检查 ${(result.diagnostics?.totalDirectoriesVisited ?? 0)} 个目录、${(result.diagnostics?.totalFilesInspected ?? 0)} 个文件。`) } }).finally(() => setBusy('')) } })),
       scan === null ? null : h('div', { className: 'v-capability-meta', style: { padding: '4px 0 8px' } }, `上次扫描：${new Date(scan.scannedAt).toLocaleTimeString()} · ${scan.directories.length} 个目录 · ${scan.skills.length} 个技能 · ${scan.invalid.length} 个无效 · ${scan.diagnostics?.elapsedMs ?? 0}ms${scan.diagnostics?.cacheHit ? ' · 缓存' : ''}`),
       h(SectionTitle, { text: `加载目录（${directories.length}）` }),
       directories.length === 0 ? h(Empty, { text: '还没有技能加载目录。添加一个包含 SKILL.md 或 <name>.md 的目录，然后重新扫描。' })
@@ -216,8 +236,9 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
     tab === 'mcp' ? h('div', null,
       h('p', { className: 'v-muted' }, 'MCP 服务由 DSH 全局管理。本页只读取状态、探测/重启，并决定哪些 Agent 可以使用。'),
       h('div', { className: 'v-inline', style: { marginBottom: '10px' } },
-        h(Button, { label: '添加 MCP 服务', size: 'sm', onClick: () => setAddingServer(true) }),
+        h(Button, { label: '添加 MCP 服务', size: 'sm', onClick: () => { setEditingServer(null); setServerDraft({ name: '', transport: 'streamable-http', command: '', args: '', env: '', url: '', headers: '', startupTimeoutMs: 30000 }); setAddingServer(true) } }),
         h(Button, { label: '刷新状态', size: 'sm', variant: 'ghost', onClick: () => { void load() } })),
+      configuredMcpCards.length > 0 ? h('div', { style: { marginBottom: '12px' } }, h('div', { className: 'v-card-sub' }, '已配置的插件侧 MCP 服务'), configuredMcpCards) : null,
       mcpContent)
       : null,
     tab === 'assign' ? h('div', null,
@@ -247,7 +268,7 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
       h(Field, { label: 'System 提示词' }, h(TextArea, { value: systemPrompt, onChange: setSystemPrompt, rows: 10, className: 'v-prompt-input', ariaLabel: 'AI System 提示词' })),
       h(Field, { label: 'User 提示词（模板变量：{{skillsJson}} {{mcpJson}} {{rolesJson}} {{maxSkillsPerRole}} {{maxMcpPerRole}} {{mode}}）' }, h(TextArea, { value: userPrompt, onChange: setUserPrompt, rows: 10, className: 'v-prompt-input', ariaLabel: 'AI User 提示词' })),
       h(Field, { label: '如果这次配得不好，告诉 AI 怎么改（可选）' }, h(TextArea, { value: feedback, onChange: setFeedback, rows: 3, placeholder: '例如：信息收集不要挂 MCP；漏洞探测多给 web 技能；报告角色只保留报告技能', ariaLabel: 'AI 反馈' })),
-      h(Button, { label: busy === 'ai' ? 'AI 分析中…' : 'AI 自动配置', size: 'lg', loading: busy === 'ai', disabled: !aiValid || skillList.length === 0, disabledReason: !aiValid ? (aiTier === 'fast' ? '快速档 fast 尚未配置 provider/model；可改用跟随 DSH 或先补全 fast 档' : 'AI 档位缺少 provider/model') : '没有可分析的技能', onClick: () => { setBusy('ai'); void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }).then((current) => { if (current === null || current.skills.length === 0) { store.notify('error', '没有可分析的技能。请检查目录、递归扫描和扫描诊断。'); return null } setScan(current); return store.recommendCapability({ tier: aiTier, mode: ai.mode, maxSkillsPerRole: String(ai.maxSkillsPerRole), maxMcpPerRole: String(ai.maxMcpPerRole), systemPrompt, userPrompt, feedback, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }) }).then((result) => { if (result !== null?.['assignments'] !== undefined) setAiResult(result) }).finally(() => setBusy('')) } }),
+      h(Button, { label: busy === 'ai' ? 'AI 分析中…' : 'AI 自动配置', size: 'lg', loading: busy === 'ai', disabled: !aiValid || skillList.length === 0, disabledReason: !aiValid ? (aiTier === 'fast' ? '快速档 fast 尚未配置 provider/model；可改用跟随 DSH 或先补全 fast 档' : 'AI 档位缺少 provider/model') : '没有可分析的技能', onClick: () => { setBusy('ai'); void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((current) => { if (current === null || current.skills.length === 0) { store.notify('error', '没有可分析的技能。请检查目录、递归扫描和扫描诊断。'); return null } setScan(current); return store.recommendCapability({ tier: aiTier, mode: ai.mode, maxSkillsPerRole: String(ai.maxSkillsPerRole), maxMcpPerRole: String(ai.maxMcpPerRole), systemPrompt, userPrompt, feedback, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills: initial.skills.maxSkills }) }).then((result) => { if (result !== null?.['assignments'] !== undefined) setAiResult(result) }).finally(() => setBusy('')) } }),
       aiResult === null ? null : h('div', null,
         h('p', { className: 'v-muted' }, String(aiResult.summary ?? '已生成建议')),
         h(Button, { label: '应用建议', variant: 'primary', onClick: () => {
@@ -265,14 +286,14 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
         } }))) : null,
     h('div', { className: 'v-form-actions' }, h(Button, { label: '保存技能与 MCP 设置', variant: 'primary', onClick: save })),
     addingServer ? h(Modal, {
-      title: '添加 MCP 服务',
-      onClose: () => setAddingServer(false),
+      title: editingServer === null ? '添加 MCP 服务' : '编辑 MCP 服务',
+      onClose: () => { setAddingServer(false); setEditingServer(null) },
       actions: [
-        h(Button, { key: 'cancel', label: '取消', variant: 'ghost', onClick: () => setAddingServer(false) }),
-        h(Button, { key: 'ok', label: '添加', variant: 'primary', onClick: () => {
+        h(Button, { key: 'cancel', label: '取消', variant: 'ghost', onClick: () => { setAddingServer(false); setEditingServer(null) } }),
+        h(Button, { key: 'ok', label: editingServer === null ? '添加' : '保存', variant: 'primary', onClick: () => {
           const name = String(serverDraft.name ?? '').trim()
           if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) { store.notify('error', '服务名只能包含字母、数字、_、-'); return }
-          if (servers.some((row) => row.name === name)) { store.notify('error', '服务名已存在'); return }
+          if (servers.some((row) => row.name === name && row.name !== editingServer)) { store.notify('error', '服务名已存在'); return }
           const transport = serverDraft.transport === 'stdio' ? 'stdio' : 'streamable-http'
           if (transport === 'stdio' && String(serverDraft.command ?? '').trim().length === 0) { store.notify('error', 'stdio 必须填写命令'); return }
           if (transport === 'streamable-http' && String(serverDraft.url ?? '').trim().length === 0) { store.notify('error', 'HTTP/SSE 必须填写 URL'); return }
@@ -281,8 +302,10 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
           const headerMap = parseMap(serverDraft.headers)
           const secretLike = Object.entries({ ...envMap, ...headerMap }).some(([key, value]) => !value.includes('${credential:') && (/authorization|cookie|token|secret|password|api[-_]?key/i.test(key) || /^(bearer\s+)?[A-Za-z0-9_\-]{24,}$/.test(value)))
           if (secretLike) store.notify('info', '检测到疑似明文凭据：将按当前个人本地插件策略明文保存，请注意 settings.json 本机可见。')
-          setServers([...servers, { name, enabled: true, transport, command: String(serverDraft.command ?? ''), args: String(serverDraft.args ?? '').split(/\s+/).filter(Boolean), env: envMap, cwd: '', url: String(serverDraft.url ?? ''), headers: headerMap, startupTimeoutMs: Number(serverDraft.startupTimeoutMs) || 30000 }])
+          const nextServer: CapabilitySettings['mcp']['servers'][number] = { name, enabled: true, transport, command: String(serverDraft.command ?? ''), args: String(serverDraft.args ?? '').split(/\s+/).filter(Boolean), env: envMap, cwd: '', url: String(serverDraft.url ?? ''), headers: headerMap, startupTimeoutMs: Number(serverDraft.startupTimeoutMs) || 30000 }
+          setServers(editingServer === null ? [...servers, nextServer] : servers.map((row) => row.name === editingServer ? { ...nextServer, enabled: row.enabled !== false } : row))
           setAddingServer(false)
+          setEditingServer(null)
           setServerDraft({ name: '', transport: 'streamable-http', command: '', args: '', env: '', url: '', headers: '', startupTimeoutMs: 30000 })
         } }),
       ],

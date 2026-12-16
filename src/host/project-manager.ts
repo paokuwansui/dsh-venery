@@ -14,8 +14,9 @@ import { DEFAULT_PROJECT_GOAL } from './constants.js'
 import { CORE_AGENT_DEFS } from './agent/roles.js'
 import { createInitialExploration } from './domain/exploration.js'
 import { SCHEMA_VERSION } from '../shared/entities.js'
-import { conflict, forbidden, validation } from './contracts/errors.js'
+import { asAppError, conflict, forbidden, validation } from './contracts/errors.js'
 import { ensureDir } from './storage/util.js'
+import { WECHAT_HELP } from './wechat/wechat-help.js'
 import { capabilitiesOf } from './contracts/permissions.js'
 
 export interface ProjectManagerOptions {
@@ -26,6 +27,7 @@ export interface ProjectManagerOptions {
   ids: IdGenerator
   registry: ProjectRegistry
   settings: SettingsStore
+  wechat?: import('./wechat/wechat-bridge.js').WeChatBridge
   log: (level: 'info' | 'warn' | 'error', message: string, detail?: Record<string, unknown>) => void
 }
 
@@ -33,6 +35,7 @@ export class ProjectManager {
   private readonly options: ProjectManagerOptions
   private readonly sessions = new Map<string, ProjectSession>()
   private selected: string | null = null
+  private lastWechatClaim = 0
   private disposed = false
 
   constructor(options: ProjectManagerOptions) {
@@ -52,9 +55,111 @@ export class ProjectManager {
     return this.selected
   }
 
+  /** Route WeChat text. All commands are Chinese; normal text goes to the WeChat current project's commander. */
+  async handleWeChatMessage(text: string, messageId: string, userId = ''): Promise<{ delivered: boolean; reply?: string }> {
+    const projects = this.list()
+    const normalized = text.trim()
+    const help = WECHAT_HELP
+    if (normalized === '/' || normalized === '/help') return { delivered: true, reply: help }
+    if (normalized === '/create') {
+      return { delivered: true, reply: '用法：/create 项目名 授权范围\n例如：/create cnvd cnvd.org.cn\n多个授权范围用逗号或空格分隔：/create demo example.com, 192.0.2.0/24' }
+    }
+    if (normalized.startsWith('/create ')) {
+      const raw = normalized.slice('/create '.length).trim()
+      const quoted = /^"([^"]+)"\s+([\s\S]+)$/.exec(raw)
+      const parts = quoted === null ? /^(\S+)\s+([\s\S]+)$/.exec(raw) : null
+      const name = quoted !== null ? (quoted[1] ?? '') : (parts?.[1] ?? '')
+      const scopeText = quoted !== null ? (quoted[2] ?? '') : (parts?.[2] ?? '')
+      const scope = scopeText.split(/[\s,，]+/).map((item) => item.trim()).filter(Boolean)
+      if (name.length === 0 || scope.length === 0) return { delivered: true, reply: '用法：/create 项目名 授权范围\n例如：/create cnvd cnvd.org.cn' }
+      try {
+        const created = await this.createProject({ kind: 'human', id: 'wechat', name: '微信', projectId: '' }, { name, scope })
+        await this.options.settings.update((current) => { current.wechat = { ...current.wechat, projectId: created.project.id } })
+        return { delivered: true, reply: `项目已创建：${created.project.name}\n授权范围：${created.project.scope.join(', ')}\n\n已设为微信当前项目。直接发消息即可与该项目总指挥对话。` }
+      } catch (error) {
+        return { delivered: true, reply: `创建失败：${asAppError(error).message}` }
+      }
+    }
+    if (normalized === '/project' || normalized === '/query') {
+      if (projects.length === 0) return { delivered: true, reply: '还没有项目。\n\n可用 /create 项目名 授权范围 创建，例如：/create cnvd cnvd.org.cn' }
+      const selected = this.wechatProject()?.id
+      return { delivered: true, reply: ['项目列表', '', ...projects.map((project, index) => `${index + 1}. ${project.name} · 授权范围：${project.scope.join(', ')}${project.id === selected ? '  ← 微信当前' : ''}`), '', '用 /project 序号 或 /project 项目名 切换'].join('\n') }
+    }
+    if (normalized === '/current') {
+      const project = this.wechatProject()
+      if (project === undefined) return { delivered: true, reply: projects.length === 0 ? '还没有项目。\n\n可用 /create 项目名 授权范围 创建。' : '微信当前未选择项目。\n\n发送 /project 查看列表，再用 /project 序号 或 /project 项目名 选择。' }
+      return { delivered: true, reply: `微信当前项目：${project.name}\n授权范围：${project.scope.join(', ') || '（空）'}\n\n直接发消息会发给该项目的总指挥。` }
+    }
+    if (normalized.startsWith('/project ')) {
+      const arg = normalized.slice('/project '.length).trim()
+      const project = this.resolveWeChatProject(projects, arg)
+      if (project === undefined) return { delivered: true, reply: `找不到项目：${arg}\n\n发送 /project 查看列表。` }
+      await this.options.settings.update((current) => { current.wechat = { ...current.wechat, projectId: project.id } })
+      return { delivered: true, reply: `已切换到项目：${project.name}\n\n之后直接发消息会发给该项目的总指挥。` }
+    }
+    if (normalized.startsWith('/chat ')) {
+      const raw = normalized.slice('/chat '.length).trim()
+      const match = /^(\S+)\s+([\s\S]+)$/.exec(raw)
+      if (match === null) return { delivered: true, reply: '用法：/chat 项目序号 内容\n或：/chat 项目名 内容' }
+      const project = this.resolveWeChatProject(projects, match[1] ?? '')
+      if (project === undefined) return { delivered: true, reply: `找不到项目：${match[1]}。\n\n发送 /project 查看列表。` }
+      const content = (match[2] ?? '').trim()
+      if (content.length === 0) return { delivered: true, reply: '内容不能为空。' }
+      try {
+        const session = await this.sessionFor(project.id)
+        const delivered = await session.receiveHumanMessage(content, `${messageId}:${project.id}`, userId)
+        return { delivered, ...(delivered ? { reply: `已发送给项目 ${project.name} 的总指挥。` } : { reply: '发送失败，请检查项目状态。' }) }
+      } catch (error) {
+        return { delivered: true, reply: `发送失败：${asAppError(error).message}` }
+      }
+    }
+    const project = this.wechatProject()
+    if (project === undefined) {
+      return { delivered: false, reply: projects.length === 0 ? '还没有项目。\n\n可用 /create 项目名 授权范围 创建。' : '微信当前未选择项目。\n\n发送 /project 查看列表，再用 /project 序号 或 /project 项目名 选择。' }
+    }
+    try {
+      const session = await this.sessionFor(project.id)
+      return { delivered: await session.receiveHumanMessage(normalized, `${messageId}:${project.id}`, userId) }
+    } catch (error) {
+      return { delivered: false, reply: `项目 ${project.name} 当前不可用：${asAppError(error).message}` }
+    }
+  }
+
+  private wechatProject(): import('../shared/entities.js').ProjectSummary | undefined {
+    const projects = this.list()
+    const stored = this.options.settings.get().wechat.projectId
+    if (stored.length > 0) {
+      const found = projects.find((project) => project.id === stored)
+      if (found !== undefined) return found
+    }
+    if (this.selected !== null) {
+      const selected = projects.find((project) => project.id === this.selected)
+      if (selected !== undefined) return selected
+    }
+    if (projects.length === 1) return projects[0]
+    return undefined
+  }
+
+  private resolveWeChatProject(projects: import('../shared/entities.js').ProjectSummary[], arg: string): import('../shared/entities.js').ProjectSummary | undefined {
+    const value = arg.trim()
+    if (/^\d+$/.test(value)) return projects[Number(value) - 1]
+    const wanted = value.toLowerCase()
+    return projects.find((project) => project.id.toLowerCase() === wanted || project.name.trim().toLowerCase() === wanted)
+  }
+
+  /** Let the DSH Web process that is actually viewing a project take over the WeChat bridge lock. */
+  claimWeChatBridge(): void {
+    const now = Date.now()
+    if (now - this.lastWechatClaim < 5000) return
+    this.lastWechatClaim = now
+    void this.options.wechat?.claim()
+  }
+
   selectProject(projectId: string): void {
     this.options.registry.require(projectId)
     this.selected = projectId
+    void this.options.settings.update((current) => { current.wechat = { ...current.wechat, projectId } }).catch(() => undefined)
+    this.claimWeChatBridge()
   }
 
   async init(): Promise<void> {
@@ -215,7 +320,7 @@ export class ProjectManager {
     this.options.log('info', 'project created', { projectId, missionId, name })
     this.selected = projectId
     return {
-      eventSeq: 7,
+      eventSeq: store.seq,
       project: {
         id: projectId,
         name,
@@ -239,6 +344,7 @@ export class ProjectManager {
     const session = new ProjectSession({
       ...(this.options.ctx === undefined ? {} : { ctx: this.options.ctx }),
       ...(this.options.runner === undefined ? {} : { runner: this.options.runner }),
+      ...(this.options.wechat === undefined ? {} : { wechat: this.options.wechat }),
       config: this.options.config,
       clock: this.options.clock,
       ids: this.options.ids,

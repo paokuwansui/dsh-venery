@@ -114,7 +114,7 @@ export async function scanSkills(
     }
     result.directories.push(row)
     if (!directory.enabled) continue
-    if (row.path.trim().length === 0 || !isAbsolute(row.path) || row.path.includes('\0')) {
+    if (row.path.trim().length === 0 || !isAbsolute(normalizedPath) || row.path.includes('\0')) {
       row.status = 'missing'; row.error = '必须是绝对路径'; result.complete = false; continue
     }
     if (seenRoots.has(normalizedPath)) { row.warnings.push('重复目录，已跳过'); continue }
@@ -210,6 +210,12 @@ async function readSkillFile(
   limits: { maxFileBytes: number; maxSkills: number },
   seenNames: Set<string>,
 ): Promise<void> {
+  if (seenNames.size >= limits.maxSkills) {
+    result.truncated = true
+    row.truncated = true
+    result.complete = false
+    return
+  }
   const relativePath = relative(rootReal, filePath) || filePath
   try {
     const real = await realpath(filePath)

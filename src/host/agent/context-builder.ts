@@ -46,12 +46,13 @@ export class ContextBuilder {
     const prompts = this.env.settings.get().prompts.templates
     const render = (template: string, variables: Record<string, string>): string => {
       if (template.trim().length === 0) return ''
-      let invalid = false
+      const unknown: string[] = []
       const output = template.replace(/\{\{([A-Za-z0-9_]+)\}\}/g, (_match, name: string) => {
-        if (variables[name] === undefined) { invalid = true; return '' }
+        if (variables[name] === undefined) { unknown.push(name); return '' }
         return variables[name]
       })
-      return invalid ? '' : output
+      if (unknown.length > 0) throw new Error(`提示词占位符未定义：${[...new Set(unknown)].join('、')}`)
+      return output
     }
     const mandatory: string[] = []
     const missionText = render(prompts.missionContext, {

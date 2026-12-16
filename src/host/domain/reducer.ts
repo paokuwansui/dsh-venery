@@ -83,7 +83,7 @@ function findAgentByRun(state: VeneryState, runId: string): string | null {
   return null
 }
 
-function closeRun(state: VeneryState, runId: string, status: 'completed' | 'failed' | 'timeout', at: number, text?: string): void {
+function closeRun(state: VeneryState, runId: string, status: 'completed' | 'failed' | 'timeout', at: number, text?: string, artifact?: import('../../shared/entities.js').AgentRunArtifactMeta): void {
   const run = state.runs.get(runId)
   if (run !== undefined) {
     state.runs.set(runId, freezeEntity({
@@ -91,6 +91,7 @@ function closeRun(state: VeneryState, runId: string, status: 'completed' | 'fail
       status,
       endedAt: at,
       text: text ?? run.text,
+      ...(artifact === undefined ? {} : { artifact }),
     }))
   }
   const agentId = findAgentByRun(state, runId)
@@ -99,7 +100,7 @@ function closeRun(state: VeneryState, runId: string, status: 'completed' | 'fail
   if (agent === undefined) return
   state.agents.set(agentId, freezeEntity({
     ...agent,
-    status: 'idle',
+    status: agent.status === 'offboarded' ? 'offboarded' : 'idle',
     currentTaskId: null,
     lastTaskId: agent.currentTaskId ?? agent.lastTaskId,
     currentRunId: null,
@@ -220,6 +221,20 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.mission = freezeEntity({ ...mission, planId: payload.plan.id, updatedAt: at })
       break
     }
+    case 'plan.presented': {
+      const payload = event.payload as EventPayloads['plan.presented']
+      const plan = requirePlan(next, payload.planId)
+      next.plans.set(plan.id, freezeEntity({ ...plan, presentedAt: payload.presentedAt }))
+      break
+    }
+    case 'plan.superseded': {
+      const payload = event.payload as EventPayloads['plan.superseded']
+      const plan = requirePlan(next, payload.planId)
+      next.plans.set(plan.id, freezeEntity({ ...plan, status: 'superseded' }))
+      const mission = requireMission(next)
+      if (mission.planId === plan.id) next.mission = freezeEntity({ ...mission, planId: null, updatedAt: at })
+      break
+    }
     case 'plan.approved': {
       const payload = event.payload as EventPayloads['plan.approved']
       const plan = requirePlan(next, payload.planId)
@@ -300,7 +315,9 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.tasks.set(task.id, freezeEntity({
         ...task,
         status: 'review',
+        owner: null,
         evidence: payload.evidence,
+        lastSubmissionSummary: payload.summary,
         qaAttempts: 0,
         updatedAt: at,
       }))
@@ -310,17 +327,25 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       const payload = event.payload as EventPayloads['task.accepted']
       const task = requireTask(next, payload.taskId)
       assertTaskStatus(task, ['review'], '通过验收')
-      next.tasks.set(task.id, freezeEntity({ ...task, status: 'passed', updatedAt: at }))
+      next.tasks.set(task.id, freezeEntity({ ...task, status: 'passed', owner: null, updatedAt: at }))
       break
     }
     case 'task.rejected': {
       const payload = event.payload as EventPayloads['task.rejected']
       const task = requireTask(next, payload.taskId)
       assertTaskStatus(task, ['review'], '驳回')
+      releaseAgent(next, task, at)
       next.tasks.set(task.id, freezeEntity({
         ...task,
         status: 'failed',
         reworkTaskId: payload.reworkTaskId,
+        owner: null,
+        lastRejectionReason: payload.reason,
+        lastRejectionRequiredEvidence: payload.requiredEvidence ?? [],
+        lastRejectionSuggestedRole: payload.suggestedRole ?? null,
+        lastRejectionRecoverable: payload.recoverableBySameRole ?? true,
+        lastRejectionEscalated: payload.escalated ?? false,
+        lastRejectedAt: at,
         updatedAt: at,
       }))
       break
@@ -360,6 +385,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.tasks.set(task.id, freezeEntity({
         ...task,
         status: 'approved',
+        owner: null,
         blockedReason: null,
         pausedFromStatus: null,
         qaAttempts: 0,
@@ -442,17 +468,17 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
         cacheWrite: next.usage.cacheWrite + payload.usage.cacheWrite,
         reasoning: next.usage.reasoning + payload.usage.reasoning,
       }
-      closeRun(next, payload.runId, 'completed', at, payload.text)
+      closeRun(next, payload.runId, 'completed', at, payload.text, payload.artifact)
       break
     }
     case 'agent.run.failed': {
       const payload = event.payload as EventPayloads['agent.run.failed']
-      closeRun(next, payload.runId, 'failed', at)
+      closeRun(next, payload.runId, 'failed', at, undefined, payload.artifact)
       break
     }
     case 'agent.run.timeout': {
       const payload = event.payload as EventPayloads['agent.run.timeout']
-      closeRun(next, payload.runId, 'timeout', at)
+      closeRun(next, payload.runId, 'timeout', at, undefined, payload.artifact)
       break
     }
     case 'command.started': {
@@ -644,9 +670,56 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       }))
       break
     }
+    case 'exploration.budgeted': {
+      const payload = event.payload as EventPayloads['exploration.budgeted']
+      if (next.exploration === null) throw conflict('探索图不存在')
+      const exploration = next.exploration
+      next.exploration = freezeEntity({
+        ...exploration,
+        budget: {
+          ...exploration.budget,
+          commands: exploration.budget.commands + payload.commands,
+          tokens: exploration.budget.tokens + payload.tokens,
+          steps: exploration.budget.steps + payload.steps,
+        },
+        updatedAt: at,
+        version: (exploration.version ?? 0) + 1,
+      })
+      break
+    }
+    case 'exploration.patched': {
+      const payload = event.payload as EventPayloads['exploration.patched']
+      const current = next.exploration
+      if (current === null) throw conflict('探索图不存在')
+      const patch = payload.patch
+      if (patch.updatedAt < current.updatedAt) throw conflict('探索图补丁已过期')
+      if (payload.baseVersion !== undefined && payload.baseVersion !== (current.version ?? 0)) throw conflict('探索图版本冲突，拒绝旧补丁', { baseVersion: payload.baseVersion, currentVersion: current.version ?? 0 })
+      const nodeMap = new Map(current.nodes.map((node) => [node.id, node]))
+      for (const node of patch.nodes ?? []) nodeMap.set(node.id, node)
+      for (const id of patch.removedNodeIds ?? []) nodeMap.delete(id)
+      const edgeMap = new Map(current.edges.map((edge) => [edge.id, edge]))
+      for (const edge of patch.edges ?? []) edgeMap.set(edge.id, edge)
+      for (const id of patch.removedEdgeIds ?? []) edgeMap.delete(id)
+      next.exploration = freezeEntity({
+        ...current,
+        nodes: [...nodeMap.values()],
+        edges: [...edgeMap.values()],
+        ...(patch.frontier === undefined ? {} : { frontier: patch.frontier }),
+        ...(patch.cursor === undefined ? {} : { cursor: patch.cursor }),
+        ...(patch.bestPath === undefined ? {} : { bestPath: patch.bestPath }),
+        ...(patch.deadEnds === undefined ? {} : { deadEnds: patch.deadEnds }),
+        ...(patch.budget === undefined ? {} : { budget: patch.budget }),
+        ...(patch.termination === undefined ? {} : { termination: patch.termination }),
+        ...(patch.goal === undefined ? {} : { goal: patch.goal }),
+        updatedAt: patch.updatedAt,
+        version: (current.version ?? 0) + 1,
+      })
+      break
+    }
     case 'exploration.updated': {
       const payload = event.payload as EventPayloads['exploration.updated']
-      next.exploration = freezeEntity({ ...payload.exploration })
+      if (next.exploration !== null && payload.exploration.updatedAt < next.exploration.updatedAt) throw conflict('探索图快照已过期，拒绝旧状态覆盖')
+      next.exploration = freezeEntity({ ...payload.exploration, version: (next.exploration?.version ?? 0) + 1 })
       break
     }
     case 'automation.task_created': {

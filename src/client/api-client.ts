@@ -31,7 +31,7 @@ export class ApiClient {
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'x-csrf-token': this.csrfToken },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(900_000),
       })
     } catch (error) {
       throw new ApiError('INTERNAL', `网络请求失败：${error instanceof Error ? error.message : String(error)}`)

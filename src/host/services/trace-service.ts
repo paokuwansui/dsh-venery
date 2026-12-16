@@ -46,6 +46,8 @@ export class TraceService {
         for (const id of ctx.payload.refs.vulnIds) if (!state.findings.has(id)) throw validation(`引用漏洞不存在：${id}`)
         for (const id of ctx.payload.refs.commandIds) if (!state.commands.has(id)) throw validation(`引用命令不存在：${id}`)
         for (const id of ctx.payload.refs.taskIds) if (!state.tasks.has(id)) throw validation(`引用 Task 不存在：${id}`)
+        if (ctx.payload.commandId !== undefined && !state.commands.has(ctx.payload.commandId)) throw validation(`顶层 commandId 不存在：${ctx.payload.commandId}`)
+        if (ctx.payload.taskId !== undefined && !state.tasks.has(ctx.payload.taskId)) throw validation(`顶层 taskId 不存在：${ctx.payload.taskId}`)
         if (ctx.payload.kind === 'qa' && ctx.actor.kind !== 'qa') throw validation('qa 轨迹只能由 QA 写入')
         const trace = this.makeTrace({
           missionId: this.env.store.missionId,

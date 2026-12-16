@@ -2,7 +2,7 @@
 
 import type { Finding, Task, TaskEvidence } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
-import { obj, str } from '../validation/v.js'
+import { arr, bool, obj, str } from '../validation/v.js'
 import { assertEvidenceReferences, assertTaskStatus, requireTask } from '../domain/queries.js'
 import { conflict, validation } from '../contracts/errors.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
@@ -16,6 +16,9 @@ const AcceptSchema = obj({
 const RejectSchema = obj({
   taskId: str({ min: 1 }),
   reason: str({ min: 1, max: 2000 }),
+  requiredEvidence: arr(str({ min: 1, max: 500 }), { max: 10 }).default([]),
+  suggestedRole: str({ max: 40 }).optional(),
+  recoverableBySameRole: bool().default(true),
 })
 
 const EvidenceSchema = obj({ taskId: str({ min: 1 }) })
@@ -58,6 +61,10 @@ export class QaService {
           .map((id) => state.findings.get(id))
           .filter((finding): finding is Finding => finding !== undefined)
         for (const finding of findings) {
+          const commandOwned = finding.commandIds.some((commandId) => state.commands.get(commandId)?.taskId === task.id)
+          if (!task.assetIds.includes(finding.assetId) && !commandOwned) {
+            throw validation(`漏洞 ${finding.id} 不属于当前 Task`, { findingId: finding.id })
+          }
           if ((finding.severity === 'high' || finding.severity === 'critical') && finding.commandIds.length === 0) {
             throw validation(`高危漏洞 ${finding.id} 缺少 commandId 证据，不能通过`, { findingId: finding.id })
           }
@@ -70,14 +77,18 @@ export class QaService {
           payload: { taskId: task.id, by: ctx.actor.name, note: ctx.payload.note, acceptedAt: ctx.now },
           actor: ctx.actor,
         }]
+        const edge = task.explorationEdgeId === null ? undefined : state.exploration?.edges.find((candidate) => candidate.id === task.explorationEdgeId)
+        const action = edge?.action ?? ''
+        const canPromote = task.role === 'exploit' || (!['cve_lookup', 'js_audit', 'evidence_report'].includes(action) && !['recon', 'report', 'reverse'].includes(task.role))
         for (const finding of findings) {
+          if (!canPromote) continue
           events.push({
             type: 'vuln.updated',
             payload: { finding: { ...finding, status: 'verified', updatedAt: ctx.now } },
             actor: { kind: 'system', id: 'system', name: 'system', projectId: this.env.store.projectId, missionId: this.env.store.missionId },
           })
         }
-        return { data: { task: { ...task, status: 'passed' }, verifiedFindingIds: findings.map((finding) => finding.id) }, events }
+        return { data: { task: { ...task, status: 'passed' }, verifiedFindingIds: canPromote ? findings.map((finding) => finding.id) : [] }, events }
       },
     })
 
@@ -93,12 +104,21 @@ export class QaService {
         if (ctx.actor.kind !== 'qa') throw validation('只有 QA 可以驳回')
         if (ctx.actor.taskId !== task.id) throw conflict('QA 只能驳回当前绑定的 Task')
         if (ctx.payload.reason.trim().length === 0) throw validation('驳回必须给出缺口原因')
-        if (task.reworkDepth >= MAX_REWORK_DEPTH) {
+        const maxRework = this.env.settings.get().agents.maxReworkDepth
+        const parent = task.reworkOf === null ? undefined : state.tasks.get(task.reworkOf)
+        const sameRejection = parent?.lastRejectionReason === ctx.payload.reason
+        const sameEvidence = parent !== undefined && JSON.stringify(parent.evidence) === JSON.stringify(task.evidence)
+        const noProgress = sameRejection && sameEvidence
+        const notRecoverable = ctx.payload.recoverableBySameRole === false
+        if (task.reworkDepth >= maxRework || noProgress || notRecoverable) {
+          const escalationReason = task.reworkDepth >= maxRework
+            ? `返工超过 ${maxRework} 层：Task ${task.id}`
+            : noProgress ? `检测到无进展返工：Task ${task.id}` : `QA 判定当前角色无法补足证据：Task ${task.id}`
           return {
             data: rejectResult({ task: { ...task, status: 'failed' }, rework: null, escalated: true }),
             events: [{
               type: 'task.rejected',
-              payload: { taskId: task.id, by: ctx.actor.name, reason: ctx.payload.reason, reworkTaskId: null },
+              payload: { taskId: task.id, by: ctx.actor.name, reason: ctx.payload.reason, reworkTaskId: null, requiredEvidence: ctx.payload.requiredEvidence, suggestedRole: ctx.payload.suggestedRole ?? null, recoverableBySameRole: ctx.payload.recoverableBySameRole, escalated: true },
               actor: ctx.actor,
             }],
             after: async () => {
@@ -113,8 +133,8 @@ export class QaService {
                 actor: system,
                 projectId: this.env.store.projectId,
                 missionId: this.env.store.missionId,
-                payload: { reason: `返工超过 ${MAX_REWORK_DEPTH} 层：Task ${task.id}`, agenda: ctx.payload.reason },
-                idempotencyKey: `sys:meeting:rework-limit:${task.id}`,
+                payload: { reason: escalationReason, agenda: ctx.payload.reason },
+                idempotencyKey: `sys:meeting:rework-limit:${task.id}:${task.reworkDepth}`,
               }).catch(() => undefined)
             },
           }
@@ -125,13 +145,13 @@ export class QaService {
           name: 'system',
           projectId: this.env.store.projectId,
           missionId: this.env.store.missionId,
-        }, ctx.now)
+        }, ctx.now, ctx.payload.reason, ctx.payload.requiredEvidence, ctx.payload.suggestedRole ?? null)
         return {
           data: rejectResult({ task: { ...task, status: 'failed' }, rework: rework.task, escalated: false }),
           events: [
             {
               type: 'task.rejected',
-              payload: { taskId: task.id, by: ctx.actor.name, reason: ctx.payload.reason, reworkTaskId: rework.task.id },
+              payload: { taskId: task.id, by: ctx.actor.name, reason: ctx.payload.reason, reworkTaskId: rework.task.id, requiredEvidence: ctx.payload.requiredEvidence, suggestedRole: ctx.payload.suggestedRole ?? null, recoverableBySameRole: ctx.payload.recoverableBySameRole, escalated: false },
               actor: ctx.actor,
             },
             ...rework.events,

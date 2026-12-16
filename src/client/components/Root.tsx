@@ -9,6 +9,7 @@ import { RightPanel } from './RightPanel.js'
 import { BottomDock } from './BottomDock.js'
 import { SettingsDrawer } from './SettingsDrawer.js'
 import { EntityDetailDrawer } from './EntityDetailDrawer.js'
+import { AgentAuditPanel } from './AgentAuditPanel.js'
 import { Button, Empty, Field, Modal, TextArea, TextInput } from './ui.js'
 
 export interface RootProps {
@@ -66,6 +67,7 @@ function saveLayout(layout: MainLayout): void {
 export function Root({ store, t }: RootProps): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const [dialog, setDialog] = useState<DialogKind>('none')
+  const [auditOpen, setAuditOpen] = useState(false)
   const [layout, setLayout] = useState<MainLayout>(() => loadLayout())
   const dragRef = useRef<{ side: ResizeSide; startX: number; left: number; right: number } | null>(null)
   const dockDragRef = useRef<{ startY: number; dock: number } | null>(null)
@@ -197,11 +199,12 @@ export function Root({ store, t }: RootProps): ReactNode {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && auditOpen) setAuditOpen(false)
       if (event.key === 'Escape' && state.settingsOpen) store.closeSettings()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.settingsOpen])
+  }, [state.settingsOpen, auditOpen])
 
   const banner = state.connection === 'offline'
     ? t('connection.offline')
@@ -235,6 +238,8 @@ export function Root({ store, t }: RootProps): ReactNode {
       onNewProject: () => setDialog('create'),
       onEditScope: () => setDialog('scope'),
       onDeleteProject: () => setDialog('delete'),
+      auditOpen,
+      onOpenAudit: () => setAuditOpen(true),
     }),
     state.lastError === null ? null : h('div', { className: 'v-error-box', role: 'alert' },
       `${state.lastError.code}: ${state.lastError.message}`,
@@ -256,7 +261,7 @@ export function Root({ store, t }: RootProps): ReactNode {
       },
       h(TracePanel, { state, store, t }),
       h(ResizeHandle, { orientation: 'vertical', label: '拖动调整轨迹栏宽度，双击重置', onStart: (e) => startResize('left', e), onReset: resetLayout }),
-      h(GraphStage, { state, store, t }),
+      h(GraphStage, { key: state.projectId ?? 'no-project', state, store, t }),
       h(ResizeHandle, { orientation: 'vertical', label: '拖动调整情报栏宽度，双击重置', onStart: (e) => startResize('right', e), onReset: resetLayout }),
       h(RightPanel, { state, store, t })),
     layoutMode === 'wide' || state.settingsOpen ? null : h('div', { className: 'v-layout-drawer-toggles' },
@@ -282,8 +287,9 @@ export function Root({ store, t }: RootProps): ReactNode {
       h('i', { className: 'v-frame-c bl' }),
       h('i', { className: 'v-frame-c br' })),
     h(SettingsDrawer, { state, store, t }),
+    auditOpen ? h(AgentAuditPanel, { state, store, t, onClose: () => setAuditOpen(false) }) : null,
     state.selected !== null && state.selected.kind !== 'asset' && state.selected.kind !== 'edge'
-      ? h(EntityDetailDrawer, { state, store, t })
+      ? h(EntityDetailDrawer, { key: `${state.selected.kind}:${state.selected.id}`, state, store, t })
       : null,
     dialog === 'create' ? h(CreateDialog, { store, t, onClose: () => setDialog('none') }) : null,
     dialog === 'scope' ? h(ScopeDialog, { state, store, t, onClose: () => setDialog('none') }) : null,
@@ -380,7 +386,7 @@ function DeleteDialog({ state, store, t, onClose }: { state: UiState; store: UiS
         label: t('common.delete'),
         variant: 'danger',
         onClick: () => { void store.deleteProject(confirm).then((ok) => { if (ok) onClose() }) },
-        state: { visible: true, enabled: confirm === name && name.length > 0 && !busy, loading: busy, disabledReason: confirm !== name ? t('project.deleteConfirm') : busy ? t('common.loading') : null },
+        state: { visible: true, enabled: confirm.trim().toLowerCase() === name.trim().toLowerCase() && name.length > 0 && !busy, loading: busy, disabledReason: confirm.trim().toLowerCase() !== name.trim().toLowerCase() ? t('project.deleteConfirm') : busy ? t('common.loading') : null },
       }),
     ],
   },

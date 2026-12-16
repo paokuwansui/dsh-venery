@@ -134,17 +134,35 @@ export function reworkChainResolved(state: VeneryState, task: Task, seen = new S
   return false
 }
 
+/** A rework chain is still being worked on (running/ready/review), not yet conclusively failed. */
+export function reworkChainInProgress(state: VeneryState, task: Task, seen = new Set<string>()): boolean {
+  if (seen.has(task.id)) return false
+  seen.add(task.id)
+  if (task.reworkTaskId === null) return false
+  const rework = state.tasks.get(task.reworkTaskId)
+  if (rework === undefined) return false
+  if (['proposed', 'approved', 'ready', 'running', 'review'].includes(rework.status)) return true
+  if (rework.status === 'failed' && rework.reworkTaskId !== null) return reworkChainInProgress(state, rework, seen)
+  return false
+}
+
 export function computeReworkDepth(task: Task): number {
   return task.reworkDepth
 }
 
 export function evidenceCount(evidence: TaskEvidence): number {
-  return evidence.commandIds.length + evidence.nodeIds.length + evidence.vulnIds.length + evidence.paths.length
+  return evidence.commandIds.length + (evidence.sourceTaskIds ?? []).length + evidence.nodeIds.length + evidence.vulnIds.length + evidence.paths.length
 }
 
 export function assertEvidenceReferences(state: VeneryState, evidence: TaskEvidence): void {
   if (evidenceCount(evidence) === 0) {
-    throw new VeneryError('EVIDENCE_REQUIRED', '提交必须至少包含一种证据：commandId / nodeId / vulnId / path')
+    throw new VeneryError('EVIDENCE_REQUIRED', '提交必须至少包含一种证据：commandId / sourceTaskId / nodeId / vulnId / path')
+  }
+  for (const id of evidence.sourceTaskIds ?? []) {
+    const source = state.tasks.get(id)
+    if (source === undefined || state.mission === null || source.missionId !== state.mission.id) {
+      throw validation(`上游 Task 不存在或不属于当前 Mission：${id}`, { taskId: id })
+    }
   }
   for (const id of evidence.commandIds) {
     if (!state.commands.has(id)) throw validation(`命令不存在：${id}`, { commandId: id })
@@ -163,7 +181,7 @@ export function assertEvidenceReferences(state: VeneryState, evidence: TaskEvide
 export function isSafeBlobPath(path: string): boolean {
   if (path.length === 0 || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false
   if (path.includes('..')) return false
-  return /^(commands|browser|artifacts)\/[A-Za-z0-9._-]+$/.test(path)
+  return /^(commands|browser|artifacts|runs)\/[A-Za-z0-9._-]+$/.test(path)
 }
 
 export function tasksOfMission(state: VeneryState): Task[] {
@@ -172,9 +190,70 @@ export function tasksOfMission(state: VeneryState): Task[] {
   return [...state.tasks.values()].filter((task) => task.missionId === mission.id)
 }
 
+/**
+ * Number of specialist execution slots that are actually occupied right now.
+ *
+ * We intentionally count BOTH:
+ * - tasks in `running` whose owner is a specialist;
+ * - specialist agents whose agent.status is `running` or still carry a run id,
+ *   which covers the window after a task is submitted (task is `review`) but
+ *   before its Agent run has finished. Counting only `task.status === 'running'`
+ *   allowed a 5th specialist to start while the 4th was still completing its
+ *   turn after `venery_task_submit`.
+ */
+export function activeSpecialistCount(state: VeneryState): number {
+  const active = new Set<string>()
+  const missionId = state.mission?.id
+  for (const task of state.tasks.values()) {
+    if (missionId !== undefined && task.missionId !== missionId) continue
+    if (task.status === 'running' && task.owner !== null) active.add(task.owner)
+  }
+  for (const agent of state.agents.values()) {
+    if (agent.core || agent.role !== 'specialist') continue
+    if (agent.status === 'running' || agent.currentRunId !== null) active.add(agent.id)
+  }
+  return active.size
+}
+
 export function allTasksPassed(state: VeneryState): boolean {
   const tasks = tasksOfMission(state)
   return tasks.length > 0 && tasks.every((task) => task.status === 'passed')
+}
+
+
+/** True only when every root task is passed or its failure was resolved by a passing rework chain. */
+export function allDeliverableChainsResolved(state: VeneryState): boolean {
+  const tasks = tasksOfMission(state)
+  if (tasks.length === 0) return false
+  const roots = tasks.filter((task) => task.reworkOf === null)
+  if (roots.length === 0) return false
+  return roots.every((root) => root.status === 'passed' || root.status === 'canceled' || (root.status === 'failed' && !reworkChainInProgress(state, root)))
+}
+
+export interface DeliveryState {
+  status: 'in_progress' | 'ready_to_close' | 'blocked'
+  unresolvedFailed: Task[]
+  unresolvedBlocked: Task[]
+  unresolvedCanceled: Task[]
+  active: Task[]
+}
+
+export function computeDeliveryState(state: VeneryState): DeliveryState {
+  const tasks = tasksOfMission(state)
+  const roots = tasks.filter((task) => task.reworkOf === null)
+  const unresolvedFailed = roots.filter((task) => task.status === 'failed' && !reworkChainResolved(state, task))
+  const unresolvedBlocked = roots.filter((task) => task.status === 'blocked')
+  const unresolvedCanceled = roots.filter((task) => task.status === 'canceled')
+  const active = tasks.filter((task) => ['proposed', 'approved', 'ready', 'running', 'review'].includes(task.status))
+  return {
+    status: unresolvedFailed.length > 0 || unresolvedBlocked.length > 0 || unresolvedCanceled.length > 0
+      ? 'blocked'
+      : active.length > 0 ? 'in_progress' : 'ready_to_close',
+    unresolvedFailed,
+    unresolvedBlocked,
+    unresolvedCanceled,
+    active,
+  }
 }
 
 export function hasOpenTask(state: VeneryState, statuses: TaskStatus[]): boolean {

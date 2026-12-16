@@ -12,21 +12,29 @@ import type { DshContext } from '../contracts/dsh.js'
 
 export interface RuntimeHooks {
   /** Start the commander agent for one human message. Fire-and-forget. */
-  startCommanderRun(text: string, tier?: string): void
+  startCommanderRun(text: string, tier?: string, targetUserId?: string): void
   /** Cancel the commander's active run, if any. */
   stopCommanderRun(): void
   /** Ask the QA seat to review one submitted task. */
   requestQa(taskId: string): void
   /** Stop one agent (non-core) and release its work. */
-  stopAgent(agentId: string, reason: string): void
+  stopAgent(agentId: string, reason: string, runId?: string): void
   /** Run the staff planner on a mission and write a plan. */
   requestPlan(goalText: string): void
+  /** Ask staff to review targets and optionally submit candidate actions. */
+  requestCandidateReview?(nodeIds: string[]): boolean
+  /** Whether a staff candidate review is currently in flight. */
+  candidateReviewPending?(): boolean
   /** Wake the runtime scheduler (never a polling loop). */
   schedule(): void
+  /** Number of specialist runs currently alive (including post-submit turns). */
+  activeSpecialistRuns?(): number
   /** Abort every active agent run (pause/dispose). */
   abortAllRuns(reason: string): void
   abortTask?(taskId: string, reason: string): void
   killAllCommands?(reason: string): void
+  notifyCommander?(text: string): void
+  notifyWeChat?(text: string, targetUserId?: string): void
 }
 
 export interface ServiceEnv {
@@ -40,6 +48,7 @@ export interface ServiceEnv {
   registry: ProjectRegistry
   blobs: BlobStore
   hooks: RuntimeHooks
+  wechat?: import('../wechat/wechat-bridge.js').WeChatBridge
   log: (level: 'info' | 'warn' | 'error', message: string, detail?: Record<string, unknown>) => void
 }
 

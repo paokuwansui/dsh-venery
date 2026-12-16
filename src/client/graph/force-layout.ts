@@ -106,6 +106,19 @@ export class ForceLayout {
     return changed
   }
 
+  /** Adopt persisted positions without energy so restored views do not replay the layout. */
+  adoptPositions(positions: ReadonlyMap<string, ForcePoint>): void {
+    for (const [id, point] of positions) {
+      const node = this.nodes.get(id)
+      if (node === undefined) continue
+      node.x = point.x
+      node.y = point.y
+      node.vx = 0
+      node.vy = 0
+    }
+    this.alpha = 0
+  }
+
   /** Run up to `iterations` synchronous warm-up steps (bounded by alpha). */
   warmup(iterations: number): void {
     for (let index = 0; index < iterations && this.alpha > 0.02; index++) this.step()
@@ -143,6 +156,34 @@ export class ForceLayout {
     }
   }
 
+  /** Deterministic final pass: push overlapping nodes apart without changing topology. */
+  relaxOverlaps(): void {
+    const nodes = [...this.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i]
+        if (a === undefined) continue
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j]
+          if (b === undefined || (a.pinned && b.pinned)) continue
+          const dx = b.x - a.x
+          const dy = b.y - a.y
+          const min = a.radius + b.radius + MIN_SEPARATION
+          const distance = Math.hypot(dx, dy)
+          if (distance >= min) continue
+          const ux = distance < 0.001 ? 1 : dx / distance
+          const uy = distance < 0.001 ? 0 : dy / distance
+          const push = (min - distance) / 2 + 0.5
+          if (!a.pinned) { a.x -= ux * push; a.y -= uy * push }
+          if (!b.pinned) { b.x += ux * push; b.y += uy * push }
+          moved = true
+        }
+      }
+      if (!moved) break
+    }
+  }
+
   private applyRepulsion(strength: number): void {
     const grid = new Map<string, ForceNode[]>()
     const keyOf = (x: number, y: number): string => `${Math.floor(x / CELL)}:${Math.floor(y / CELL)}`
@@ -155,15 +196,13 @@ export class ForceLayout {
     for (const node of this.nodes.values()) {
       const cx = Math.floor(node.x / CELL)
       const cy = Math.floor(node.y / CELL)
-      let checks = 0
-      for (let dx = -1; dx <= 1 && checks < 90; dx++) {
-        for (let dy = -1; dy <= 1 && checks < 90; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
           const bucket = grid.get(`${cx + dx}:${cy + dy}`)
           if (bucket === undefined) continue
           for (const other of bucket) {
             if (other.id === node.id) continue
             if (other.id < node.id) continue
-            checks++
             const deltaX = other.x - node.x
             const deltaY = other.y - node.y
             let distanceSq = deltaX * deltaX + deltaY * deltaY

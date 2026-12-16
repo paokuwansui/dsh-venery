@@ -8,6 +8,8 @@
 import type { Agent, TokenUsageTotals } from '../../shared/entities.js'
 import type { ServiceEnv } from '../services/types.js'
 import type { DshAgent, DshAgentContext, DshAgents, DshAgentStatusPayload, DshContext, DshSessionEvent, DshSessionLike, DshTools } from '../contracts/dsh.js'
+import { RunTranscriptCollector } from './transcript.js'
+import type { AgentRunLaunchMeta } from '../../shared/audit-types.js'
 import type { RunBinding, RunServices } from './role-api.js'
 import { RoleApi } from './role-api.js'
 import { registerRunTools } from './tools.js'
@@ -52,6 +54,7 @@ export interface AgentRunner {
   run(input: RunInput): Promise<RunOutcome>
   abortRun(runId: string, reason: string): void
   abortAll(reason: string): void
+  abortAllExcept?(reason: string, keepRunIds: ReadonlySet<string>): void
   activeRuns(): string[]
   isRunning(runId: string): boolean
   dispose(): void
@@ -73,6 +76,7 @@ interface ActiveRun {
   timeoutMs: number
   toolDispose?: () => void
   skillRuntime?: RunSkillRuntime
+  transcript?: RunTranscriptCollector
 }
 
 export class DshAgentRunner implements AgentRunner {
@@ -110,36 +114,6 @@ export class DshAgentRunner implements AgentRunner {
 
   async run(input: RunInput): Promise<RunOutcome> {
     if (this.disposed) throw new VeneryError('INTERNAL', 'AgentRunner 已销毁')
-    let skillRuntime: RunSkillRuntime | undefined
-    if ((input.assignedSkills?.length ?? 0) > 0) {
-      const settings = this.env.settings.get()
-      const progressive = settings.capability.skills.progressive
-      const scan = await scanSkills(settings.capability.skills.directories, { maxFileBytes: settings.capability.skills.maxFileBytes, maxSkills: settings.capability.skills.maxSkills })
-      const allowed = new Set(input.assignedSkills ?? [])
-      const candidates = scan.skills.filter((skill) => allowed.has(skill.name))
-      const taskRole = this.env.store.state.tasks.get(input.binding.taskId ?? '')?.role
-      const roleKey = (input.binding.role === 'specialist' && taskRole !== undefined ? (canonicalSpecialistRole(taskRole) ?? taskRole) : input.binding.role) as CapabilityRoleKey
-      const catalog = routeSkills({ candidates, allowed, roleKey, taskText: input.taskText ?? '', actionCode: input.actionCode ?? '', assetKinds: input.assetKinds ?? [], settings: progressive })
-      if (!progressive.enabled) {
-        for (const skill of candidates) {
-          try {
-            const content = await readFile(skill.path, 'utf8')
-            input.systemPrompt = `${input.systemPrompt}\n\n${settings.prompts.templates.skillInjection.replace(/\{\{skillName\}\}/g, skill.name).replace(/\{\{skillDescription\}\}/g, skill.description).replace(/\{\{skillContent\}\}/g, content)}`
-          } catch { /* missing skill is non-fatal */ }
-        }
-      } else {
-        skillRuntime = new RunSkillRuntime(scan.skills, catalog, allowed, progressive)
-      }
-      if (progressive.enabled && progressive.includeCatalogInPrompt && catalog.length > 0) {
-        input.systemPrompt = `${input.systemPrompt}\n\n## 可用技能目录（按需加载，不要假设正文）\n${catalog.map((entry) => `- ${entry.name}：${entry.description}${entry.whenToUse.length > 0 ? `（${entry.whenToUse}）` : ''}`).join('\n')}\n需要正文时调用 venery_skill_load；需要更多候选时调用 venery_skill_search。`
-      }
-      for (const entry of catalog) {
-        if (skillRuntime === undefined) break
-        if (!scan.skills.find((skill) => skill.name === entry.name)?.routing.preload) continue
-        const loaded = await skillRuntime.load(entry.name)
-        if (loaded !== null) input.systemPrompt = `${input.systemPrompt}\n\n## 预加载技能：${loaded.name}\n${loaded.content}`
-      }
-    }
     const runId = input.binding.runId
     const sessionId = `venery-${this.env.store.projectId}-${runId}`
     const usage = emptyUsage()
@@ -167,7 +141,6 @@ export class DshAgentRunner implements AgentRunner {
 
     const promise = new Promise<RunOutcome>((resolve) => {
       const active: ActiveRun = {
-      ...(skillRuntime === undefined ? {} : { skillRuntime }),
         runId,
         sessionId,
         agentId: input.binding.agent.id,
@@ -185,12 +158,87 @@ export class DshAgentRunner implements AgentRunner {
     })
     const active = this.runs.get(runId)
     if (active === undefined) throw new VeneryError('INTERNAL', 'run context missing')
+    active.timeoutHandle = this.env.clock.setTimeout(timeoutMs, () => {
+      this.timeout(active, timeoutMs)
+    })
 
     try {
+      let skillRuntime: RunSkillRuntime | undefined
+      if ((input.assignedSkills?.length ?? 0) > 0) {
+        const settings = this.env.settings.get()
+        const progressive = settings.capability.skills.progressive
+        const scan = await scanSkills(settings.capability.skills.directories, { maxFileBytes: settings.capability.skills.maxFileBytes, maxSkills: settings.capability.skills.maxSkills })
+        const allowed = new Set(input.assignedSkills ?? [])
+        const candidates = scan.skills
+        const taskRole = this.env.store.state.tasks.get(input.binding.taskId ?? '')?.role
+        const roleKey = (input.binding.role === 'specialist' && taskRole !== undefined ? (canonicalSpecialistRole(taskRole) ?? taskRole) : input.binding.role) as CapabilityRoleKey
+        const catalog = routeSkills({ candidates, allowed, roleKey, taskText: input.taskText ?? '', actionCode: input.actionCode ?? '', assetKinds: input.assetKinds ?? [], settings: progressive })
+        if (!progressive.enabled) {
+          let loadedCount = 0
+          let loadedBytes = 0
+          for (const entry of catalog) {
+            if (!allowed.has(entry.name) && !progressive.autoIncludeUnassigned) continue
+            if (loadedCount >= progressive.maxLoadedSkillsPerRun) break
+            const skill = candidates.find((candidate) => candidate.name === entry.name)
+            if (skill === undefined) continue
+            try {
+              const content = await readFile(skill.path, 'utf8')
+              const bytes = Buffer.byteLength(content, 'utf8')
+              if (bytes > progressive.maxSkillBytes || loadedBytes + bytes > progressive.maxLoadedBytesPerRun) {
+                this.env.log('warn', 'skill skipped by budget', { name: skill.name, bytes })
+                continue
+              }
+              loadedCount += 1
+              loadedBytes += bytes
+              input.systemPrompt = `${input.systemPrompt}\n\n${settings.prompts.templates.skillInjection.replace(/\{\{skillName\}\}/g, skill.name).replace(/\{\{skillDescription\}\}/g, skill.description).replace(/\{\{skillContent\}\}/g, content)}`
+            } catch { /* missing skill is non-fatal */ }
+          }
+        } else {
+          skillRuntime = new RunSkillRuntime(scan.skills, catalog, allowed, progressive)
+        }
+        if (progressive.enabled && progressive.includeCatalogInPrompt && catalog.length > 0) {
+          input.systemPrompt = `${input.systemPrompt}\n\n## 可用技能目录（按需加载，不要假设正文）\n${catalog.map((entry) => `- ${entry.name}：${entry.description}${entry.whenToUse.length > 0 ? `（${entry.whenToUse}）` : ''}`).join('\n')}\n需要正文时调用 venery_skill_load；需要更多候选时调用 venery_skill_search。`
+        }
+        for (const entry of catalog) {
+          if (skillRuntime === undefined) break
+          if (!scan.skills.find((skill) => skill.name === entry.name)?.routing.preload) continue
+          const loaded = await skillRuntime.load(entry.name)
+          if (loaded !== null) input.systemPrompt = `${input.systemPrompt}\n\n## 预加载技能：${loaded.name}\n${loaded.content}`
+        }
+      }
+      if (skillRuntime !== undefined) active.skillRuntime = skillRuntime
+      if (active.done) return await promise
       await ensureDir(input.cwd)
       const agents = this.ctx.get('agents') as DshAgents | undefined
       if (agents === undefined) throw new VeneryError('INTERNAL', 'DSH agents 服务不可用')
       const modelSelection = this.modelSelectionFor(input.binding.role, input.binding.modelTier)
+      const task = input.binding.taskId === null ? null : this.env.store.state.tasks.get(input.binding.taskId) ?? null
+      const launch: AgentRunLaunchMeta = {
+        schemaVersion: 1, runId, agentId: input.binding.agent.id, role: input.binding.role,
+        taskId: input.binding.taskId, modelTier: input.binding.modelTier,
+        createdAt: this.env.clock.now(), cwd: input.cwd, timeoutMs,
+        modelRoute: modelSelection ?? null,
+        agent: {
+          id: input.binding.agent.id, name: input.binding.agent.name, role: input.binding.agent.role,
+          skills: [...input.binding.agent.skills], mcp: [...input.binding.agent.mcp],
+          modelTier: input.binding.agent.modelTier, prompt: input.binding.agent.prompt, core: input.binding.agent.core,
+        },
+        task: task === null ? null : {
+          id: task.id, title: task.title, role: task.role, goal: task.goal, acceptance: task.acceptance,
+          status: task.status, planId: task.planId, dependsOn: [...task.dependsOn], assetIds: [...task.assetIds],
+          explorationEdgeId: task.explorationEdgeId, evidence: task.evidence,
+        },
+        prompt: {
+          injectedSystemPrompt: input.systemPrompt, userPrompt: input.prompt,
+          taskText: input.taskText ?? '', actionCode: input.actionCode ?? '',
+          assetKinds: input.assetKinds ?? [], assignedSkills: input.assignedSkills ?? [],
+          allowedMcpServers: input.allowedMcpServers ?? [],
+        },
+      }
+      active.transcript = new RunTranscriptCollector({
+        env: this.env, runId, agentId: input.binding.agent.id, role: input.binding.role,
+        taskId: input.binding.taskId, launch, now: () => this.env.clock.now(),
+      })
       const roleApi = new RoleApi(this.env, this.services, input.binding)
       const handle = await agents.create({
         sessionId,
@@ -201,9 +249,10 @@ export class DshAgentRunner implements AgentRunner {
         },
       })
       active.handle = handle
-      active.timeoutHandle = this.env.clock.setTimeout(timeoutMs, () => {
-        this.timeout(active, timeoutMs)
-      })
+      if (active.done) {
+        await handle.dispose().catch(() => undefined)
+        return await promise
+      }
       handle.agent.followup({
         id: `${runId}-input` as never,
         role: 'user',
@@ -250,6 +299,7 @@ export class DshAgentRunner implements AgentRunner {
       taskId: input.binding.taskId,
       ...(boundTask === undefined ? {} : { specialistRole: canonicalSpecialistRole(boundTask.role) ?? boundTask.role }),
       ...(active.skillRuntime === undefined ? {} : { skillRuntime: active.skillRuntime }),
+      toolTimeoutMs: (() => { const configured = this.env.settings.get().security.commandTimeoutMs; return configured <= 0 ? 86_400_000 : Math.min(86_400_000, configured + 60_000) })(),
       api: roleApi,
     })
   }
@@ -275,6 +325,7 @@ export class DshAgentRunner implements AgentRunner {
     if (runId === undefined) return
     const active = this.runs.get(runId)
     if (active === undefined || active.done) return
+    active.transcript?.onSessionEvent(event)
     if (event.type === 'assistant/message') {
       const text = extractAssistantText(event)
       if (text.length > 0) {
@@ -359,25 +410,19 @@ export class DshAgentRunner implements AgentRunner {
       ...(active.agent.currentTaskId === null ? {} : { taskId: active.agent.currentTaskId }),
       runId: active.runId,
     }
-    const write = status === 'completed'
-      ? this.env.store.append([{
-          type: 'agent.run.completed',
-          payload: { runId: active.runId, text: active.text, usage: active.usage },
-          actor,
-        }])
-      : status === 'timeout'
-        ? this.env.store.append([{
-            type: 'agent.run.timeout',
-            payload: { runId: active.runId, timeoutMs: active.timeoutMs },
-            actor,
-          }])
-        : this.env.store.append([{
-            type: 'agent.run.failed',
-            payload: { runId: active.runId, error: error ?? status },
-            actor,
-          }])
-    void write.catch(() => undefined)
-    if (status === 'completed' && active.usage.input + active.usage.output > 0) {
+    const write = (async () => {
+      const artifact = await active.transcript?.finish(status === 'completed' ? 'completed' : status === 'timeout' ? 'timeout' : 'failed')
+        .catch((reason: unknown) => { this.env.log('warn', 'transcript finalize failed', { runId: active.runId, error: String(reason) }); return undefined })
+      if (status === 'completed') {
+        await this.env.store.append([{ type: 'agent.run.completed', payload: { runId: active.runId, text: active.text, usage: active.usage, ...(artifact === undefined ? {} : { artifact }) }, actor }])
+      } else if (status === 'timeout') {
+        await this.env.store.append([{ type: 'agent.run.timeout', payload: { runId: active.runId, timeoutMs: active.timeoutMs, ...(artifact === undefined ? {} : { artifact }) }, actor }])
+      } else {
+        await this.env.store.append([{ type: 'agent.run.failed', payload: { runId: active.runId, error: error ?? status, ...(artifact === undefined ? {} : { artifact }) }, actor }])
+      }
+    })()
+    const totalTokens = active.usage.input + active.usage.output + active.usage.cacheRead + active.usage.cacheWrite + active.usage.reasoning
+    if (totalTokens > 0) {
       void this.env.bus.dispatch('exploration.account', {
         actor: {
           kind: 'system', id: 'system', name: 'runtime',
@@ -385,7 +430,7 @@ export class DshAgentRunner implements AgentRunner {
         },
         projectId: this.env.store.projectId,
         missionId: this.env.store.missionId,
-        payload: { tokens: active.usage.input + active.usage.output },
+        payload: { tokens: totalTokens },
         idempotencyKey: `sys:budget:tokens:${active.runId}`,
       }).catch(() => undefined)
     }
@@ -397,13 +442,17 @@ export class DshAgentRunner implements AgentRunner {
       usage: active.usage,
     }
     if (error !== undefined) outcome.error = error
-    active.resolve(outcome)
+    void write.then(() => active.resolve(outcome)).catch((reason) => {
+      this.env.log('error', 'failed to persist agent run outcome', { runId: active.runId, error: (reason as Error).message })
+      active.resolve({ ...outcome, status: 'failed', error: `run_write_failed: ${(reason as Error).message}` })
+    })
   }
 
   abortRun(runId: string, reason: string): void {
     const active = this.runs.get(runId)
     if (active === undefined || active.done) return
     active.abortedReason = reason
+    active.transcript?.markAborted(reason)
     try {
       active.handle?.agent.cancel({ kind: 'user' })
     } catch {
@@ -415,6 +464,12 @@ export class DshAgentRunner implements AgentRunner {
   abortAll(reason: string): void {
     for (const active of [...this.runs.values()]) {
       this.abortRun(active.runId, reason)
+    }
+  }
+
+  abortAllExcept(reason: string, keepRunIds: ReadonlySet<string>): void {
+    for (const active of [...this.runs.values()]) {
+      if (!keepRunIds.has(active.runId)) this.abortRun(active.runId, reason)
     }
   }
 
@@ -596,6 +651,12 @@ export class FakeAgentRunner implements AgentRunner {
 
   abortAll(reason: string): void {
     for (const runId of [...this.pending.keys()]) this.abortRun(runId, reason)
+  }
+
+  abortAllExcept(reason: string, keepRunIds: ReadonlySet<string>): void {
+    for (const runId of [...this.pending.keys()]) {
+      if (!keepRunIds.has(runId)) this.abortRun(runId, reason)
+    }
   }
 
   activeRuns(): string[] {

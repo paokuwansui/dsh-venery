@@ -61,6 +61,9 @@ export class RunLauncher {
         if (rendered.trim().length > 0) rolePrompt = `${rolePrompt}\n\n${rendered}`
       }
     }
+    if (input.role === 'qa' && task?.role === 'report') {
+      rolePrompt += '\n\n## 报告 Task 复核规则\n- 报告 Task 允许自己的 commandIds 为空。\n- 先看 referencedCommands（来自 sourceTaskIds 或 finding.commandIds）；报告结论被 ownCommands 或 referencedCommands 支持即可通过。\n- 不得仅因报告 Task 的 ownCommands 为空而驳回。'
+    }
     const agentExtra = (task?.agent.prompt.trim().length ?? 0) > 0 ? task?.agent.prompt ?? '' : input.agent.prompt
     if (agentExtra.trim().length > 0 && settings.prompts.templates.agentExtra.trim().length > 0) {
       rolePrompt = `${rolePrompt}\n\n${settings.prompts.templates.agentExtra.replace(/\{\{content\}\}/g, agentExtra)}`

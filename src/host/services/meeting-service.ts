@@ -2,7 +2,7 @@
 
 import type { Meeting, MeetingBrief } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
-import { obj, str } from '../validation/v.js'
+import { obj, oneOf, str } from '../validation/v.js'
 import { tasksOfMission } from '../domain/queries.js'
 import { validation } from '../contracts/errors.js'
 
@@ -16,6 +16,8 @@ const ConveneSchema = obj({
 const CloseSchema = obj({
   meetingId: str({ max: 120 }).default(''),
   decision: str({ max: 2000 }).default(''),
+  action: oneOf(['none', 'reopen', 'cancel', 'fail'] as const).default('none'),
+  taskId: str({ max: 120 }).default(''),
 })
 
 const BriefSchema = obj({
@@ -58,7 +60,7 @@ export class MeetingService {
         for (const brief of this.generateBriefs(meeting, ctx.now)) {
           events.push({ type: 'meeting.briefed', payload: { meetingId: meeting.id, brief }, actor: ctx.actor })
         }
-        return { data: meeting, events }
+        return { data: meeting, events, after: async () => { this.env.hooks.notifyCommander?.(`会议 ${meeting.id} 已开启，议程：${meeting.agenda}。请在 2 分钟内调用 meeting.close 给出 decision。`) } }
       },
     })
 
@@ -101,13 +103,26 @@ export class MeetingService {
         const decision = ctx.payload.decision.trim().length > 0
           ? ctx.payload.decision.trim()
           : '未形成新方案（自动关闭，无新决策）'
+        const events: import('../contracts/events.js').UnsequencedEvent[] = [{
+          type: 'meeting.closed',
+          payload: { meetingId: open.id, decision, closedAt: ctx.now },
+          actor: ctx.actor,
+        }]
+        if (ctx.payload.action !== 'none') {
+          if (ctx.payload.taskId.length === 0) throw validation('会议动作必须指定 taskId')
+          const task = this.env.store.state.tasks.get(ctx.payload.taskId)
+          if (task === undefined) throw validation('会议动作的 Task 不存在')
+          if (ctx.payload.action === 'reopen') events.push({ type: 'task.reopened', payload: { taskId: task.id, by: ctx.actor.name, reason: `meeting:${open.id}` }, actor: ctx.actor })
+          else if (ctx.payload.action === 'cancel') events.push({ type: 'task.canceled', payload: { taskId: task.id, reason: `meeting:${open.id}` }, actor: ctx.actor })
+          else events.push({ type: 'task.failed', payload: { taskId: task.id, reason: `meeting:${open.id}` }, actor: ctx.actor })
+        }
         return {
-          data: { meetingId: open.id, decision },
-          events: [{
-            type: 'meeting.closed',
-            payload: { meetingId: open.id, decision, closedAt: ctx.now },
-            actor: ctx.actor,
-          }],
+          data: { meetingId: open.id, decision, action: ctx.payload.action, taskId: ctx.payload.taskId },
+          events,
+          after: async () => {
+            this.env.hooks.notifyCommander?.(`会议 ${open.id} 已关闭，决议：${decision}`)
+            if (ctx.payload.action === 'cancel' && ctx.payload.taskId.length > 0) this.env.hooks.abortTask?.(ctx.payload.taskId, 'meeting_cancel')
+          },
         }
       },
     })

@@ -95,6 +95,11 @@ export class CommandExecutor {
     }
 
     const commandId = this.env.ids.command()
+    const workdir = join(this.env.store.paths.work, task.id)
+    await ensureDir(workdir)
+    const outputName = `${commandId}.log`
+    const outputAbsolute = join(this.env.store.paths.commands, outputName)
+    await ensureDir(this.env.store.paths.commands)
     const now = this.env.clock.now()
     await this.env.store.append([{
       type: 'command.started',
@@ -109,19 +114,9 @@ export class CommandExecutor {
       actor: input.actor,
     }])
 
-    const workdir = join(this.env.store.paths.work, task.id)
-    await ensureDir(workdir)
-    const outputName = `${commandId}.log`
-    const outputAbsolute = join(this.env.store.paths.commands, outputName)
-    await ensureDir(this.env.store.paths.commands)
-
     const configuredTimeout = this.env.settings.get().security.commandTimeoutMs
-    const timeoutMs = Math.max(1_000, Math.min(
-      input.timeoutMs ?? configuredTimeout,
-      configuredTimeout,
-      this.env.config.commandTimeoutMs,
-      10 * 60_000,
-    ))
+    const requestedTimeout = input.timeoutMs ?? configuredTimeout
+    const timeoutMs = requestedTimeout <= 0 ? 0 : Math.max(1_000, Math.min(requestedTimeout, 86_400_000))
     const startedAt = this.env.clock.now()
     const stdoutTail = new TailBuffer()
     const stderrTail = new TailBuffer()
@@ -138,13 +133,27 @@ export class CommandExecutor {
       ? (isWin ? ['/d', '/s', '/c', input.command] : ['-lc', input.command])
       : plan.argv.slice(1)
     if (executable === undefined) throw new VeneryError('VALIDATION', '命令解析失败')
-    const child = spawn(executable, args, {
-      cwd: workdir,
-      detached: !isWin,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: buildSafeEnv({ VENERY_TASK_ID: task.id, VENERY_MISSION_ID: mission.id }),
-      windowsHide: true,
-    })
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(executable, args, {
+        cwd: workdir,
+        detached: !isWin,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: buildSafeEnv({ VENERY_TASK_ID: task.id, VENERY_MISSION_ID: mission.id }),
+        windowsHide: true,
+      })
+    } catch (error) {
+      await this.env.store.append([{
+        type: 'command.finished',
+        payload: {
+          commandId, exitCode: null, signal: 'spawn_error', timedOut: false,
+          durationMs: this.env.clock.now() - startedAt, outputPath: `commands/${outputName}`,
+          outputSha256: '', stdoutBytes: 0, stderrBytes: 0,
+        },
+        actor: input.actor,
+      }])
+      throw new VeneryError('INTERNAL', `命令启动失败：${(error as Error).message}`, { commandId })
+    }
 
     this.children.set(child, { agentId: input.actor.id, taskId: task.id })
     child.once('close', () => { this.children.delete(child) })
@@ -179,10 +188,10 @@ export class CommandExecutor {
       spawnError = error
     })
 
-    const timer = this.env.clock.setTimeout(timeoutMs, () => {
+    const timer = timeoutMs > 0 ? this.env.clock.setTimeout(timeoutMs, () => {
       timedOut = true
       killTree(child, isWin)
-    })
+    }) : null
     const onAbort = (): void => {
       cancelled = true
       killTree(child, isWin)
@@ -192,7 +201,7 @@ export class CommandExecutor {
     const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
       child.on('close', (code, signal) => resolve({ code, signal }))
     })
-    this.env.clock.clearTimeout(timer)
+    if (timer !== null) this.env.clock.clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
 
     await new Promise<void>((resolve) => fileStream.end(() => resolve()))
@@ -321,7 +330,19 @@ export class CommandExecutor {
     if (command === undefined) throw validation('命令不存在')
     if (command.outputPath.length === 0) throw validation('命令尚未产生输出')
     const absolute = this.env.blobs.resolveSafe(command.outputPath)
-    const buffer = await readFile(absolute)
+    const maxBytes = 262_144
+    let buffer: Buffer
+    try {
+      const id = await open(absolute, 'r')
+      const info = await id.stat()
+      const length = Math.min(info.size, maxBytes)
+      buffer = Buffer.alloc(length)
+      if (length > 0) await id.read(buffer, 0, length, Math.max(0, info.size - length))
+      await id.close()
+    } catch {
+      buffer = await readFile(absolute)
+      if (buffer.byteLength > maxBytes) buffer = buffer.subarray(buffer.byteLength - maxBytes)
+    }
     const text = buffer.toString('utf8')
     return { path: command.outputPath, text, redacted: redactSecrets(text) }
   }

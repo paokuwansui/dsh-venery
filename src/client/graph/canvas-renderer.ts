@@ -13,6 +13,7 @@ import { ASSET_ICON, ASSET_KIND_COLOR, EXPLORATION_STATUS_COLOR, assetKindLabel,
 import { GRAPH_PALETTE } from '../theme.js'
 
 export type GraphMode = 'assets' | 'exploration'
+export type GraphAnimationMode = 'off' | 'subtle' | 'full'
 
 export interface GraphData {
   mode: GraphMode
@@ -26,10 +27,15 @@ export interface GraphData {
   highlightKind: string | null
   foldedIds: string[]
   vulnAssetIds: string[]
+  vulnCounts: Record<string, number>
+  findingCount: number
+  unboundFindingCount: number
+  maxInlineCandidates: number
 }
 
 export interface GraphCallbacks {
   onSelect(kind: 'asset' | 'edge', id: string): void
+  onClear?(): void
   onContextMenu(kind: 'asset' | 'edge', id: string, x: number, y: number): void
   onStats?: (stats: GraphStats) => void
 }
@@ -47,8 +53,19 @@ export interface GraphSnapshot {
 export interface GraphStats {
   mode: GraphMode
   nodes: number
+  realNodes: number
+  candidateCards: number
   edges: number
   alpha: number
+  candidateActions: number
+  activeActions: number
+  knownActions: number
+  deadActions: number
+  blockedActions: number
+  frontier: number
+  findings: number
+  affectedAssets: number
+  unboundFindings: number
 }
 
 const NEON = {
@@ -112,11 +129,14 @@ export class GraphCanvas {
   private readonly callbacks: GraphCallbacks
   private data: GraphData = {
     mode: 'assets', assets: [], edges: [], exploration: null,
-    assetKind: 'all', explorationStatus: 'all', search: '', selectedId: null, highlightKind: null, foldedIds: [], vulnAssetIds: [],
+    assetKind: 'all', explorationStatus: 'all', search: '', selectedId: null, highlightKind: null, foldedIds: [], vulnAssetIds: [], vulnCounts: {}, findingCount: 0, unboundFindingCount: 0, maxInlineCandidates: 3,
   }
   private readonly force = new ForceLayout()
   private assetNodes: AssetNodeView[] = []
   private assetEdgeList: Array<{ from: string; to: string; id: string }> = []
+  private assetEdgeById = new Map<string, { from: string; to: string; id: string }>()
+  private assetIncoming = new Map<string, string[]>()
+  private assetOutgoing = new Map<string, string[]>()
   private explorationNodes: ExplorationNodeView[] = []
   private explorationEdges: Array<{ from: string; to: string; id: string; status: string; label: string; best: boolean }> = []
   private explorationPositions = new Map<string, Point>()
@@ -129,6 +149,8 @@ export class GraphCanvas {
   private minimapDrag: { startX: number; startY: number; originX: number; originY: number; mapScale: number } | null = null
   private ignoreClick = false
   private minimapEnabled = true
+  private animationMode: GraphAnimationMode = 'full'
+  private lastDrawAt = 0
   private restoredAssetPositions = new Map<string, Point>()
   private readonly explorationPinned = new Map<string, Point>()
   private translateX = 0
@@ -139,6 +161,7 @@ export class GraphCanvas {
   private height = 0
   private dragging: DragState | null = null
   private panning: { startX: number; startY: number; originX: number; originY: number } | null = null
+  private panningMoved = false
   private pointerDown: { x: number; y: number } | null = null
   private hoverId: string | null = null
   private labels = true
@@ -242,7 +265,10 @@ export class GraphCanvas {
     for (const node of this.assetNodes) existing.set(node.id, { x: node.x, y: node.y })
     for (const [id, point] of this.restoredAssetPositions) existing.set(id, point)
     const changed = this.force.setGraph({ nodes, edges: edgePairs, existing })
-    if (changed) this.force.warmup(nodes.length > 800 ? 24 : nodes.length > 300 ? 45 : 70)
+    if (changed) {
+      this.force.warmup(nodes.length > 800 ? 24 : nodes.length > 300 ? 45 : 70)
+      this.force.relaxOverlaps()
+    }
     this.assetNodes = []
     for (const asset of visible) {
       if (!nodeIds.has(asset.id)) continue
@@ -263,6 +289,17 @@ export class GraphCanvas {
     this.assetEdgeList = edges
       .filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to))
       .map((edge) => ({ from: edge.from, to: edge.to, id: edge.id }))
+    this.assetEdgeById = new Map(this.assetEdgeList.map((edge) => [edge.id, edge]))
+    this.assetIncoming = new Map()
+    this.assetOutgoing = new Map()
+    for (const edge of this.assetEdgeList) {
+      const incoming = this.assetIncoming.get(edge.to) ?? []
+      incoming.push(edge.id)
+      this.assetIncoming.set(edge.to, incoming)
+      const outgoing = this.assetOutgoing.get(edge.from) ?? []
+      outgoing.push(edge.id)
+      this.assetOutgoing.set(edge.from, outgoing)
+    }
     this.emitStats()
   }
 
@@ -304,11 +341,15 @@ export class GraphCanvas {
       })
     const viewById = new Map(this.explorationNodes.map((node) => [node.id, node]))
     const candidates: ExplorationNodeView[] = []
+    const visibleCandidateCounts = new Map<string, number>()
     for (const edge of exploration.edges) {
       if (edge.status !== 'candidate' && edge.status !== 'active' && edge.status !== 'dead' && edge.status !== 'blocked') continue
       if (this.data.explorationStatus !== 'all' && edge.status !== this.data.explorationStatus) continue
       // A real target node (task/asset) owns the edge; drawing a second action card would orphan it.
       if (!needsCandidateCard(edge, exploration.nodes)) continue
+      const shown = visibleCandidateCounts.get(edge.from) ?? 0
+      if (shown >= this.data.maxInlineCandidates) continue
+      visibleCandidateCounts.set(edge.from, shown + 1)
       const base = this.candidatePositions.get(`${edge.from}|${edge.action}`)
       const parentLayout = layout.positions.get(edge.from)
       const parentView = viewById.get(edge.from)
@@ -358,6 +399,31 @@ export class GraphCanvas {
     this.emitStats()
   }
 
+  /** Keyboard navigation: cycle visible nodes and report the selection through the same callback as pointer selection. */
+  selectRelative(delta: number): void {
+    const entries = this.data.mode === 'assets'
+      ? this.assetNodes.map((node) => ({ kind: 'asset' as const, id: node.id }))
+      : this.explorationNodes.map((node) => ({ kind: (node.candidate === true ? 'edge' : 'asset') as 'asset' | 'edge', id: node.id }))
+    if (entries.length === 0) return
+    const current = entries.findIndex((entry) => entry.id === this.data.selectedId)
+    const next = entries[(current + delta + entries.length * 2) % entries.length]
+    if (next !== undefined) this.callbacks.onSelect(next.kind, next.id)
+  }
+
+  /** Keyboard context menu: open the menu at the selected node's screen position. */
+  openContextForSelected(): boolean {
+    if (this.data.selectedId === null) return false
+    const node = this.data.mode === 'assets'
+      ? this.assetNodes.find((candidate) => candidate.id === this.data.selectedId)
+      : this.explorationNodes.find((candidate) => candidate.id === this.data.selectedId)
+    if (node === undefined) return false
+    const kind = this.data.mode === 'assets' ? 'asset' as const : ('candidate' in node && node.candidate === true ? 'edge' as const : 'asset' as const)
+    const screen = this.screenOf({ x: node.x, y: node.y })
+    const rect = this.canvas.getBoundingClientRect()
+    this.callbacks.onContextMenu(kind, node.id, screen.x + rect.left, screen.y + rect.top)
+    return true
+  }
+
   snapshot(): GraphSnapshot {
     const assetPositions: Record<string, { x: number; y: number }> = {}
     for (const node of this.assetNodes) assetPositions[node.id] = { x: node.x, y: node.y }
@@ -380,6 +446,7 @@ export class GraphCanvas {
     this.translateY = snapshot.translateY
     this.scale = Math.min(4.5, Math.max(0.1, snapshot.scale))
     this.restoredAssetPositions = new Map(Object.entries(snapshot.assetPositions))
+    this.force.adoptPositions(this.restoredAssetPositions)
     this.explorationPinned.clear()
     for (const [id, point] of Object.entries(snapshot.explorationPinned)) this.explorationPinned.set(id, point)
     this.schedule()
@@ -408,6 +475,11 @@ export class GraphCanvas {
 
   setLabels(labels: boolean): void {
     this.labels = labels
+    this.schedule()
+  }
+
+  setAnimationMode(mode: GraphAnimationMode): void {
+    this.animationMode = mode
     this.schedule()
   }
 
@@ -454,10 +526,10 @@ export class GraphCanvas {
       let maxX = Number.NEGATIVE_INFINITY
       let maxY = Number.NEGATIVE_INFINITY
       for (const node of this.assetNodes) {
-        minX = Math.min(minX, node.x - node.radius - 40)
-        minY = Math.min(minY, node.y - node.radius - 24)
-        maxX = Math.max(maxX, node.x + node.radius + 60)
-        maxY = Math.max(maxY, node.y + node.radius + 24)
+        minX = Math.min(minX, node.x - node.radius - 110)
+        minY = Math.min(minY, node.y - node.radius - 44)
+        maxX = Math.max(maxX, node.x + node.radius + 110)
+        maxY = Math.max(maxY, node.y + node.radius + 44)
       }
       return { minX, minY, maxX, maxY }
     }
@@ -510,11 +582,25 @@ export class GraphCanvas {
   }
 
   stats(): GraphStats {
+    const exploration = this.data.exploration
+    const actionEdges = exploration?.edges.filter((edge) => edge.kind === 'action') ?? []
+    const countStatus = (status: string): number => actionEdges.filter((edge) => edge.status === status).length
     return {
       mode: this.data.mode,
       nodes: this.data.mode === 'assets' ? this.assetNodes.length : this.explorationNodes.length,
+      realNodes: exploration?.nodes.length ?? 0,
+      candidateCards: this.candidatePositions.size,
       edges: this.data.mode === 'assets' ? this.assetEdgeList.length : this.explorationEdges.length,
       alpha: this.data.mode === 'assets' ? this.force.alpha : 0,
+      candidateActions: countStatus('candidate'),
+      activeActions: countStatus('active'),
+      knownActions: countStatus('known'),
+      deadActions: countStatus('dead'),
+      blockedActions: countStatus('blocked'),
+      frontier: exploration?.frontier.length ?? 0,
+      findings: this.data.findingCount,
+      affectedAssets: this.data.vulnAssetIds.length,
+      unboundFindings: this.data.unboundFindingCount,
     }
   }
 
@@ -529,17 +615,36 @@ export class GraphCanvas {
     this.callbacks.onStats?.(this.stats())
   }
 
+  private shouldAnimate(): boolean {
+    if (this.disposed || this.animationMode === 'off') return false
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+    if (this.data.mode === 'assets') {
+      if (!this.force.settled()) return true
+      if (this.animationMode === 'full') return true
+      return this.data.selectedId !== null || this.hoverId !== null
+    }
+    if (this.animationMode === 'full') return true
+    return this.data.selectedId !== null || this.hoverId !== null || (this.data.exploration?.edges.some((edge) => edge.status === 'active') ?? false)
+  }
+
   private schedule(): void {
     if (this.disposed || this.frame !== null) return
     this.frame = requestAnimationFrame(() => {
       this.frame = null
-      if (this.data.mode === 'assets' && !this.force.settled()) {
+      const now = performance.now()
+      const forceRunning = this.data.mode === 'assets' && !this.force.settled()
+      const animating = this.shouldAnimate()
+      const idleFull = this.animationMode === 'full' && this.data.mode === 'assets' && this.force.settled() && this.data.selectedId === null && this.hoverId === null
+      if (animating && !forceRunning && now - this.lastDrawAt < (idleFull ? 66 : 32)) { this.schedule(); return }
+      this.lastDrawAt = now
+      if (forceRunning) {
         this.force.step()
         this.syncAssetPositions()
         this.emitStats()
       }
       this.draw()
-      if (this.data.mode === 'assets' && !this.force.settled()) this.schedule()
+      if (animating) this.schedule()
       else this.requestStats()
     })
   }
@@ -633,12 +738,14 @@ export class GraphCanvas {
     const kind = this.data.highlightKind
     const path = this.assetPath(selected)
     const nextHops = new Set<string>()
-    for (const edge of this.assetEdgeList) {
-      if (edge.from === selected) nextHops.add(edge.to)
+    for (const edgeId of this.assetOutgoing.get(selected ?? '') ?? []) {
+      const edge = this.assetEdgeById.get(edgeId)
+      if (edge !== undefined) nextHops.add(edge.to)
     }
     if (nextHops.size === 0) {
-      for (const edge of this.assetEdgeList) {
-        if (edge.to === selected) nextHops.add(edge.from)
+      for (const edgeId of this.assetIncoming.get(selected ?? '') ?? []) {
+        const edge = this.assetEdgeById.get(edgeId)
+        if (edge !== undefined) nextHops.add(edge.from)
       }
     }
     const dimOthers = kind !== null || selected !== null
@@ -655,12 +762,22 @@ export class GraphCanvas {
     // Legend kind highlight: nodes only — do not light up inter-type edges.
     const edgeHot = (from: string, to: string): boolean =>
       kind === null && hotNodes.has(from) && hotNodes.has(to) && selected !== null
-    const animate = !this.force.settled() || hovered !== null || selected !== null
+    const animate = this.shouldAnimate()
     const phase = (performance.now() / 900) % 1
+    const flowPhase = (performance.now() / 5400) % 1
+    const showFlowDots = this.scale >= 0.5
+    const cullPad = 140 / this.scale
+    const minX = -this.translateX - cullPad
+    const minY = -this.translateY - cullPad
+    const maxX = this.width / this.scale - this.translateX + cullPad
+    const maxY = this.height / this.scale - this.translateY + cullPad
+    const outsideX = (x: number): boolean => x < minX || x > maxX
+    const outsideY = (y: number): boolean => y < minY || y > maxY
     for (const edge of this.assetEdgeList) {
       const from = nodeById.get(edge.from)
       const to = nodeById.get(edge.to)
       if (from === undefined || to === undefined) continue
+      if ((outsideX(from.x) && outsideX(to.x)) || (outsideY(from.y) && outsideY(to.y))) continue
       const hot = edgeHot(edge.from, edge.to)
       const dim = dimOthers && !hot
       const color = hot ? NEON.cyan : NEON.blue
@@ -685,20 +802,19 @@ export class GraphCanvas {
       context.closePath()
       context.fill()
       context.restore()
-      if (hot && animate) {
-        const px = from.x + (to.x - from.x) * phase
-        const py = from.y + (to.y - from.y) * phase
-        context.fillStyle = 'rgba(232,246,255,0.8)'
-        context.beginPath()
-        context.arc(px, py, 2 / Math.max(this.scale, 0.4), 0, Math.PI * 2)
-        context.fill()
+      const environmentDots = this.animationMode === 'full' && this.assetNodes.length <= 250
+      if (showFlowDots && animate && !dim && (hot || environmentDots)) {
+        for (const offset of hot ? [0, 0.5] : [0]) {
+          const dotPhase = (flowPhase + offset) % 1
+          const px = from.x + (to.x - from.x) * dotPhase
+          const py = from.y + (to.y - from.y) * dotPhase
+          context.fillStyle = hot ? 'rgba(232,246,255,0.9)' : 'rgba(125,211,252,0.55)'
+          context.beginPath()
+          context.arc(px, py, (hot ? 2.2 : 1.5) / Math.max(this.scale, 0.4), 0, Math.PI * 2)
+          context.fill()
+        }
       }
     }
-    const cullPad = 140 / this.scale
-    const minX = -this.translateX - cullPad
-    const minY = -this.translateY - cullPad
-    const maxX = this.width / this.scale - this.translateX + cullPad
-    const maxY = this.height / this.scale - this.translateY + cullPad
     const glow = this.assetNodes.length <= 320
     for (const node of this.assetNodes) {
       if (node.x < minX || node.x > maxX || node.y < minY || node.y > maxY) continue
@@ -712,19 +828,13 @@ export class GraphCanvas {
     const nodes = new Set<string>()
     const edges = new Set<string>()
     if (selected === null) return { nodes, edges }
-    const incoming = new Map<string, string[]>()
-    for (const edge of this.assetEdgeList) {
-      const list = incoming.get(edge.to) ?? []
-      list.push(edge.id)
-      incoming.set(edge.to, list)
-    }
     const queue = [selected]
     nodes.add(selected)
     while (queue.length > 0) {
       const current = queue.shift()
       if (current === undefined) continue
-      for (const edgeId of incoming.get(current) ?? []) {
-        const edge = this.assetEdgeList.find((candidate) => candidate.id === edgeId)
+      for (const edgeId of this.assetIncoming.get(current) ?? []) {
+        const edge = this.assetEdgeById.get(edgeId)
         if (edge === undefined) continue
         edges.add(edgeId)
         if (!nodes.has(edge.from)) {
@@ -735,7 +845,7 @@ export class GraphCanvas {
     }
     // Keep only edges whose both endpoints lie on an ancestor path.
     for (const edgeId of [...edges]) {
-      const edge = this.assetEdgeList.find((candidate) => candidate.id === edgeId)
+      const edge = this.assetEdgeById.get(edgeId)
       if (edge === undefined || !nodes.has(edge.from) || !nodes.has(edge.to)) edges.delete(edgeId)
     }
     return { nodes, edges }
@@ -745,9 +855,13 @@ export class GraphCanvas {
     const output = new Set<string>()
     if (id === null) return output
     output.add(id)
-    for (const edge of this.assetEdgeList) {
-      if (edge.from === id) output.add(edge.to)
-      if (edge.to === id) output.add(edge.from)
+    for (const edgeId of this.assetOutgoing.get(id) ?? []) {
+      const edge = this.assetEdgeById.get(edgeId)
+      if (edge !== undefined) output.add(edge.to)
+    }
+    for (const edgeId of this.assetIncoming.get(id) ?? []) {
+      const edge = this.assetEdgeById.get(edgeId)
+      if (edge !== undefined) output.add(edge.from)
     }
     return output
   }
@@ -812,6 +926,18 @@ export class GraphCanvas {
       context.textAlign = 'center'
       context.textBaseline = 'middle'
       context.fillText('▸', radius + 5, -radius - 4)
+    }
+    const vulnCount = this.data.vulnCounts[node.id] ?? 0
+    if (vulnCount > 0) {
+      context.fillStyle = '#fb7185'
+      context.beginPath()
+      context.arc(radius + 2, -radius - 2, 7, 0, Math.PI * 2)
+      context.fill()
+      context.fillStyle = '#08111a'
+      context.font = 'bold 8px "Fira Code", ui-monospace, monospace'
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.fillText(`x${vulnCount}`, radius + 2, -radius - 2)
     }
     if (this.labels && (this.scale > 1.25 || selected || hovered) && !dim) {
       const text = node.label
@@ -893,7 +1019,7 @@ export class GraphCanvas {
       context.strokeStyle = hexToRgba(hot ? NEON.cyan : color, known ? 0.9 : 0.6)
       context.lineWidth = (hot || edge.best ? 2.4 : 1.4) / Math.max(this.scale, 0.4)
       if (edge.status === 'dead' || edge.status === 'blocked') context.setLineDash([5, 5])
-      if (edge.best) context.lineDashOffset = -(phase / 44) % 12
+      if (edge.best) context.lineDashOffset = -(phase / 264) % 12
       context.beginPath()
       context.moveTo(startX, startY)
       context.bezierCurveTo(startX + control, startY, endX - control, endY, endX, endY)
@@ -908,26 +1034,21 @@ export class GraphCanvas {
       context.lineTo(endX - Math.cos(angle + 0.42) * arrow, endY - Math.sin(angle + 0.42) * arrow)
       context.closePath()
       context.fill()
-      context.restore()
-      if (this.labels && this.scale > 0.5 && !dim) {
-        const midX = (startX + endX) / 2
-        const midY = (startY + endY) / 2
-        const text = known ? '已证实' : edge.status === 'active' ? '执行中' : edge.status === 'blocked' ? '阻断' : truncate(edge.label, 14)
-        context.save()
-        context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace'
-        const width = context.measureText(text).width + 12
-        roundedRect(context, midX - width / 2, midY - 16, width, 14, 4)
-        context.fillStyle = 'rgba(4,12,20,0.88)'
-        context.fill()
-        context.strokeStyle = hexToRgba(color, 0.38)
-        context.lineWidth = 1 / Math.max(this.scale, 0.4)
-        context.stroke()
-        context.fillStyle = hexToRgba(color, 0.98)
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.fillText(text, midX, midY - 9)
-        context.restore()
+      const explorationDots = this.shouldAnimate() && !dim && (this.animationMode === 'full' || edge.status === 'active' || edge.best)
+      if (explorationDots) {
+        const dotPhase = (phase / 5400) % 1
+        for (const offset of [0, 0.5]) {
+          const t = (dotPhase + offset) % 1
+          const omt = 1 - t
+          const px = omt * omt * omt * startX + 3 * omt * omt * t * (startX + control) + 3 * omt * t * t * (endX - control) + t * t * t * endX
+          const py = omt * omt * omt * startY + 3 * omt * omt * t * startY + 3 * omt * t * t * endY + t * t * t * endY
+          context.fillStyle = edge.best ? 'rgba(232,246,255,0.95)' : hexToRgba(color, 0.85)
+          context.beginPath()
+          context.arc(px, py, 2 / Math.max(this.scale, 0.4), 0, Math.PI * 2)
+          context.fill()
+        }
       }
+      context.restore()
     }
     for (const node of this.explorationNodes) {
       if (!this.nodeVisible(node)) continue
@@ -1362,6 +1483,7 @@ export class GraphCanvas {
       return
     }
     if (this.panning !== null) {
+      if (Math.abs(x - this.panning.startX) > 3 || Math.abs(y - this.panning.startY) > 3) this.panningMoved = true
       this.translateX = this.panning.originX + (x - this.panning.startX) / this.scale
       this.translateY = this.panning.originY + (y - this.panning.startY) / this.scale
       this.schedule()
@@ -1412,12 +1534,16 @@ export class GraphCanvas {
     }
     this.panning = null
     this.pointerDown = null
+    const panned = this.panningMoved
+    this.panningMoved = false
     if (this.ignoreClick) {
       this.ignoreClick = false
       return
     }
+    if (panned) return
     const hit = this.hitTest(x, y)
     if (hit !== null) this.callbacks.onSelect(hit.kind, hit.id)
+    else this.callbacks.onClear?.()
   }
 
   private handleContext(event: MouseEvent): void {
