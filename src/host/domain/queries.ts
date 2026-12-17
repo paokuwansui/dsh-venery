@@ -34,6 +34,11 @@ export function requireTask(state: VeneryState, taskId: string): Task {
   return task
 }
 
+/** The environment specialist is dedicated to the bootstrap/rework task and must not enter the normal role pool. */
+export function isEnvironmentSpecialist(agent: Agent): boolean {
+  return agent.systemRole === 'environment' || agent.skills.includes('venery-core-environment')
+}
+
 export function requireAgent(state: VeneryState, agentId: string): Agent {
   const agent = state.agents.get(agentId)
   if (agent === undefined) throw notFound('Agent', agentId)
@@ -90,8 +95,20 @@ export function findMissionById(state: VeneryState, missionId: string): Mission 
 
 /* ------------------------------------------------------------------ legality */
 
+/** True for the environment first task and every rework in that task's chain. */
+export function isEnvironmentBootstrapTask(state: VeneryState, task: Task): boolean {
+  let current: Task | undefined = task
+  const seen = new Set<string>()
+  while (current !== undefined && current.reworkOf !== null && !seen.has(current.id)) {
+    seen.add(current.id)
+    current = state.tasks.get(current.reworkOf)
+  }
+  return current?.createdBy === 'environment'
+}
+
 export function assertMissionTransition(from: Mission['status'], to: Mission['status']): void {
   if (from === to) return
+  if (from === 'bootstrapping' && (to === 'planning' || to === 'done')) return
   if (from === 'planning' && (to === 'running' || to === 'done')) return
   if (from === 'running' && to === 'done') return
   throw conflict(`Mission 不能从 ${from} 转移到 ${to}`)
@@ -182,6 +199,44 @@ export function isSafeBlobPath(path: string): boolean {
   if (path.length === 0 || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false
   if (path.includes('..')) return false
   return /^(commands|browser|artifacts|runs)\/[A-Za-z0-9._-]+$/.test(path)
+}
+
+/**
+ * Assets visible to a task: explicit assets plus assets discovered or referenced by
+ * all upstream dependency tasks. This makes a dependent exploit/report task see
+ * the recon/vuln assets without requiring the planner to enumerate them manually.
+ */
+export function taskAssetIds(state: VeneryState, task: Task): string[] {
+  const visited = new Set<string>()
+  const queue: Task[] = [task]
+  const assetIds = new Set<string>(task.assetIds)
+  const commandIds = new Set<string>(task.evidence.commandIds)
+  const findingIds = new Set<string>(task.evidence.vulnIds)
+  for (const id of task.evidence.nodeIds) assetIds.add(id)
+  while (queue.length > 0) {
+    const current = queue.shift()
+    if (current === undefined || visited.has(current.id)) continue
+    visited.add(current.id)
+    for (const assetId of current.assetIds) assetIds.add(assetId)
+    for (const nodeId of current.evidence.nodeIds) assetIds.add(nodeId)
+    for (const commandId of current.evidence.commandIds) commandIds.add(commandId)
+    for (const findingId of current.evidence.vulnIds) findingIds.add(findingId)
+    for (const dependency of current.dependsOn) {
+      const upstream = state.tasks.get(dependency)
+      if (upstream !== undefined && !visited.has(upstream.id)) queue.push(upstream)
+    }
+  }
+  for (const command of state.commands.values()) {
+    if (command.taskId !== null && visited.has(command.taskId)) commandIds.add(command.id)
+  }
+  for (const asset of state.assets.values()) {
+    if (asset.commandIds.some((commandId) => commandIds.has(commandId))) assetIds.add(asset.id)
+  }
+  for (const finding of state.findings.values()) {
+    if (finding.assetId.length === 0) continue
+    if (findingIds.has(finding.id) || finding.commandIds.some((commandId) => commandIds.has(commandId))) assetIds.add(finding.assetId)
+  }
+  return [...assetIds]
 }
 
 export function tasksOfMission(state: VeneryState): Task[] {

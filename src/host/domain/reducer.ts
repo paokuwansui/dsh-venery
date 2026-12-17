@@ -22,12 +22,14 @@ import {
   requireMission,
   requireTask,
   requirePlan,
+  taskAssetIds,
 } from './queries.js'
 import { conflict } from '../contracts/errors.js'
 import type { FindingStatus, Task, TimerRecord } from '../../shared/entities.js'
 import { SCHEMA_VERSION } from '../../shared/entities.js'
 
 export const MEETING_TIMEOUT_MS = 2 * 60 * 1000
+export const RECOVERY_MEETING_TIMEOUT_MS = 15 * 60 * 1000
 const MAX_FIRED_TIMER_MEMORY = 2000
 
 function applyMissionPatch(state: VeneryState, event: AnyEvent): void {
@@ -61,8 +63,11 @@ function assertFindingTransition(from: FindingStatus, to: FindingStatus): void {
 }
 
 function releaseAgent(state: VeneryState, task: Task, at: number): void {
-  if (task.owner === null) return
-  const agent = state.agents.get(task.owner)
+  // Submission clears Task.owner while the QA verdict is pending; the executing
+  // specialist is still linked by currentTaskId until rejected or accepted.
+  const agentId = task.owner ?? [...state.agents.values()].find((candidate) => candidate.currentTaskId === task.id)?.id
+  if (agentId === undefined) return
+  const agent = state.agents.get(agentId)
   if (agent === undefined) return
   state.agents.set(agent.id, freezeEntity({
     ...agent,
@@ -134,8 +139,11 @@ function refreshTimers(state: VeneryState): void {
           dueAt: task.leaseUntil,
         })
       }
-      if (task.status === 'running' || task.status === 'ready' || task.status === 'review') {
-        const dueAt = task.createdAt + task.budget.maxMinutes * 60_000
+      if (task.status === 'running' || task.status === 'review') {
+        // Pre-upgrade running tasks have no startedAt; their last state change
+        // is the best available execution-start estimate.
+        const startedAt = task.startedAt ?? task.updatedAt
+        const dueAt = startedAt + task.budget.maxMinutes * 60_000
         add({
           timerId: `timer_task_deadline_${task.id}_${dueAt}`,
           missionId,
@@ -156,7 +164,7 @@ function refreshTimers(state: VeneryState): void {
     }
     for (const meeting of state.meetings.values()) {
       if (meeting.status !== 'open') continue
-      const dueAt = meeting.createdAt + MEETING_TIMEOUT_MS
+      const dueAt = meeting.createdAt + (meeting.kind === 'recovery' ? RECOVERY_MEETING_TIMEOUT_MS : MEETING_TIMEOUT_MS)
       add({
         timerId: `timer_meeting_timeout_${meeting.id}_${meeting.createdAt}`,
         missionId,
@@ -280,7 +288,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       const payload = event.payload as EventPayloads['task.ready']
       const task = requireTask(next, payload.taskId)
       assertTaskStatus(task, ['approved'], '进入 ready')
-      next.tasks.set(task.id, freezeEntity({ ...task, status: 'ready', updatedAt: at }))
+      next.tasks.set(task.id, freezeEntity({ ...task, status: 'ready', assetIds: taskAssetIds(next, task), startedAt: null, updatedAt: at }))
       break
     }
     case 'task.assigned': {
@@ -297,6 +305,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
         status: 'running',
         owner: agent.id,
         leaseUntil: payload.leaseUntil,
+        startedAt: at,
         updatedAt: at,
       }))
       next.agents.set(agent.id, freezeEntity({
@@ -327,7 +336,8 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       const payload = event.payload as EventPayloads['task.accepted']
       const task = requireTask(next, payload.taskId)
       assertTaskStatus(task, ['review'], '通过验收')
-      next.tasks.set(task.id, freezeEntity({ ...task, status: 'passed', owner: null, updatedAt: at }))
+      releaseAgent(next, task, at)
+      next.tasks.set(task.id, freezeEntity({ ...task, status: 'passed', owner: null, lastAcceptanceNote: payload.note ?? null, updatedAt: at }))
       break
     }
     case 'task.rejected': {
@@ -388,6 +398,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
         owner: null,
         blockedReason: null,
         pausedFromStatus: null,
+        startedAt: null,
         qaAttempts: 0,
         updatedAt: at,
       }))
@@ -658,6 +669,13 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.meetings.set(meeting.id, freezeEntity({ ...meeting, briefs: [...meeting.briefs, payload.brief] }))
       break
     }
+    case 'meeting.phase': {
+      const payload = event.payload as EventPayloads['meeting.phase']
+      const meeting = next.meetings.get(payload.meetingId)
+      if (meeting === undefined) throw conflict('会议不存在')
+      next.meetings.set(meeting.id, freezeEntity({ ...meeting, phase: payload.phase }))
+      break
+    }
     case 'meeting.closed': {
       const payload = event.payload as EventPayloads['meeting.closed']
       const meeting = next.meetings.get(payload.meetingId)
@@ -665,6 +683,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.meetings.set(meeting.id, freezeEntity({
         ...meeting,
         status: 'closed',
+        phase: 'closed',
         decision: payload.decision,
         closedAt: payload.closedAt,
       }))
@@ -722,10 +741,20 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.exploration = freezeEntity({ ...payload.exploration, version: (next.exploration?.version ?? 0) + 1 })
       break
     }
+    case 'environment.updated': {
+      const payload = event.payload as EventPayloads['environment.updated']
+      next.environment = freezeEntity({ ...payload.environment, updatedAt: payload.environment.updatedAt || at })
+      break
+    }
     case 'automation.task_created': {
       const payload = event.payload as EventPayloads['automation.task_created']
       next.automationFired.set(payload.dedupeKey, payload.firedAt)
       if (payload.cooldownKey.length > 0) next.automationFired.set(payload.cooldownKey, payload.firedAt)
+      break
+    }
+    case 'runtime.recovery': {
+      const payload = event.payload as EventPayloads['runtime.recovery']
+      next.runtime = { ...next.runtime, recovery: payload.recovery }
       break
     }
     case 'runtime.paused': {

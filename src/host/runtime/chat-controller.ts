@@ -23,6 +23,7 @@ export class ChatController {
   private readonly chat: ChatService
   private readonly queue: Array<{ source: 'human' | 'system'; text: string; tier: string; dedupeKey?: string; targetUserId?: string }> = []
   private readonly seenSystemEvents = new Set<string>()
+  private readonly remindedEnvironmentHandoffs = new Set<string>()
   private current: { runId: string; agentId: string; targetUserId?: string } | null = null
   private lastHumanTarget: string | undefined
   private disposed = false
@@ -72,8 +73,9 @@ export class ChatController {
     if (next === undefined) return
     const text = next.text
     const baseInstruction = this.env.settings.get().prompts.runtime.commanderTurn
+    const autoAuthorized = this.env.settings.get().operator.autoAuthorizeAll
     const instruction = next.source === 'system'
-      ? `${baseInstruction}\n\n## 系统事件（不是人类授权，不是新的人类指令）\n${text}\n\n处理要求：\n- 这是系统通知，不是人类批准。\n- 不得把它当成人类授权去批准计划、派发任务或收尾。\n- 如需向人类说明，直接输出简洁回答。`
+      ? `${baseInstruction}\n\n## 系统事件（不是本轮人类消息，不是新的人类指令）\n${text}\n\n处理要求：\n- 这是系统通知，不是本轮人类批准。\n- 但“授权全部”设置（如已开启）是持久授权：可按该设置批准计划、派发任务，不要重复向人类询问。\n- 如未开启授权全部，不得把系统通知当成人类授权去批准计划、派发任务或收尾。\n- 如需向人类说明，直接输出简洁回答。`
       : baseInstruction
     const agent = this.commanderAgent()
     if (agent === undefined || agent.status !== 'idle') {
@@ -126,9 +128,32 @@ export class ChatController {
       )
     }
     if (targetUserId !== undefined) this.env.hooks.notifyWeChat?.(outcome.status === 'completed' ? outcome.text.trim() : (outcome.error ?? '总指挥运行失败'), targetUserId)
+    if (prompt.includes('环境初始化结论') && !this.commanderEnvironmentMemoryWritten()) {
+      const environment = this.env.store.state.environment
+      const key = `env-handoff:${environment?.version ?? 0}`
+      if (!this.remindedEnvironmentHandoffs.has(key)) {
+        this.remindedEnvironmentHandoffs.add(key)
+        this.queue.push({
+          source: 'system',
+          tier: '',
+          text: `环境初始化交接尚未完成：你还没有写入总指挥署名的“环境初始化结论”记忆。请现在调用 venery_environment_get，再调用 venery_memory_add，标题包含“环境初始化结论”，内容引用 memoryId=${environment?.memoryId ?? '环境记忆 ID'}，简短记录后端、能力、缺口和对计划的影响，并向人类回报环境结果摘要。`,
+          ...(targetUserId === undefined ? {} : { targetUserId }),
+        })
+      }
+    }
     void prompt
     this.env.hooks.schedule()
     this.pump()
+  }
+
+  private commanderEnvironmentMemoryWritten(): boolean {
+    const commander = this.commanderAgent()
+    const environment = this.env.store.state.environment
+    if (commander === undefined || environment === null) return true
+    return [...this.env.store.state.memories.values()].some((memory) =>
+      memory.author === commander.name
+      && (memory.title.includes('环境初始化结论')
+        || (environment.memoryId !== null && memory.content.includes(environment.memoryId))))
   }
 
   private chatDigest(): string {

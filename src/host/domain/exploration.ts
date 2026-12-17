@@ -20,7 +20,9 @@ import type {
   Finding,
   Severity,
   Task,
+  TaskId,
 } from '../../shared/entities.js'
+import type { VeneryState } from './state.js'
 
 export interface ActionDefinition {
   action: string
@@ -31,6 +33,30 @@ export interface ActionDefinition {
   risk: number
   infoGain: number
   confidence: number
+}
+
+/**
+ * Public suffixes with more than one label. Subdomain enumeration belongs on
+ * the registrable domain, not on every host discovered below it.
+ */
+const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
+  'com.cn', 'org.cn', 'net.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+  'com.hk', 'com.tw', 'com.au', 'net.au', 'org.au', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk',
+  'co.jp', 'ne.jp', 'or.jp', 'co.kr', 'com.sg', 'com.br', 'com.mx', 'co.in', 'co.nz', 'co.za',
+])
+
+/** Whether a domain value is the registrable apex (example.com / example.co.uk). */
+export function isApexDomain(value: string): boolean {
+  let host = value.trim().toLowerCase().replace(/\.$/, '')
+  if (host.includes('://')) {
+    try { host = new URL(host).hostname } catch { return false }
+  }
+  host = host.replace(/:\d+$/, '')
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(host)) return false
+  const labels = host.split('.')
+  if (labels.length < 2) return false
+  const lastTwo = labels.slice(-2).join('.')
+  return MULTI_LABEL_PUBLIC_SUFFIXES.has(lastTwo) ? labels.length === 3 : labels.length === 2
 }
 
 /** Default action catalogue. Implementations must query this table, never invent actions. */
@@ -159,7 +185,7 @@ export function applicableActionsFor(node: ExplorationNode): ActionDefinition[] 
     // A local socket is not an HTTP endpoint; do not fabricate HTTP checks.
   } else if (node.kind === 'domain') {
     names.add('resolve_dns')
-    names.add('subdomain_enum')
+    if (isApexDomain(node.value)) names.add('subdomain_enum')
     names.add('port_scan')
   } else if (node.kind === 'ip' || node.kind === 'cidr') {
     names.add('port_scan')
@@ -260,9 +286,10 @@ export function nodeSemanticFingerprint(node: ExplorationNode): string {
 }
 
 /** Whether candidate generation may target this node at all. */
-export function candidateTargetAllowed(node: ExplorationNode, scope: string[]): boolean {
+export function candidateTargetAllowed(node: ExplorationNode, scope: string[], authorizeAll = false): boolean {
   if (node.status !== 'known' || node.kind === 'root' || node.kind === 'task') return false
   const profile = targetProfile(node)
+  if (authorizeAll) return true
   if (SCOPE_KINDS.has(node.kind) && !scopeAllowsValue(node.value, scope) && !profile.hostAsset && !profile.localSocket) return false
   return true
 }
@@ -358,18 +385,103 @@ export interface CandidateInput {
   now: EpochMs
   limit: number
   maxRisk?: number
+  authorizeAll?: boolean
 }
 
 /** Generate candidate edges for known nodes. One edge per (from, action), ever. */
+export interface TaskProduction {
+  taskId: TaskId
+  nodeIds: string[]
+}
+
+/**
+ * Infer which exploration nodes each task produced from both explicit task
+ * evidence and the commands that discovered assets/findings. This keeps old
+ * projects grouped even when their nodes predate the producedByTaskId field.
+ */
+export function taskProductionsFromState(state: Pick<VeneryState, 'tasks' | 'commands' | 'assets' | 'findings'>): TaskProduction[] {
+  const byTask = new Map<TaskId, Set<string>>()
+  const add = (taskId: TaskId | undefined, nodeId: string): void => {
+    if (taskId === undefined) return
+    const list = byTask.get(taskId) ?? new Set<string>()
+    list.add(nodeId)
+    byTask.set(taskId, list)
+  }
+  const taskByCommand = new Map<string, TaskId>()
+  for (const command of state.commands.values()) taskByCommand.set(command.id, command.taskId)
+  for (const task of state.tasks.values()) {
+    for (const assetId of task.evidence.nodeIds) add(task.id, `n_${assetId}`)
+    for (const findingId of task.evidence.vulnIds) add(task.id, `n_${findingId}`)
+  }
+  for (const asset of state.assets.values()) {
+    const commandIds = asset.commandIds.length > 0 ? asset.commandIds : (asset.commandId.length > 0 ? [asset.commandId] : [])
+    for (const commandId of commandIds) add(taskByCommand.get(commandId), explorationNodeIdForAsset(asset.id))
+  }
+  for (const finding of state.findings.values()) {
+    for (const commandId of finding.commandIds) add(taskByCommand.get(commandId), `n_${finding.id}`)
+  }
+  return [...byTask.entries()]
+    .map(([taskId, nodeIds]) => ({ taskId, nodeIds: [...nodeIds].sort() }))
+    .sort((a, b) => a.taskId.localeCompare(b.taskId))
+}
+
+/**
+ * Attach each task's produced nodes with a provenance edge. The edge is the
+ * visual and semantic anchor for the task-grouped layout.
+ */
+export function applyTaskProductions(
+  exploration: Exploration,
+  productions: readonly TaskProduction[],
+  now: EpochMs,
+): Exploration {
+  let nodes = exploration.nodes
+  let edges = exploration.edges
+  const nodeIds = new Set(nodes.map((node) => node.id))
+  for (const production of productions) {
+    const taskNodeId = `n_task_${production.taskId}`
+    if (!nodeIds.has(taskNodeId)) continue
+    for (const nodeId of production.nodeIds) {
+      const node = nodes.find((candidate) => candidate.id === nodeId)
+      if (node === undefined || node.kind === 'task' || node.kind === 'root') continue
+      if (node.producedByTaskId === undefined) {
+        nodes = nodes.map((candidate) => candidate.id === nodeId ? { ...candidate, producedByTaskId: production.taskId } : candidate)
+      }
+      if (edges.some((edge) => edge.kind === 'known' && edge.action === 'produce' && edge.from === taskNodeId && edge.to === nodeId)) continue
+      edges = [...edges, {
+        id: `x_produce_${hashId(`${production.taskId}|${nodeId}`)}`,
+        from: taskNodeId,
+        to: nodeId,
+        action: 'produce',
+        label: '产出',
+        role: 'system',
+        kind: 'known',
+        status: 'known',
+        cost: 0,
+        risk: 0,
+        infoGain: 0,
+        confidence: 1,
+        utility: 0,
+        commandIds: [],
+        note: '',
+        createdAt: now,
+        updatedAt: now,
+      }]
+    }
+  }
+  return nodes === exploration.nodes && edges === exploration.edges
+    ? exploration
+    : { ...exploration, nodes, edges, updatedAt: now }
+}
+
 export function generateCandidates(input: CandidateInput): ExplorationEdge[] {
-  const { exploration, scope, now, limit } = input
+  const { exploration, scope, now, limit, authorizeAll = false } = input
   const existing = new Set(exploration.edges.map((edge) => candidateKey(edge.from, edge.action)))
   const created: ExplorationEdge[] = []
   for (const node of exploration.nodes) {
     if (node.status !== 'known') continue
     if (node.kind === 'root' || node.kind === 'task') continue
     if (created.length >= limit * 4) break
-    if (!candidateTargetAllowed(node, scope)) continue
+    if (!candidateTargetAllowed(node, scope, authorizeAll)) continue
     for (const definition of applicableActionsFor(node)) {
       if (input.maxRisk !== undefined && definition.risk > input.maxRisk) continue
       const key = candidateKey(node.id, definition.action)
@@ -628,12 +740,12 @@ export function markEdge(
   return { ...exploration, edges, deadEnds, frontier, updatedAt: now }
 }
 
-export function budgetExhausted(exploration: Exploration, now: EpochMs): boolean {
+export function budgetExhausted(exploration: Exploration, now: EpochMs, unlimitedTokens = false): boolean {
   const minutes = (now - exploration.budget.startedAt) / 60_000
   return (
     exploration.budget.steps >= exploration.budget.maxSteps ||
     exploration.budget.commands >= exploration.budget.maxCommands ||
-    exploration.budget.tokens >= exploration.budget.maxTokens ||
+    (!unlimitedTokens && exploration.budget.maxTokens > 0 && exploration.budget.tokens >= exploration.budget.maxTokens) ||
     minutes >= exploration.budget.maxMinutes
   )
 }

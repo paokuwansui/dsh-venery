@@ -11,11 +11,11 @@ import type {
 import type { ServiceEnv } from './types.js'
 import { obj, str, oneOf, stringArray, int, bool } from '../validation/v.js'
 import { SeveritySchema, FindingStatusSchema } from './schemas.js'
-import { requireAsset, requireCommand, requireFinding } from '../domain/queries.js'
+import { requireAsset, requireCommand, requireFinding, taskAssetIds } from '../domain/queries.js'
 import { conflict, validation } from '../contracts/errors.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
 import { refreshExploration } from './exploration-service.js'
-import { explorationPatch, isGoalSatisfied } from '../domain/exploration.js'
+import { explorationPatch, isGoalSatisfied, taskProductionsFromState } from '../domain/exploration.js'
 import type { Actor } from '../../shared/entities.js'
 
 const AssetKinds = [
@@ -437,7 +437,7 @@ export class AssetService {
       cursor: null,
       bestPath: [],
       deadEnds: [],
-      budget: { maxSteps: 500, maxMinutes: 1440, maxCommands: 2000, maxTokens: 5_000_000, steps: 0, commands: 0, tokens: 0, startedAt: now },
+      budget: { maxSteps: 500, maxMinutes: 1440, maxCommands: 2000, maxTokens: this.env.settings.get().exploration.unlimitedTokens ? 0 : this.env.settings.get().exploration.tokenBudget, steps: 0, commands: 0, tokens: 0, startedAt: now },
       termination: null,
       updatedAt: now,
     }
@@ -446,9 +446,11 @@ export class AssetService {
       scope: mission?.scope ?? [],
       now,
       limit: this.env.settings.get().exploration.frontierLimit,
+      authorizeAll: this.env.settings.get().operator.autoAuthorizeAll,
       assets,
       assetEdges: edges,
       findings,
+      taskProductions: taskProductionsFromState(state),
     })
     if (state.exploration === null) return { type: 'exploration.updated', payload: { exploration }, actor }
     return { type: 'exploration.patched', payload: { patch: explorationPatch(state.exploration, exploration), baseVersion: state.exploration.version ?? 0 }, actor }
@@ -477,7 +479,7 @@ export class AssetService {
     if (actor.kind === 'specialist') {
       const task = actor.taskId === undefined ? undefined : state.tasks.get(actor.taskId)
       if (task === undefined) return new Set()
-      const ids = new Set(task.assetIds)
+      const ids = new Set(taskAssetIds(state, task))
       for (const edge of state.assetEdges.values()) {
         if (ids.has(edge.from)) ids.add(edge.to)
         if (ids.has(edge.to)) ids.add(edge.from)

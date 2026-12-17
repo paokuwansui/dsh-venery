@@ -287,7 +287,6 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
 
   return h('section', { className: 'v-graph', 'aria-label': state.view === 'assets' ? t('view.assets') : t('view.exploration') },
     h('div', { className: 'v-toolbar' },
-      h('span', { className: 'v-mod' }, '模块02'),
       h('div', { className: 'v-group' },
         h(Button, { label: t('graph.zoomIn'), title: t('graph.zoomIn'), leadingIcon: null, size: 'sm', disabled: stats.nodes === 0, disabledReason: '画布还没有节点，无法缩放', onClick: () => rendererRef.current?.zoom(1.2) }),
         h(Button, { label: t('graph.zoomOut'), title: t('graph.zoomOut'), size: 'sm', disabled: stats.nodes === 0, disabledReason: '画布还没有节点，无法缩放', onClick: () => rendererRef.current?.zoom(1 / 1.2) }),
@@ -686,6 +685,9 @@ function EdgeDetail({ state, store, t, id }: { state: UiState; store: UiStore; t
   }
   const terminal = edge.status === 'dead' || edge.status === 'blocked'
   const canMark = state.capabilities.includes('exploration.mark') && !terminal
+  const relatedTask = terminal
+    ? [...state.tasks.values()].find((task) => task.explorationEdgeId === edge.id && (task.status === 'blocked' || task.status === 'failed'))
+    : undefined
   return h('div', { className: 'v-node-detail', role: 'region', 'aria-label': '探索边详情' },
     h('h4', null, actionText(edge)),
     h('dl', { className: 'v-kv' },
@@ -695,7 +697,14 @@ function EdgeDetail({ state, store, t, id }: { state: UiState; store: UiStore; t
       h('dt', null, '风险'), h('dd', null, `${edge.risk}/5`),
       h('dt', null, '效用'), h('dd', null, edge.utility.toFixed(2)),
       h('dt', null, '信息收益'), h('dd', null, `${edge.infoGain}/5`),
-      h('dt', null, '置信度'), h('dd', null, `${Math.round(edge.confidence * 100)}%`)),
+      h('dt', null, '置信度'), h('dd', null, `${Math.round(edge.confidence * 100)}%`),
+      edge.note.length === 0 ? null : h('dt', null, '说明'),
+      edge.note.length === 0 ? null : h('dd', { className: 'v-muted' }, edge.note),
+      edge.commandIds.length === 0 ? null : h('dt', null, '命令'),
+      edge.commandIds.length === 0 ? null : h('dd', null, edge.commandIds.map((commandId) => resolveEntity(state, 'command', commandId)?.title ?? commandId).join('、'))),
     h('div', { className: 'v-task-actions', style: { marginTop: '6px' } },
+      relatedTask !== undefined && state.capabilities.includes('task.reopen')
+        ? h(Button, { label: '重开关联任务', onClick: () => { void store.reopenTask(relatedTask.id, 'human_reopen_edge') }, variant: 'primary' })
+        : null,
       h(Button, { label: '死路', onClick: () => { void store.explorationMark(id, 'dead', 'human_marked_dead') }, variant: 'ghost', disabled: !canMark, disabledReason: !canMark ? t('reason.permission') : null })))
 }

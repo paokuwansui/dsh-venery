@@ -107,6 +107,8 @@ export interface OperatorSettings {
   authorizationNote: string
   defaultScope: string
   confirmDestructive: boolean
+  /** Global default: commander-issued tasks and exploration actions are pre-authorized. */
+  autoAuthorizeAll: boolean
 }
 
 export interface AgentSettings {
@@ -139,6 +141,35 @@ export interface ExplorationSettings {
   maxInlineCandidatesPerNode: number
   staffReviewEnabled: boolean
   staffReviewBatchMax: number
+  /** Unlimited exploration token budget (0 maxTokens = unlimited). */
+  unlimitedTokens: boolean
+  /** Finite token budget used when unlimitedTokens=false. */
+  tokenBudget: number
+  stallRecoveryEnabled: boolean
+  stallIdleWaitMs: number
+  /** Consecutive specialist run failures that trigger a recovery check while work is still active. */
+  stallFailureThreshold: number
+  stallCheckTimeoutMs: number
+  allHandsEnabled: boolean
+  allHandsReportTimeoutMs: number
+  allHandsStaffTimeoutMs: number
+  allHandsDecisionTimeoutMs: number
+  allHandsMaxParticipants: number
+}
+
+export interface EnvironmentSettings {
+  /** Allow agents to download/install tools when the configured scope permits it. */
+  allowToolInstall: boolean
+  /** Allow generating small Python tools/scripts for the current task. */
+  allowToolAuthoring: boolean
+  /** Allow system-wide host installation. Workspace/static-binary downloads remain allowed. */
+  allowHostInstall: boolean
+  /** Desired task execution backend. */
+  executionBackend: 'auto' | 'host' | 'docker'
+  /** Base image used when Venery must create a Docker sandbox. */
+  dockerImage: string
+  /** Docker network used by the mission sandbox. */
+  dockerNetwork: string
 }
 
 export interface MemorySettings {
@@ -241,13 +272,14 @@ export interface VenerySettings {
   appearance: AppearanceSettings
   agentDefaults: Record<string, AgentSpec>
   capability: CapabilitySettings
+  environment: EnvironmentSettings
   wechat: WeChatSettings
 }
 
 export function defaultSettings(): VenerySettings {
   return {
     schemaVersion: 2,
-    defaultsVersion: 3,
+    defaultsVersion: 8,
     revision: 0,
     updatedAt: 0,
     modelTiers: {
@@ -263,7 +295,7 @@ export function defaultSettings(): VenerySettings {
     prompts: JSON.parse(JSON.stringify(DEFAULT_PROMPTS)) as typeof DEFAULT_PROMPTS,
     board: { limit: 200 },
     automation: { rules: [] },
-    operator: { displayName: '人类指挥官', organization: '', authorizationNote: '', defaultScope: '', confirmDestructive: true },
+    operator: { displayName: '人类指挥官', organization: '', authorizationNote: '', defaultScope: '', confirmDestructive: true, autoAuthorizeAll: true },
     agents: {
       maxConcurrentSpecialists: 4,
       maxAutomationAgents: 3,
@@ -277,7 +309,7 @@ export function defaultSettings(): VenerySettings {
       maxQaNoConclusionAttempts: 2,
     },
     security: { commandMode: 'host', commandTimeoutMs: 3_600_000, allowDockerFull: true, allowSudoListing: true, extraExecutables: {} },
-    exploration: { frontierLimit: 200, autoExpand: true, riskCeiling: 5, autoApproveRisk: 1, parallelBatchMax: 4, maxInlineCandidatesPerNode: 5, staffReviewEnabled: true, staffReviewBatchMax: 4 },
+    exploration: { frontierLimit: 200, autoExpand: true, riskCeiling: 5, autoApproveRisk: 1, parallelBatchMax: 4, maxInlineCandidatesPerNode: 5, staffReviewEnabled: true, staffReviewBatchMax: 4, unlimitedTokens: true, tokenBudget: 5_000_000, stallRecoveryEnabled: true, stallIdleWaitMs: 60_000, stallFailureThreshold: 5, stallCheckTimeoutMs: 300_000, allHandsEnabled: true, allHandsReportTimeoutMs: 120_000, allHandsStaffTimeoutMs: 180_000, allHandsDecisionTimeoutMs: 300_000, allHandsMaxParticipants: 12 },
     memory: { maxEntries: 20, maxChars: 4000 },
     report: { titlePrefix: '红队评估报告', footer: '', language: 'zh', includeEvidence: true },
     appearance: {
@@ -286,6 +318,7 @@ export function defaultSettings(): VenerySettings {
     },
     agentDefaults: {},
     capability: defaultCapabilitySettings(),
+    environment: { allowToolInstall: true, allowToolAuthoring: true, allowHostInstall: false, executionBackend: 'auto', dockerImage: 'kalilinux/kali-rolling', dockerNetwork: 'bridge' },
     wechat: { enabled: false, baseUrl: 'https://ilinkai.weixin.qq.com', botId: '', ilinkUserId: '', defaultTo: '', projectId: '', lastError: '', boundAt: 0, bridgeStatus: 'unbound', lastPollAt: 0, lastMessageAt: 0, lastSendAt: 0, helpDeliveredAt: 0 },
   }
 }

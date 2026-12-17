@@ -240,8 +240,23 @@ export interface CandidateProposeResult {
   reviewedAt: number
 }
 
+export interface MeetingReportInput {
+  meetingId: string
+  stage: 'report' | 'solution'
+  text: string
+  taskId?: string
+}
+
+export interface RecoveryAnswerInput {
+  decision: 'finished' | 'not_finished' | 'waiting_human'
+  summary: string
+  allHandsRequested?: boolean
+  stuckPoints?: string[]
+}
+
 export interface RoleApiBase {
   readonly role: 'commander' | 'staff' | 'specialist' | 'qa'
+  meetingReport(input: MeetingReportInput): Promise<unknown>
   graphQuery(input: GraphQueryInput): Promise<GraphQueryResult>
   graphNeighbors(input: GraphNeighborsInput): Promise<GraphSubgraph>
   findingList(input: { severity?: string; status?: string; limit?: number }): Promise<Finding[]>
@@ -251,6 +266,11 @@ export interface RoleApiBase {
   taskContext(): Promise<SpecialistTaskContext>
   taskList(): Promise<Task[]>
   evidenceRead(): Promise<QaEvidenceView>
+  environmentGet(): Promise<import('../../shared/environment.js').EnvironmentManifest | null>
+  environmentProbe(): Promise<import('../../shared/environment.js').EnvironmentManifest>
+  environmentDeclare(): Promise<{ manifest: import('../../shared/environment.js').EnvironmentManifest; memoryId: string }>
+  environmentPrepare(): Promise<import('../../shared/environment.js').EnvironmentManifest>
+  toolRegister(input: { name: string; kind: 'installed' | 'generated'; capabilityIds: string[]; path: string; version: string; notes: string }): Promise<import('../../shared/environment.js').EnvironmentManifest>
 }
 
 export interface SpecialistApi extends RoleApiBase {
@@ -287,11 +307,13 @@ export interface CommanderApi extends RoleApiBase {
   taskApprove(input: { taskId: string }): Promise<Task>
   taskReady(input: { taskId: string }): Promise<Task>
   taskAssign(input: { taskId: string; agentId?: string }): Promise<Task>
+  taskReopen(input: { taskId: string; reason: string }): Promise<Task>
   meetingRequest(input: { reason: string; agenda?: string }): Promise<unknown>
   meetingClose(input: { meetingId?: string; decision: string; action?: 'none' | 'reopen' | 'cancel' | 'fail'; taskId?: string }): Promise<unknown>
   missionClose(input: { report: string; force?: boolean }): Promise<unknown>
   agentStop(input: { agentId: string; reason: string }): Promise<unknown>
   requestPlan(input: { goal: string }): Promise<{ requested: boolean }>
+  recoveryAnswer(input: RecoveryAnswerInput): Promise<unknown>
 }
 
 export interface QaApi extends RoleApiBase {

@@ -46,12 +46,14 @@ export function normalizeAgentSpec(
   const base = spec ?? defaultAgentSpec(role)
   const skills = (base.skills.length > 0 ? base.skills : (fallback.skills.length > 0 ? fallback.skills : [role]))
     .map((skill) => canonicalSpecialistRole(skill) ?? skill)
+  const systemRole = base.systemRole ?? fallback.systemRole
   return {
     name: base.name.length > 0 ? base.name : (fallback.name.length > 0 ? fallback.name : `专员·${specialistRoleLabel(role)}`),
     prompt: base.prompt.length > 0 ? base.prompt : fallback.prompt,
     skills,
     mcp: base.mcp.length > 0 ? base.mcp : fallback.mcp,
     tier: base.tier.length > 0 ? base.tier : fallback.tier,
+    ...(systemRole === undefined ? {} : { systemRole }),
   }
 }
 

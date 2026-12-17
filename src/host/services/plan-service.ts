@@ -65,6 +65,7 @@ export class PlanService {
         const state = this.env.store.state
         const mission = requireMission(state)
         if (ctx.actor.kind !== 'staff') throw validation('只有参谋可以写计划')
+        if (mission.status === 'bootstrapping') throw conflict('环境初始化尚未完成：参谋必须等待环境清单后再写计划')
         if (mission.planId !== null) throw conflict('Mission 已有计划，不能重复提出')
         const titles = new Map<string, string>() // title -> temp id
         const order: string[] = []

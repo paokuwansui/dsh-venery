@@ -25,17 +25,12 @@ const MAX_BODY_BYTES = 1024 * 1024
 const RATE_LIMIT_WINDOW_MS = 10_000
 const RATE_LIMIT_MAX = 240
 
-export interface DshConnectionAdmission {
-  admit(request: { headers: Record<string, string | string[] | undefined> }): { peer?: unknown; rejection?: 401 | 403 }
-}
-
 export interface HttpGatewayOptions {
   manager: ProjectManager
   config: PluginConfig
   clock: Clock
   ids: IdGenerator
   ready: Promise<void>
-  connection?: () => DshConnectionAdmission | undefined
   failure?: () => VeneryError | null
   log: (level: 'info' | 'warn' | 'error', message: string, detail?: Record<string, unknown>) => void
 }
@@ -83,7 +78,9 @@ export class HttpGateway {
   }
 
   private route(path: string, handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>): DshWebRoute {
-    return { kind: 'exact', path, handler }
+    // DSH WebServer authenticates this route and selects the Peer. Do not
+    // repeat credential admission in this adapter.
+    return { kind: 'exact', path, handler, auth: 'required' }
   }
 
   /* ------------------------------------------------------------------ bootstrap */
@@ -99,11 +96,6 @@ export class HttpGateway {
     if (!this.trustedHost(req) || !this.trustedFetchSite(req)) {
       return this.json(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: 'Host/来源不受信任' } })
     }
-    if (!this.trustedHost(req) || !this.trustedFetchSite(req)) {
-      return this.json(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: 'Host/来源不受信任' } })
-    }
-    const denial = this.admissionDenial(req)
-    if (denial !== null) return this.json(res, denial, { ok: false, error: { code: denial === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', message: '需要 DSH 浏览器会话' } })
     if (req.method !== 'GET') return this.json(res, 405, { ok: false, error: { code: 'VALIDATION', message: '仅支持 GET' } })
     if (!this.sameOrigin(req)) return this.json(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: '只允许同源请求' } })
     const projects = this.options.manager.list()
@@ -132,10 +124,6 @@ export class HttpGateway {
     const requestId = this.options.ids.next('req')
     try {
       await this.gated()
-      const denial = this.admissionDenial(req)
-      if (denial !== null) {
-        return this.json(res, denial, { ok: false, error: { code: denial === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', message: '需要 DSH 浏览器会话' }, requestId })
-      }
       if (req.method !== 'POST') {
         return this.json(res, 405, { ok: false, error: { code: 'VALIDATION', message: '仅支持 POST' }, requestId })
       }
@@ -302,8 +290,6 @@ export class HttpGateway {
     if (!this.trustedHost(req) || !this.trustedFetchSite(req)) {
       return this.json(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: 'Host/来源不受信任' } })
     }
-    const denial = this.admissionDenial(req)
-    if (denial !== null) return this.json(res, denial, { ok: false, error: { code: denial === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', message: '需要 DSH 浏览器会话' } })
     if (req.method !== 'GET') return this.json(res, 405, { ok: false, error: { code: 'VALIDATION', message: '仅支持 GET' } })
     if (!this.sameOrigin(req)) return this.json(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: '只允许同源请求' } })
     const url = new URL(req.url ?? ROUTES.stream, 'http://local')
@@ -337,8 +323,6 @@ export class HttpGateway {
     if (!this.trustedHost(req) || !this.trustedFetchSite(req)) {
       return this.json(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: 'Host/来源不受信任' } })
     }
-    const denial = this.admissionDenial(req)
-    if (denial !== null) return this.json(res, denial, { ok: false, error: { code: denial === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', message: '需要 DSH 浏览器会话' } })
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return this.json(res, 405, { ok: false, error: { code: 'VALIDATION', message: '仅支持 GET' } })
     }
@@ -367,25 +351,6 @@ export class HttpGateway {
   }
 
   /* --------------------------------------------------------------------- helpers */
-
-  /**
-   * Reuse DSH's browser-session admission for network-exposed interfaces.
-   * Loopback stays on same-origin + CSRF; anything else fails closed.
-   */
-  private admissionDenial(req: IncomingMessage): 401 | 403 | null {
-    const remote = req.socket.remoteAddress ?? ''
-    const loopback = remote === '127.0.0.1' || remote === '::1' || remote.startsWith('::ffff:127.') || remote === ''
-    if (loopback) return null
-    const connection = this.options.connection?.()
-    if (connection === undefined) return 401
-    try {
-      const admission = connection.admit({ headers: req.headers })
-      if (admission.rejection !== undefined) return admission.rejection
-      return admission.peer === undefined ? 401 : null
-    } catch {
-      return 401
-    }
-  }
 
   /** DNS-rebinding defense: Host must be localhost or an IP literal, never a domain. */
   private trustedHost(req: IncomingMessage): boolean {

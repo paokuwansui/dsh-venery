@@ -3,7 +3,7 @@
 import type { Goal, Mission } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
 import { obj, str, oneOf, arr, bool, int } from '../validation/v.js'
-import { allDeliverableChainsResolved, requireMission, tasksOfMission } from '../domain/queries.js'
+import { allDeliverableChainsResolved, isEnvironmentBootstrapTask, requireMission, tasksOfMission } from '../domain/queries.js'
 import { conflict } from '../contracts/errors.js'
 import { hashId } from '../domain/exploration.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
@@ -81,6 +81,27 @@ export class MissionService {
     })
 
     this.env.bus.register({
+      op: 'mission.bootstrapComplete',
+      capability: 'mission.bootstrapComplete',
+      write: true,
+      schema: obj({}),
+      execute: async (ctx) => {
+        const state = this.env.store.state
+        const mission = requireMission(state)
+        if (mission.status !== 'bootstrapping') throw conflict('Mission 不在环境初始化阶段')
+        if (state.environment === null || !state.environment.initialized) throw conflict('环境清单尚未完成，不能进入规划阶段')
+        const envChain = [...state.tasks.values()].filter((task) => isEnvironmentBootstrapTask(state, task))
+        const envPassed = envChain.some((task) => task.status === 'passed')
+        const envPending = envChain.some((task) => ['proposed', 'approved', 'ready', 'running', 'review'].includes(task.status))
+        if (envChain.length > 0 && (!envPassed || envPending)) throw conflict('环境初始化任务尚未通过验收')
+        return {
+          data: { ...mission, status: 'planning' },
+          events: [{ type: 'mission.updated', payload: { missionId: mission.id, patch: { status: 'planning' } }, actor: ctx.actor }],
+        }
+      },
+    })
+
+    this.env.bus.register({
       op: 'mission.close',
       capability: 'mission.close',
       write: true,
@@ -99,6 +120,24 @@ export class MissionService {
           data: { ...mission, status: 'done', reportPath },
           after: async () => {
             this.env.hooks.abortAllRuns?.('mission_closed')
+            const system = { kind: 'system' as const, id: 'system', name: 'system', projectId: this.env.store.projectId, missionId: this.env.store.missionId }
+            await this.env.bus.dispatch('recovery.update', {
+              actor: system,
+              projectId: this.env.store.projectId,
+              missionId: this.env.store.missionId,
+              payload: { marker: 0, phase: 'idle', meetingId: null, waitingForHuman: false, allHandsRequested: false },
+              idempotencyKey: `sys:mission-close-recovery:${mission.id}`,
+            }).catch(() => undefined)
+            for (const meeting of this.env.store.state.meetings.values()) {
+              if (meeting.status !== 'open') continue
+              await this.env.bus.dispatch('meeting.close', {
+                actor: system,
+                projectId: this.env.store.projectId,
+                missionId: this.env.store.missionId,
+                payload: { meetingId: meeting.id, decision: 'Mission 已关闭，会议自动结束', action: 'none', taskId: '' },
+                idempotencyKey: `sys:mission-close-meeting:${meeting.id}`,
+              }).catch(() => undefined)
+            }
             for (const task of tasksOfMission(this.env.store.state)) {
               if (!['proposed', 'approved', 'ready', 'running', 'blocked', 'review'].includes(task.status)) continue
               if (task.status === 'review') {

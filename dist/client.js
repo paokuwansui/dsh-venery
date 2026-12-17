@@ -245,6 +245,26 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .v-field > span { color: var(--v-muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
 
+/* Two-column settings: label column and value column stay aligned across rows. */
+.v-settings-grid { display: flex; flex-direction: column; margin: 0 0 8px; border-top: 1px solid var(--v-line); }
+.v-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 220px); align-items: center;
+  column-gap: 24px; min-height: 46px; padding: 5px 0; border-bottom: 1px solid var(--v-line); cursor: pointer; }
+.v-settings-row-head { min-height: 30px; padding: 0; border-bottom: 1px solid var(--v-line); cursor: default;
+  color: var(--v-text-3); font: 600 10px/30px var(--v-font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.v-settings-row-head span:last-child { text-align: right; }
+.v-settings-label { display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  font: 600 12px/1.35 var(--v-font-ui); color: var(--v-text); }
+.v-settings-label-text { overflow-wrap: anywhere; }
+.v-settings-hint { font: 400 10.5px/1.35 var(--v-font-ui); color: var(--v-text-3); letter-spacing: 0; text-transform: none; }
+.v-settings-control { display: flex; align-items: center; justify-content: flex-end; min-width: 0; width: 100%; }
+.v-settings-control .v-input { width: 100%; text-align: right; font-family: var(--v-font-mono); }
+.v-settings-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.v-settings-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--v-accent); }
+.v-settings-toggle-state { min-width: 3.5em; text-align: right; font: 400 10.5px var(--v-font-ui); color: var(--v-text-3); }
+@media (max-width: 720px) {
+  .v-settings-row { grid-template-columns: minmax(0, 1fr) minmax(104px, 160px); column-gap: 12px; }
+}
+
 .v-main { display: grid; grid-template-columns: var(--v-left, 288px) 6px minmax(0, 1fr) 6px var(--v-right, 344px); flex: 1; min-height: 0; gap: 0; padding: 8px 8px 0; min-width: 0; overflow: hidden; }
 .v-main[data-layout="medium"] { grid-template-columns: var(--v-left, 288px) 6px minmax(0, 1fr); }
 .v-main[data-layout="compact"] { grid-template-columns: minmax(0, 1fr); padding: 6px; }
@@ -484,10 +504,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   box-shadow: 0 0 12px rgba(34, 211, 238, 0.6); animation: v-flow 2s linear infinite; }
 
 
-/* \u2500\u2500 v1.2 cockpit chrome: module tags, status strip, git trace lanes, frontier queue \u2500\u2500 */
-.v-mod { font-family: var(--v-mono); font-size: 10px; letter-spacing: 0.16em; color: rgba(34, 211, 238, 0.8);
-  border: 1px solid rgba(34, 211, 238, 0.28); padding: 1px 5px; border-radius: 2px;
-  background: rgba(34, 211, 238, 0.06); white-space: nowrap; }
+/* \u2500\u2500 v1.2 cockpit chrome: status strip, git trace lanes, frontier queue \u2500\u2500 */
 
 .v-lane-legend { display: flex; gap: 4px; flex-wrap: wrap; }
 .v-lane-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 2px;
@@ -752,6 +769,21 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-drawer-tabs { overflow-x: auto; scrollbar-width: thin; }
 .v-check { display: inline-flex; align-items: center; gap: 6px; margin: 5px 0; font-size: 11px; color: var(--v-text); cursor: pointer; }
 .v-check input { accent-color: var(--v-accent); width: 13px; height: 13px; }
+
+.v-environment-result { border-left: 2px solid rgba(34, 211, 238, 0.55); padding-left: 10px; }
+.v-role-prompt { height: 250px; min-height: 250px; }
+.v-prompt-box { height: 96px; min-height: 96px; }
+/* The page may still run the previous client JS after a host-only restart; these
+   stable attributes keep the already-existing role/agent/AI prompt boxes at the
+   intended height until the browser reloads the new component code. */
+textarea.v-textarea[rows="12"] { height: 250px; min-height: 250px; }
+textarea.v-textarea[aria-label="AI System \u63D0\u793A\u8BCD"],
+textarea.v-textarea[aria-label="AI User \u63D0\u793A\u8BCD"],
+textarea.v-textarea[aria-label="AI \u53CD\u9988"] { height: 96px; min-height: 96px; }
+textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200px; min-height: 200px; }
+.v-role-prompt-page .v-section-title { margin: 48px 0 21px; }
+.v-prompt-box-field { margin-bottom: 30px; }
+.v-environment-result .v-entity-refs { margin-top: 9px; }
 .v-drawer input[type="color"] { width: 46px; height: 26px; padding: 1px; border: 1px solid var(--v-line);
   border-radius: 3px; background: rgba(4,12,20,0.9); cursor: pointer; }
 
@@ -1761,12 +1793,33 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       return parsed;
     }
     async bootstrap() {
-      const response = await fetch(ROUTES.bootstrap, { credentials: "same-origin" });
-      if (!response.ok) throw new ApiError("UNAUTHENTICATED", `\u83B7\u53D6 bootstrap \u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
-      const body = await response.json();
-      if (!body.ok || body.data === void 0) throw new ApiError(body.error?.code ?? "INTERNAL", body.error?.message ?? "bootstrap \u5931\u8D25");
-      this.csrfToken = body.data.csrfToken;
-      return body.data;
+      let lastError = null;
+      const delays = [250, 500, 1e3, 1500, 2500];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(ROUTES.bootstrap, { credentials: "same-origin" });
+          if (response.ok) {
+            const body = await response.json();
+            if (!body.ok || body.data === void 0) throw new ApiError(body.error?.code ?? "INTERNAL", body.error?.message ?? "bootstrap \u5931\u8D25");
+            this.csrfToken = body.data.csrfToken;
+            return body.data;
+          }
+          if (response.status === 401) {
+            lastError = new ApiError("UNAUTHENTICATED", "\u83B7\u53D6 bootstrap \u5931\u8D25\uFF08HTTP 401\uFF1ADSH \u6D4F\u89C8\u5668\u4F1A\u8BDD\u672A\u8BA4\u8BC1\uFF0C\u8BF7\u7528 DSH \u542F\u52A8\u65F6\u5E26 token \u7684\u5730\u5740\u91CD\u65B0\u6253\u5F00\u9875\u9762\uFF09");
+          } else if (response.status === 404) {
+            lastError = new ApiError("NOT_FOUND", "\u83B7\u53D6 bootstrap \u5931\u8D25\uFF08HTTP 404\uFF1AVenery Host \u8DEF\u7531\u5C1A\u672A\u5C31\u7EEA\uFF09");
+          } else {
+            throw new ApiError(response.status === 403 ? "FORBIDDEN" : "INTERNAL", `\u83B7\u53D6 bootstrap \u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
+          }
+        } catch (error) {
+          if (error instanceof ApiError) throw error;
+          lastError = new ApiError("INTERNAL", `\u83B7\u53D6 bootstrap \u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+        }
+        const delay = delays[attempt];
+        if (delay === void 0) break;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      throw lastError ?? new ApiError("INTERNAL", "\u83B7\u53D6 bootstrap \u5931\u8D25");
     }
     async command(op, projectId, payload, options = {}) {
       const key = options.idempotencyKey ?? newId();
@@ -1943,6 +1996,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       commands: /* @__PURE__ */ new Map(),
       memories: [],
       exploration: null,
+      environment: null,
       meetings: [],
       counts: { assets: 0, edges: 0, findings: 0, commands: 0, tasks: 0, agents: 0 },
       capabilities: [],
@@ -2081,6 +2135,16 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         }
       }
     }
+    async retryConnection() {
+      this.clearError();
+      if (this.state.projectId === null) {
+        this.initStarted = false;
+        await this.init();
+        return;
+      }
+      await this.reloadSnapshot();
+      await this.loadConfig();
+    }
     async reloadSnapshot() {
       if (this.state.projectId === null || this.resyncing) return;
       const projectId = this.state.projectId;
@@ -2118,6 +2182,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         commands: new Map((snapshot.commands ?? []).map((command) => [command.id, command])),
         memories: snapshot.memories,
         exploration: snapshot.exploration,
+        environment: snapshot.environment,
         meetings: snapshot.meetings,
         counts: snapshot.counts,
         capabilities: snapshot.capabilities,
@@ -2335,6 +2400,9 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
         this.toast("info", "\u8D44\u4EA7\u5DF2\u5220\u9664");
         if (this.state.selected?.kind === "asset" && this.state.selected.id === nodeId) this.set({ selected: null });
       }
+    }
+    async refreshEnvironment() {
+      void this.run("environment.probe", {});
     }
     async explorationNext() {
       const result = await this.run("exploration.next", {});
@@ -3200,7 +3268,14 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     "venery_graph_query",
     "venery_board_post",
     "venery_trace_record",
-    "venery_memory_search"
+    "venery_memory_search",
+    "venery_skill_search",
+    "venery_skill_load",
+    "venery_environment_get",
+    "venery_environment_probe",
+    "venery_environment_prepare",
+    "venery_environment_declare",
+    "venery_tool_register"
   ];
   var SUBMIT_TOOLS = ["venery_task_submit", "venery_task_block", "venery_handoff_write"];
   var SPECIALIST_ROLES = {
@@ -3507,7 +3582,6 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       h(
         "div",
         { className: "v-panel-title" },
-        h("span", { className: "v-mod" }, "\u6A21\u575701"),
         h("span", null, t("trace.title")),
         h("span", { className: "v-chip" }, `${traces.length} \u6761 \xB7 \u6700\u8FD1${traceLimit}`)
       ),
@@ -4131,28 +4205,160 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   };
 
   // src/client/graph/layout.ts
+  var EXPLORATION_COLUMN_WIDTH = 810;
+  var EXPLORATION_HALF_GAP = EXPLORATION_COLUMN_WIDTH / 2;
+  var EXPLORATION_ROW_HEIGHT = 150;
+  var CANDIDATE_ROW_HEIGHT = 112;
+  var COLUMN_ORIGIN = -320;
+  function taskGroupId(nodeId) {
+    return nodeId.startsWith("n_task_") ? nodeId.slice("n_task_".length) : nodeId;
+  }
   function explorationLayout(exploration, existing) {
     const positions = /* @__PURE__ */ new Map();
     const candidatePositions = /* @__PURE__ */ new Map();
+    const depths = /* @__PURE__ */ new Map();
     const nodeById = new Map(exploration.nodes.map((node) => [node.id, node]));
-    const candidateTotals = /* @__PURE__ */ new Map();
+    const root = exploration.nodes.find((node) => node.kind === "root");
+    const taskNodes = exploration.nodes.filter((node) => node.kind === "task");
+    const taskNodeIds = new Set(taskNodes.map((node) => node.id));
+    const taskDepth = /* @__PURE__ */ new Map();
+    for (const task of taskNodes) taskDepth.set(task.id, 1);
+    const taskEdges = exploration.edges.filter((edge) => (edge.kind === "known" || edge.kind === "action") && edge.action !== "produce" && taskNodeIds.has(edge.to) && (taskNodeIds.has(edge.from) || edge.from === root?.id));
+    for (let pass = 0; pass < taskNodes.length + 2; pass++) {
+      let changed = false;
+      for (const edge of taskEdges) {
+        const fromDepth = edge.from === root?.id ? 0 : taskDepth.get(edge.from);
+        if (fromDepth === void 0) continue;
+        const next = fromDepth + 1;
+        if (next > (taskDepth.get(edge.to) ?? 0)) {
+          taskDepth.set(edge.to, next);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    const groupOf = /* @__PURE__ */ new Map();
+    for (const node of exploration.nodes) {
+      if (node.kind === "task" || node.kind === "root") continue;
+      if (node.producedByTaskId === void 0) continue;
+      if (!taskNodeIds.has(`n_task_${node.producedByTaskId}`)) continue;
+      groupOf.set(node.id, node.producedByTaskId);
+    }
     for (const edge of exploration.edges) {
-      if (edge.status === "candidate" || edge.status === "active" || edge.status === "dead" || edge.status === "blocked") {
-        candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+      if (edge.kind !== "known" || edge.action !== "produce") continue;
+      if (!taskNodeIds.has(edge.from)) continue;
+      const target = nodeById.get(edge.to);
+      if (target === void 0 || target.kind === "task" || target.kind === "root") continue;
+      groupOf.set(edge.to, taskGroupId(edge.from));
+    }
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      for (const edge of exploration.edges) {
+        if (edge.kind !== "known" && edge.kind !== "action" || edge.action === "produce") continue;
+        const from = nodeById.get(edge.from);
+        const to = nodeById.get(edge.to);
+        if (from === void 0 || to === void 0 || from.kind === "task" || to.kind === "task") continue;
+        if (from.kind === "root" || to.kind === "root") continue;
+        const fromGroup = groupOf.get(edge.from);
+        const toGroup = groupOf.get(edge.to);
+        if (fromGroup !== void 0 && toGroup === void 0) {
+          groupOf.set(edge.to, fromGroup);
+          expanded = true;
+        } else if (toGroup !== void 0 && fromGroup === void 0) {
+          groupOf.set(edge.from, toGroup);
+          expanded = true;
+        }
       }
     }
-    const maxCandidates = Math.max(0, ...candidateTotals.values());
-    const columnWidth = 540;
-    const rowHeight = Math.max(132, maxCandidates * 104 + 36);
+    const groupMembers = /* @__PURE__ */ new Map();
+    for (const node of exploration.nodes) {
+      const group = groupOf.get(node.id);
+      if (group === void 0) continue;
+      groupMembers.set(group, [...groupMembers.get(group) ?? [], node.id]);
+    }
+    const groupDepths = /* @__PURE__ */ new Map();
+    for (const [group, members] of groupMembers) {
+      const set = new Set(members);
+      const incoming = /* @__PURE__ */ new Set();
+      for (const edge of exploration.edges) {
+        if (edge.kind !== "known" && edge.kind !== "action") continue;
+        if (edge.action === "produce") continue;
+        if (!set.has(edge.from) || !set.has(edge.to)) continue;
+        incoming.add(edge.to);
+      }
+      const memberDepth = /* @__PURE__ */ new Map();
+      for (const member of members) memberDepth.set(member, incoming.has(member) ? 1 : 0);
+      for (let pass = 0; pass < members.length + 2; pass++) {
+        let changed = false;
+        for (const edge of exploration.edges) {
+          if (edge.kind !== "known" && edge.kind !== "action") continue;
+          if (edge.action === "produce") continue;
+          if (!set.has(edge.from) || !set.has(edge.to)) continue;
+          const next = (memberDepth.get(edge.from) ?? 0) + 1;
+          if (next > (memberDepth.get(edge.to) ?? 0)) {
+            memberDepth.set(edge.to, next);
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      groupDepths.set(group, memberDepth);
+    }
+    const groups = taskNodes.map((task) => {
+      const taskId = taskGroupId(task.id);
+      const members = groupMembers.get(taskId) ?? [];
+      const memberDepth = groupDepths.get(taskId) ?? /* @__PURE__ */ new Map();
+      const layers = /* @__PURE__ */ new Map();
+      let maxRows = 1;
+      for (const member of members) {
+        const layer = memberDepth.get(member) ?? 0;
+        layers.set(layer, [...layers.get(layer) ?? [], member]);
+        maxRows = Math.max(maxRows, layers.get(layer)?.length ?? 0);
+      }
+      return {
+        taskId,
+        taskNodeId: task.id,
+        taskDepth: taskDepth.get(task.id) ?? 1,
+        members,
+        layers,
+        height: maxRows * EXPLORATION_ROW_HEIGHT
+      };
+    }).sort((a, b) => a.taskDepth - b.taskDepth || a.taskId.localeCompare(b.taskId));
+    let offsetY = 0;
+    if (root !== void 0) {
+      positions.set(root.id, { x: COLUMN_ORIGIN, y: 0 });
+      depths.set(root.id, 0);
+    }
+    for (const group of groups) {
+      const taskX = group.taskDepth * EXPLORATION_COLUMN_WIDTH + COLUMN_ORIGIN;
+      const taskY = offsetY;
+      positions.set(group.taskNodeId, { x: taskX, y: taskY });
+      depths.set(group.taskNodeId, group.taskDepth);
+      for (const [layer, ids] of [...group.layers.entries()].sort((a, b) => a[0] - b[0])) {
+        ids.sort();
+        ids.forEach((id, row) => {
+          positions.set(id, {
+            x: taskX + EXPLORATION_HALF_GAP + layer * EXPLORATION_COLUMN_WIDTH,
+            y: taskY + row * EXPLORATION_ROW_HEIGHT
+          });
+          depths.set(id, group.taskDepth + 0.5 + layer);
+        });
+      }
+      offsetY += group.height + 140;
+    }
+    const unassigned = exploration.nodes.filter((node) => node.kind !== "task" && node.kind !== "root" && !groupOf.has(node.id));
+    const unassignedIds = new Set(unassigned.map((node) => node.id));
     const neighbors = /* @__PURE__ */ new Map();
     for (const edge of exploration.edges) {
-      if (!nodeById.has(edge.from) || !nodeById.has(edge.to)) continue;
+      if (edge.kind !== "known" && edge.kind !== "action" || edge.action === "produce") continue;
+      if (!unassignedIds.has(edge.from) || !unassignedIds.has(edge.to)) continue;
       neighbors.set(edge.from, [...neighbors.get(edge.from) ?? [], edge.to]);
       neighbors.set(edge.to, [...neighbors.get(edge.to) ?? [], edge.from]);
     }
     const visited = /* @__PURE__ */ new Set();
     const components = [];
-    for (const node of exploration.nodes) {
+    for (const node of unassigned) {
       if (visited.has(node.id)) continue;
       const component = [];
       const queue = [node.id];
@@ -4170,70 +4376,68 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
       components.push(component.sort());
     }
     components.sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""));
-    const componentOffset = /* @__PURE__ */ new Map();
-    const place = (component, offsetY2) => {
+    for (const component of components) {
       const set = new Set(component);
-      const incoming = /* @__PURE__ */ new Map();
+      const incoming = /* @__PURE__ */ new Set();
       for (const edge of exploration.edges) {
         if (edge.kind !== "known" && edge.kind !== "action") continue;
-        if (edge.status === "candidate" || !set.has(edge.from) || !set.has(edge.to)) continue;
-        incoming.set(edge.to, [...incoming.get(edge.to) ?? [], edge.from]);
+        if (edge.action === "produce") continue;
+        if (set.has(edge.from) && set.has(edge.to)) incoming.add(edge.to);
       }
-      const depth = /* @__PURE__ */ new Map();
-      for (const id of component) depth.set(id, incoming.has(id) ? 1 : 0);
+      const memberDepth = /* @__PURE__ */ new Map();
+      for (const member of component) memberDepth.set(member, incoming.has(member) ? 1 : 0);
       for (let pass = 0; pass < component.length + 2; pass++) {
         let changed = false;
         for (const edge of exploration.edges) {
-          if (edge.kind !== "known" && edge.kind !== "action" || edge.status === "candidate") continue;
+          if (edge.kind !== "known" && edge.kind !== "action") continue;
+          if (edge.action === "produce") continue;
           if (!set.has(edge.from) || !set.has(edge.to)) continue;
-          const next = (depth.get(edge.from) ?? 0) + 1;
-          if (next > (depth.get(edge.to) ?? 0)) {
-            depth.set(edge.to, next);
+          const next = (memberDepth.get(edge.from) ?? 0) + 1;
+          if (next > (memberDepth.get(edge.to) ?? 0)) {
+            memberDepth.set(edge.to, next);
             changed = true;
           }
         }
         if (!changed) break;
       }
-      for (const id of component) {
-        const node = nodeById.get(id);
-        let value = depth.get(id) ?? 0;
-        if (node?.kind === "root") value = 0;
-        else if (node?.kind === "finding") value = Math.max(2, value);
-        else if (node?.kind === "task") value = Math.max(1, value);
-        depth.set(id, value);
-      }
       const layers = /* @__PURE__ */ new Map();
-      for (const id of component) {
-        const level = depth.get(id) ?? 0;
-        layers.set(level, [...layers.get(level) ?? [], id]);
+      let maxRows = 1;
+      for (const member of component) {
+        const layer = memberDepth.get(member) ?? 0;
+        layers.set(layer, [...layers.get(layer) ?? [], member]);
+        maxRows = Math.max(maxRows, layers.get(layer)?.length ?? 0);
       }
-      let maxLayerSize = 1;
-      for (const [level, ids] of [...layers.entries()].sort((a, b) => a[0] - b[0])) {
+      for (const [layer, ids] of [...layers.entries()].sort((a, b) => a[0] - b[0])) {
         ids.sort();
-        maxLayerSize = Math.max(maxLayerSize, ids.length);
         ids.forEach((id, row) => {
-          componentOffset.set(id, offsetY2);
-          positions.set(id, { x: level * columnWidth - 320, y: offsetY2 + row * rowHeight - 120 });
+          positions.set(id, { x: layer * EXPLORATION_COLUMN_WIDTH + COLUMN_ORIGIN, y: offsetY + row * EXPLORATION_ROW_HEIGHT });
+          depths.set(id, layer);
         });
       }
-      return maxLayerSize * rowHeight;
-    };
-    let offsetY = 0;
-    for (const component of components) {
-      offsetY += place(component, offsetY) + 140;
+      offsetY += maxRows * EXPLORATION_ROW_HEIGHT + 140;
+    }
+    const candidateTotals = /* @__PURE__ */ new Map();
+    for (const edge of exploration.edges) {
+      if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
+      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
     }
     const candidateRows = /* @__PURE__ */ new Map();
     for (const edge of exploration.edges) {
       if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
       const parent = positions.get(edge.from);
       if (parent === void 0) continue;
-      const key = `${edge.from}|${edge.action}`;
       const row = candidateRows.get(edge.from) ?? 0;
       candidateRows.set(edge.from, row + 1);
       const total = candidateTotals.get(edge.from) ?? 1;
-      candidatePositions.set(key, { x: parent.x + columnWidth / 2, y: parent.y + (row - (total - 1) / 2) * 100 });
+      const key = `${edge.from}|${edge.action}`;
+      candidatePositions.set(key, {
+        x: parent.x + EXPLORATION_HALF_GAP,
+        y: parent.y + (row - (total - 1) / 2) * CANDIDATE_ROW_HEIGHT
+      });
+      const parentDepth = depths.get(edge.from);
+      if (parentDepth !== void 0) depths.set(edge.id, parentDepth + 0.5);
     }
-    return { positions, candidatePositions };
+    return { positions, candidatePositions, depths };
   }
 
   // src/client/graph/canvas-renderer.ts
@@ -4280,6 +4484,7 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
     explorationEdges = [];
     explorationPositions = /* @__PURE__ */ new Map();
     candidatePositions = /* @__PURE__ */ new Map();
+    explorationDepths = /* @__PURE__ */ new Map();
     minimapHit = null;
     minimapDrag = null;
     ignoreClick = false;
@@ -4444,6 +4649,7 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
       const layout = explorationLayout(exploration, this.explorationPositions);
       this.explorationPositions = layout.positions;
       this.candidatePositions = layout.candidatePositions;
+      this.explorationDepths = layout.depths;
       const search = this.data.search.trim().toLowerCase();
       const bestPath = new Set(exploration.bestPath);
       this.explorationNodes = exploration.nodes.map((node) => {
@@ -4460,7 +4666,7 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
           height: 84,
           candidate: false,
           status: node.status,
-          depth: Math.max(0, Math.round((point.x + 320) / 540)),
+          depth: this.explorationDepths.get(node.id) ?? Math.max(0, Math.round((point.x + 320) / EXPLORATION_COLUMN_WIDTH)),
           utility: 0,
           risk: 0,
           cost: 0,
@@ -4497,7 +4703,7 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
           height: 92,
           candidate: true,
           status: edge.status,
-          depth: Math.max(0, Math.round((point.x + 320) / 540)),
+          depth: this.explorationDepths.get(edge.id) ?? Math.max(0, Math.round((point.x + 320) / EXPLORATION_COLUMN_WIDTH)),
           utility: edge.utility,
           risk: edge.risk,
           cost: edge.cost,
@@ -4515,7 +4721,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         id: edge.id,
         status: edge.status,
         label: edge.label,
-        best: bestPath.has(edge.id)
+        best: bestPath.has(edge.id),
+        action: edge.action
       }));
       this.emitStats();
     }
@@ -5045,7 +5252,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       const minY = Math.min(...ys) - 70;
       const maxY = Math.max(...ys) + 70;
       for (const depth of depths) {
-        const x = depth * 540 - 320;
+        const x = depth * EXPLORATION_COLUMN_WIDTH - 320;
         context.save();
         context.strokeStyle = "rgba(56,189,248,0.16)";
         context.lineWidth = 1 / Math.max(this.scale, 0.4);
@@ -5058,7 +5265,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.fillStyle = "rgba(125,211,252,0.7)";
         context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace';
         context.textAlign = "center";
-        context.fillText(`\u5C42${depth}`, x, minY + 12);
+        context.fillText(`\u5C42${Number.isInteger(depth) ? depth : depth.toFixed(1)}`, x, minY + 12);
         context.restore();
       }
       const phase = performance.now();
@@ -5114,6 +5321,25 @@ ${node.sublabel}`.toLowerCase().includes(search));
             context.arc(px, py, 2 / Math.max(this.scale, 0.4), 0, Math.PI * 2);
             context.fill();
           }
+        }
+        if (edge.action === "produce" && !dim) {
+          const midX = (startX + endX) / 2;
+          const midY = (startY + endY) / 2;
+          const fontSize = 10 / Math.max(this.scale, 0.7);
+          context.font = `${fontSize}px "Fira Code", "JetBrains Mono", ui-monospace, monospace`;
+          context.textAlign = "center";
+          context.textBaseline = "middle";
+          const metrics = context.measureText(edge.label.length > 0 ? edge.label : "\u4EA7\u51FA");
+          const padding = 5 / Math.max(this.scale, 0.7);
+          context.fillStyle = "rgba(3, 10, 18, 0.92)";
+          context.strokeStyle = hexToRgba(NEON.cyan, 0.35);
+          context.lineWidth = 1 / Math.max(this.scale, 0.6);
+          context.beginPath();
+          context.roundRect(midX - metrics.width / 2 - padding, midY - fontSize / 2 - padding / 2, metrics.width + padding * 2, fontSize + padding, 4 / Math.max(this.scale, 0.6));
+          context.fill();
+          context.stroke();
+          context.fillStyle = hexToRgba(NEON.cyan, 0.95);
+          context.fillText(edge.label.length > 0 ? edge.label : "\u4EA7\u51FA", midX, midY);
         }
         context.restore();
       }
@@ -6207,7 +6433,6 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(
         "div",
         { className: "v-toolbar" },
-        h("span", { className: "v-mod" }, "\u6A21\u575702"),
         h(
           "div",
           { className: "v-group" },
@@ -6710,6 +6935,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }
     const terminal = edge.status === "dead" || edge.status === "blocked";
     const canMark = state.capabilities.includes("exploration.mark") && !terminal;
+    const relatedTask = terminal ? [...state.tasks.values()].find((task) => task.explorationEdgeId === edge.id && (task.status === "blocked" || task.status === "failed")) : void 0;
     return h(
       "div",
       { className: "v-node-detail", role: "region", "aria-label": "\u63A2\u7D22\u8FB9\u8BE6\u60C5" },
@@ -6730,11 +6956,18 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h("dt", null, "\u4FE1\u606F\u6536\u76CA"),
         h("dd", null, `${edge.infoGain}/5`),
         h("dt", null, "\u7F6E\u4FE1\u5EA6"),
-        h("dd", null, `${Math.round(edge.confidence * 100)}%`)
+        h("dd", null, `${Math.round(edge.confidence * 100)}%`),
+        edge.note.length === 0 ? null : h("dt", null, "\u8BF4\u660E"),
+        edge.note.length === 0 ? null : h("dd", { className: "v-muted" }, edge.note),
+        edge.commandIds.length === 0 ? null : h("dt", null, "\u547D\u4EE4"),
+        edge.commandIds.length === 0 ? null : h("dd", null, edge.commandIds.map((commandId) => resolveEntity(state, "command", commandId)?.title ?? commandId).join("\u3001"))
       ),
       h(
         "div",
         { className: "v-task-actions", style: { marginTop: "6px" } },
+        relatedTask !== void 0 && state.capabilities.includes("task.reopen") ? h(Button, { label: "\u91CD\u5F00\u5173\u8054\u4EFB\u52A1", onClick: () => {
+          void store.reopenTask(relatedTask.id, "human_reopen_edge");
+        }, variant: "primary" }) : null,
         h(Button, { label: "\u6B7B\u8DEF", onClick: () => {
           void store.explorationMark(id, "dead", "human_marked_dead");
         }, variant: "ghost", disabled: !canMark, disabledReason: !canMark ? t("reason.permission") : null })
@@ -7117,7 +7350,6 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(
         "div",
         { className: "v-dock-head" },
-        h("span", { className: "v-mod" }, "\u6A21\u575704"),
         h(
           "div",
           { className: "v-tabs", role: "tablist" },
@@ -7273,6 +7505,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h("span", { className: "v-chip" }, `${t("status.blocked")} ${progress.blocked}`),
         state.capabilities.includes("task.approve") ? null : h("span", { className: "v-chip", title: "\u4EBA\u7C7B\u4E0D\u80FD\u66FF\u4EE3\u603B\u6307\u6325/QA\uFF1A\u8BF7\u5728\u5BF9\u8BDD\u4E2D\u8BA9\u603B\u6307\u6325\u6279\u51C6/\u6D3E\u53D1\uFF0CQA \u81EA\u52A8\u9A8C\u6536" }, "\u751F\u547D\u5468\u671F\u7531\u603B\u6307\u6325/QA \u6267\u884C"),
         state.mission?.status === "planning" ? h("span", { className: "v-chip", title: "\u8BA1\u5212\u9700\u8981\u6279\u51C6\u540E Mission \u624D\u4F1A\u8FDB\u5165 running" }, "\u8BA1\u5212\u5F85\u6279\u51C6") : null,
+        state.mission?.status === "bootstrapping" ? h("span", { className: "v-chip", title: "\u7B2C\u4E00\u4E2A Task \u6B63\u5728\u63A2\u6D4B\u672C\u673A\u3001DSH\u3001Docker \u4E0E\u6280\u80FD\u5DE5\u5177\uFF1B\u901A\u8FC7\u540E\u624D\u80FD\u5199\u8BA1\u5212" }, "\u73AF\u5883\u521D\u59CB\u5316\u4E2D") : null,
         h("span", { className: "v-spacer" }),
         state.mission?.status === "planning" ? h(Button, {
           label: "\u6279\u51C6\u8BA1\u5212",
@@ -7491,7 +7724,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
           onClick: () => {
             void store.pauseTeam();
           },
-          state: { visible: true, enabled: state.runtime.status !== "paused" && running > 0, loading: state.pending.has("runtime.pause"), disabledReason: state.runtime.status === "paused" ? t("reason.paused") : running === 0 ? t("reason.notRunning") : null }
+          state: {
+            visible: true,
+            enabled: (state.mission?.status === "running" || state.mission?.status === "bootstrapping") && state.runtime.status !== "paused" && state.runtime.status !== "deadline",
+            loading: state.pending.has("runtime.pause"),
+            disabledReason: state.runtime.status === "paused" ? t("reason.paused") : state.runtime.status === "deadline" ? t("reason.deadline") : state.mission?.status !== "running" ? t("reason.notRunning") : null
+          }
         })
       ),
       h(
@@ -7982,9 +8220,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
         ),
         h("p", { className: "v-muted" }, aiTier.length === 0 ? "\u5B9E\u9645\u6A21\u578B\uFF1A\u8DDF\u968F DSH \u9ED8\u8BA4\u6A21\u578B" : aiValid ? `\u5B9E\u9645\u6A21\u578B\uFF1A${routeSummary(tierRoute)}` : aiTier === "fast" ? "\u5FEB\u901F\u6863\uFF08fast\uFF09\u5C1A\u672A\u914D\u7F6E provider/model\u3002\u8BF7\u5148\u5728\u6A21\u578B\u6863\u4F4D\u8865\u5168\uFF0C\u6216\u9009\u62E9\u201C\u8DDF\u968F DSH \u9ED8\u8BA4\u201D\u3002" : `\u6863\u4F4D ${aiTier} \u5C1A\u672A\u914D\u7F6E provider/model\u3002`),
         h(SectionTitle, { text: "\u53D1\u7ED9 AI \u7684\u63D0\u793A\u8BCD\uFF08\u53EF\u76F4\u63A5\u7F16\u8F91\uFF09" }),
-        h(Field, { label: "System \u63D0\u793A\u8BCD" }, h(TextArea, { value: systemPrompt, onChange: setSystemPrompt, rows: 10, className: "v-prompt-input", ariaLabel: "AI System \u63D0\u793A\u8BCD" })),
-        h(Field, { label: "User \u63D0\u793A\u8BCD\uFF08\u6A21\u677F\u53D8\u91CF\uFF1A{{skillsJson}} {{mcpJson}} {{rolesJson}} {{maxSkillsPerRole}} {{maxMcpPerRole}} {{mode}}\uFF09" }, h(TextArea, { value: userPrompt, onChange: setUserPrompt, rows: 10, className: "v-prompt-input", ariaLabel: "AI User \u63D0\u793A\u8BCD" })),
-        h(Field, { label: "\u5982\u679C\u8FD9\u6B21\u914D\u5F97\u4E0D\u597D\uFF0C\u544A\u8BC9 AI \u600E\u4E48\u6539\uFF08\u53EF\u9009\uFF09" }, h(TextArea, { value: feedback, onChange: setFeedback, rows: 3, placeholder: "\u4F8B\u5982\uFF1A\u4FE1\u606F\u6536\u96C6\u4E0D\u8981\u6302 MCP\uFF1B\u6F0F\u6D1E\u63A2\u6D4B\u591A\u7ED9 web \u6280\u80FD\uFF1B\u62A5\u544A\u89D2\u8272\u53EA\u4FDD\u7559\u62A5\u544A\u6280\u80FD", ariaLabel: "AI \u53CD\u9988" })),
+        h(Field, { label: "System \u63D0\u793A\u8BCD", className: "v-prompt-box-field" }, h(TextArea, { value: systemPrompt, onChange: setSystemPrompt, rows: 30, className: "v-prompt-input v-prompt-box", ariaLabel: "AI System \u63D0\u793A\u8BCD" })),
+        h(Field, { label: "User \u63D0\u793A\u8BCD\uFF08\u6A21\u677F\u53D8\u91CF\uFF1A{{skillsJson}} {{mcpJson}} {{rolesJson}} {{maxSkillsPerRole}} {{maxMcpPerRole}} {{mode}}\uFF09", className: "v-prompt-box-field" }, h(TextArea, { value: userPrompt, onChange: setUserPrompt, rows: 30, className: "v-prompt-input v-prompt-box", ariaLabel: "AI User \u63D0\u793A\u8BCD" })),
+        h(Field, { label: "\u5982\u679C\u8FD9\u6B21\u914D\u5F97\u4E0D\u597D\uFF0C\u544A\u8BC9 AI \u600E\u4E48\u6539\uFF08\u53EF\u9009\uFF09", className: "v-prompt-box-field" }, h(TextArea, { value: feedback, onChange: setFeedback, rows: 9, className: "v-prompt-box", placeholder: "\u4F8B\u5982\uFF1A\u4FE1\u606F\u6536\u96C6\u4E0D\u8981\u6302 MCP\uFF1B\u6F0F\u6D1E\u63A2\u6D4B\u591A\u7ED9 web \u6280\u80FD\uFF1B\u62A5\u544A\u89D2\u8272\u53EA\u4FDD\u7559\u62A5\u544A\u6280\u80FD", ariaLabel: "AI \u53CD\u9988" })),
         h(Button, { label: busy === "ai" ? "AI \u5206\u6790\u4E2D\u2026" : "AI \u81EA\u52A8\u914D\u7F6E", size: "lg", loading: busy === "ai", disabled: !aiValid || skillList.length === 0, disabledReason: !aiValid ? aiTier === "fast" ? "\u5FEB\u901F\u6863 fast \u5C1A\u672A\u914D\u7F6E provider/model\uFF1B\u53EF\u6539\u7528\u8DDF\u968F DSH \u6216\u5148\u8865\u5168 fast \u6863" : "AI \u6863\u4F4D\u7F3A\u5C11 provider/model" : "\u6CA1\u6709\u53EF\u5206\u6790\u7684\u6280\u80FD", onClick: () => {
           setBusy("ai");
           void store.scanSkills({ refresh: true, directories, maxFileBytes: initial.skills.maxFileBytes, maxSkills }).then((current) => {
@@ -8254,11 +8492,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
   }
 
   // src/client/components/SettingsDrawer.tsx
-  var TABS2 = ["operator", "custom", "models", "roles", "prompts", "agents", "capability", "skills", "mcp", "wechat", "security", "exploration", "memory", "report", "automation", "board", "appearance"];
+  var TABS2 = ["operator", "custom", "models", "roles", "prompts", "agents", "capability", "skills", "mcp", "wechat", "security", "exploration", "environment", "memory", "report", "automation", "board", "appearance"];
   var TAB_GROUPS = [
     { id: "identity", label: "\u8EAB\u4EFD\u4E0E\u6388\u6743", icon: "\u25C7", tabs: ["operator", "security"] },
     { id: "models", label: "\u6A21\u578B\u4E0E Agent", icon: "\u2B21", tabs: ["custom", "models", "roles", "agents", "capability", "skills", "mcp", "wechat", "prompts"] },
-    { id: "runtime", label: "\u8FD0\u884C\u4E0E\u81EA\u52A8\u5316", icon: "\u2630", tabs: ["exploration", "automation"] },
+    { id: "runtime", label: "\u8FD0\u884C\u4E0E\u81EA\u52A8\u5316", icon: "\u2630", tabs: ["exploration", "environment", "automation"] },
     { id: "content", label: "\u5185\u5BB9\u4E0E\u62A5\u544A", icon: "\u25A4", tabs: ["memory", "board", "report"] },
     { id: "system", label: "\u754C\u9762\u4E0E\u7CFB\u7EDF", icon: "\u25A3", tabs: ["appearance"] }
   ];
@@ -8275,6 +8513,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     skills: "\u6309\u4E13\u5458\u89D2\u8272\u914D\u7F6E\u9ED8\u8BA4\u6280\u80FD",
     mcp: "\u6309\u4E13\u5458\u89D2\u8272\u914D\u7F6E MCP \u670D\u52A1\u540D",
     exploration: "\u524D\u6CBF\u4E0A\u9650\u3001\u98CE\u9669\u4E0A\u9650\u4E0E\u81EA\u52A8\u6269\u5C55",
+    environment: "\u6267\u884C\u540E\u7AEF\u3001Docker \u6C99\u7BB1\u3001\u5DE5\u5177\u5B89\u88C5\u4E0E\u80FD\u529B\u7F3A\u53E3",
     memory: "\u6CE8\u5165\u4E0A\u9650\u4E0E\u9879\u76EE\u8BB0\u5FC6",
     report: "\u62A5\u544A\u6807\u9898\u3001\u8BED\u8A00\u3001\u9875\u811A\u4E0E\u8BC1\u636E\u9644\u5F55",
     automation: "\u81EA\u52A8\u521B\u5EFA\u4EFB\u52A1\u7684\u4E8B\u4EF6\u89C4\u5219",
@@ -8302,6 +8541,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     skills: "\u6280\u80FD",
     mcp: "MCP",
     exploration: "\u63A2\u7D22\u7B56\u7565",
+    environment: "\u73AF\u5883\u4E0E\u80FD\u529B",
     memory: "\u8BB0\u5FC6",
     report: "\u62A5\u544A\u8F93\u51FA",
     automation: "\u81EA\u52A8\u5316\u89C4\u5219",
@@ -8496,6 +8736,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         return h(SecurityTab, { config, store, t });
       case "exploration":
         return h(ExplorationTab, { config, store, t });
+      case "environment":
+        return h(EnvironmentTab, { config, state, store, t });
       case "report":
         return h(ReportTab, { config, store, t });
       case "appearance":
@@ -8549,6 +8791,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(Field, { label: "\u64CD\u4F5C\u8005\u540D\u79F0" }, h(TextInput, { value: form.displayName, onChange: (value) => setForm({ ...form, displayName: value }), ariaLabel: "\u64CD\u4F5C\u8005\u540D\u79F0" })),
       h(Field, { label: "\u7EC4\u7EC7 / \u56E2\u961F" }, h(TextInput, { value: form.organization, onChange: (value) => setForm({ ...form, organization: value }), ariaLabel: "\u7EC4\u7EC7" })),
       h(Field, { label: "\u9ED8\u8BA4 scope\uFF08\u65B0\u5EFA\u9879\u76EE\u9884\u586B\uFF09" }, h(TextInput, { value: form.defaultScope, onChange: (value) => setForm({ ...form, defaultScope: value }), ariaLabel: "\u9ED8\u8BA4 scope" })),
+      h(Check2, { label: "\u9ED8\u8BA4\u5168\u90E8\u6388\u6743\uFF08\u65E0\u9700\u9010\u9879\u8BE2\u95EE\uFF0C\u6307\u6325\u5B98\u4E0B\u53D1\u7684\u4EFB\u52A1\u5747\u89C6\u4E3A\u5DF2\u6388\u6743\uFF09", checked: form.autoAuthorizeAll, onChange: (value) => setForm({ ...form, autoAuthorizeAll: value }) }),
       h(Field, { label: "\u957F\u671F\u6388\u6743\u8BF4\u660E\uFF08\u5199\u5165\u4E0A\u4E0B\u6587\uFF09" }, h(TextArea, { value: form.authorizationNote, onChange: (value) => setForm({ ...form, authorizationNote: value }), rows: 3, ariaLabel: "\u6388\u6743\u8BF4\u660E" })),
       h(Check2, { label: "\u5371\u9669\u64CD\u4F5C\u9700\u8981\u4EBA\u5DE5\u4E8C\u6B21\u786E\u8BA4", checked: form.confirmDestructive, onChange: (value) => setForm({ ...form, confirmDestructive: value }) }),
       h(SaveButton, { store, t, patch: { operator: form } })
@@ -8666,7 +8909,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         const update = (patch) => setDefaults({ ...defaults, [role]: { ...row, ...patch } });
         return h(
           "div",
-          { key: `def-${role}`, className: "v-card", style: { marginBottom: "6px" } },
+          { key: `def-${role}`, className: "v-card", style: { marginBottom: "18px" } },
           h("div", { className: "v-card-head" }, h("strong", { className: "v-card-title", style: { flex: 1 } }, roleLabel(role))),
           h(
             "div",
@@ -8681,7 +8924,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
           ),
           h("div", { className: "v-card-sub" }, `\u6280\u80FD\uFF1A${row.skills.trim().length === 0 ? 0 : row.skills.split(",").filter(Boolean).length} \u4E2A\uFF08\u7531\u300C\u6280\u80FD\u4E0E MCP\u300D\u7EDF\u4E00\u7BA1\u7406\uFF09`),
           h("div", { className: "v-card-sub" }, `MCP\uFF1A${row.mcp.trim().length === 0 ? 0 : row.mcp.split(",").filter(Boolean).length} \u4E2A\uFF08\u7531\u300C\u6280\u80FD\u4E0E MCP\u300D\u7EDF\u4E00\u7BA1\u7406\uFF09`),
-          h(TextArea, { value: row.prompt, onChange: (value) => update({ prompt: value }), placeholder: "\u9ED8\u8BA4\u8FFD\u52A0\u63D0\u793A\u8BCD", ariaLabel: `${role} \u9ED8\u8BA4\u63D0\u793A\u8BCD`, rows: 2 })
+          h(TextArea, { value: row.prompt, onChange: (value) => update({ prompt: value }), placeholder: "\u9ED8\u8BA4\u8FFD\u52A0\u63D0\u793A\u8BCD", ariaLabel: `${role} \u9ED8\u8BA4\u63D0\u793A\u8BCD`, rows: 6, className: "v-prompt-box" })
         );
       }),
       h(Button, { label: t("settings.save"), variant: "primary", onClick: save, state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, "config.set"), disabledReason: null } })
@@ -8719,6 +8962,94 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(Button, { label: t("settings.save"), variant: "primary", onClick: save, state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, "config.set"), disabledReason: null } })
     );
   }
+  function EnvironmentTab({ config, state, store, t }) {
+    const [form, setForm] = useState(() => ({
+      allowToolInstall: config.environment.allowToolInstall,
+      allowToolAuthoring: config.environment.allowToolAuthoring,
+      allowHostInstall: config.environment.allowHostInstall,
+      executionBackend: config.environment.executionBackend,
+      dockerImage: config.environment.dockerImage,
+      dockerNetwork: config.environment.dockerNetwork
+    }));
+    const manifest = state.environment;
+    return h(
+      "div",
+      null,
+      h(SectionTitle, { text: "\u73AF\u5883\u4E0E\u80FD\u529B" }),
+      manifest === null ? h("p", { className: "v-muted" }, "\u73AF\u5883\u521D\u59CB\u5316\u5C1A\u672A\u5B8C\u6210\u3002\u9996\u4EFB\u52A1\u5B8C\u6210\u540E\uFF0C\u8FD9\u91CC\u4F1A\u663E\u793A\u6267\u884C\u540E\u7AEF\u3001\u6C99\u7BB1\u3001\u5DE5\u5177\u3001\u6280\u80FD\u548C\u7F3A\u53E3\u3002") : h(
+        "div",
+        null,
+        h("p", null, `\u6267\u884C\u540E\u7AEF\uFF1A${manifest.backend}\uFF08${manifest.backendSource}\uFF09`),
+        h("p", null, `\u63A7\u5236\u9762\uFF1A${manifest.controlPlane.os} / ${manifest.controlPlane.arch} / shell=${manifest.controlPlane.shell} / DSH=${manifest.controlPlane.dshVersion} / commandMode=${manifest.controlPlane.commandMode}`),
+        h("p", null, `\u7F51\u7EDC\uFF1A${manifest.controlPlane.network.join("\u3001") || "\u65E0"}`),
+        h("p", null, `\u6C99\u7BB1\uFF1A${manifest.sandbox === null ? "\u65E0" : `${manifest.sandbox.engine} ${manifest.sandbox.image} ${manifest.sandbox.containerName} (${manifest.sandbox.status})`}`),
+        h("p", null, `\u5DE5\u5177\uFF1A\u53EF\u7528 ${manifest.tools.filter((tool) => tool.status === "available").length} / \u7F3A\u5931 ${manifest.tools.filter((tool) => tool.status === "missing").length}`),
+        h(
+          "div",
+          { className: "v-env-tools" },
+          manifest.tools.filter((tool) => tool.kind === "generated" || tool.kind === "installed" || tool.status === "available").slice(0, 80).map((tool) => h("span", { key: tool.id, className: "v-chip", title: `${tool.kind} ${tool.path} ${tool.notes}` }, `${tool.name}${tool.kind === "generated" ? "\xB7\u751F\u6210" : tool.kind === "installed" ? "\xB7\u5B89\u88C5" : ""}`))
+        ),
+        h("p", null, `\u80FD\u529B\uFF1A${manifest.capabilities.map((capability) => `${capability.id}=${capability.status}`).join("\uFF1B")}`),
+        h("p", null, `\u6280\u80FD\uFF1A\u53EF\u7528 ${manifest.skills.filter((skill) => skill.available).length} \u4E2A\uFF1B\u6765\u6E90 ${[...new Set(manifest.skills.map((skill) => skill.source))].join("\u3001") || "\u4EC5\u5185\u7F6E"}`),
+        manifest.gaps.length > 0 ? h("p", { className: "v-danger-text" }, `\u7F3A\u53E3\uFF1A${manifest.gaps.map((gap) => gap.capability).join("\u3001")}`) : null,
+        manifest.warnings.length > 0 ? h("p", { className: "v-danger-text" }, `\u8B66\u544A\uFF1A${manifest.warnings.join("\uFF1B")}`) : null,
+        h(
+          "div",
+          { className: "v-task-actions", style: { marginTop: "6px" } },
+          h(Button, { label: "\u91CD\u65B0\u63A2\u6D4B", variant: "ghost", onClick: () => {
+            void store.refreshEnvironment();
+          } })
+        )
+      ),
+      h(SectionTitle, { text: "\u5B89\u88C5\u4E0E\u751F\u6210\u7B56\u7565" }),
+      h(Check2, { label: "\u5141\u8BB8\u81EA\u52A8\u5B89\u88C5\u5DE5\u5177\uFF08Docker \u6C99\u7BB1\u5185\u81EA\u52A8\uFF1B\u5BBF\u4E3B\u4F18\u5148\u4E0B\u8F7D\u5230\u5DE5\u4F5C\u76EE\u5F55\uFF09", checked: form.allowToolInstall, onChange: (value) => setForm({ ...form, allowToolInstall: value }) }),
+      h(Check2, { label: "\u5141\u8BB8\u751F\u6210\u5C0F\u578B Python \u5DE5\u5177", checked: form.allowToolAuthoring, onChange: (value) => setForm({ ...form, allowToolAuthoring: value }) }),
+      h(Check2, { label: "\u5141\u8BB8\u5BBF\u4E3B\u7CFB\u7EDF\u7EA7\u5B89\u88C5\uFF08\u9ED8\u8BA4\u5173\u95ED\uFF0C\u9700\u663E\u5F0F\u5F00\u542F\uFF09", checked: form.allowHostInstall, onChange: (value) => setForm({ ...form, allowHostInstall: value }) }),
+      h(Field, { label: "\u6267\u884C\u540E\u7AEF" }, h(
+        "select",
+        { value: form.executionBackend, onChange: (event) => setForm({ ...form, executionBackend: event.target.value }) },
+        h("option", { value: "auto" }, "\u81EA\u52A8"),
+        h("option", { value: "host" }, "\u5BBF\u4E3B"),
+        h("option", { value: "docker" }, "Docker \u6C99\u7BB1")
+      )),
+      h(Field, { label: "Docker \u57FA\u7840\u955C\u50CF" }, h(TextInput, { value: form.dockerImage, onChange: (value) => setForm({ ...form, dockerImage: value }), ariaLabel: "Docker \u57FA\u7840\u955C\u50CF" })),
+      h(Field, { label: "Docker \u7F51\u7EDC" }, h(TextInput, { value: form.dockerNetwork, onChange: (value) => setForm({ ...form, dockerNetwork: value }), ariaLabel: "Docker \u7F51\u7EDC" })),
+      h(SaveButton, { store, t, patch: { environment: { ...form, dockerImage: form.dockerImage.trim() || config.environment.dockerImage, dockerNetwork: form.dockerNetwork.trim() || config.environment.dockerNetwork } } })
+    );
+  }
+  function SettingRow({ label, hint, children }) {
+    return h(
+      "label",
+      { className: "v-settings-row" },
+      h(
+        "span",
+        { className: "v-settings-label" },
+        h("span", { className: "v-settings-label-text" }, label),
+        hint === void 0 ? null : h("small", { className: "v-settings-hint" }, hint)
+      ),
+      h("span", { className: "v-settings-control" }, children)
+    );
+  }
+  function ToggleSetting({ label, hint, checked, onChange }) {
+    return h(
+      SettingRow,
+      { label, ...hint === void 0 ? {} : { hint } },
+      h(
+        "span",
+        { className: "v-settings-toggle" },
+        h("input", { type: "checkbox", checked, onChange: (event) => onChange(event.target.checked) }),
+        h("span", { className: "v-settings-toggle-state" }, checked ? "\u5DF2\u5F00\u542F" : "\u5DF2\u5173\u95ED")
+      )
+    );
+  }
+  function SettingsGridHeader() {
+    return h(
+      "div",
+      { className: "v-settings-row v-settings-row-head" },
+      h("span", null, "\u8BBE\u7F6E\u9879"),
+      h("span", null, "\u503C")
+    );
+  }
   function ExplorationTab({ config, store, t }) {
     const [form, setForm] = useState(() => ({
       frontierLimit: String(config.exploration.frontierLimit),
@@ -8728,28 +9059,126 @@ ${node.sublabel}`.toLowerCase().includes(search));
       parallelBatchMax: String(config.exploration.parallelBatchMax),
       maxInlineCandidatesPerNode: String(config.exploration.maxInlineCandidatesPerNode),
       staffReviewEnabled: config.exploration.staffReviewEnabled,
-      staffReviewBatchMax: String(config.exploration.staffReviewBatchMax)
+      staffReviewBatchMax: String(config.exploration.staffReviewBatchMax),
+      unlimitedTokens: config.exploration.unlimitedTokens,
+      tokenBudget: String(config.exploration.tokenBudget),
+      stallRecoveryEnabled: config.exploration.stallRecoveryEnabled,
+      stallIdleWaitMs: String(config.exploration.stallIdleWaitMs),
+      stallFailureThreshold: String(config.exploration.stallFailureThreshold),
+      stallCheckTimeoutMs: String(config.exploration.stallCheckTimeoutMs),
+      allHandsEnabled: config.exploration.allHandsEnabled,
+      allHandsReportTimeoutMs: String(config.exploration.allHandsReportTimeoutMs),
+      allHandsStaffTimeoutMs: String(config.exploration.allHandsStaffTimeoutMs),
+      allHandsDecisionTimeoutMs: String(config.exploration.allHandsDecisionTimeoutMs),
+      allHandsMaxParticipants: String(config.exploration.allHandsMaxParticipants)
     }));
     return h(
       "div",
       null,
-      h("p", { className: "v-muted" }, "frontier \u4E0A\u9650\u3001\u98CE\u9669\u4E0A\u9650\u4E0E\u662F\u5426\u81EA\u52A8\u6269\u5C55\u63A2\u7D22\u3002"),
+      h("p", { className: "v-muted" }, "\u6309\u201C\u8BBE\u7F6E\u9879 / \u503C\u201D\u4E24\u5217\u6392\u5217\uFF1B\u98CE\u9669\u8303\u56F4 0\u20135\uFF0C\u672A\u6807\u6CE8\u7684\u6570\u503C\u5747\u4E3A\u6B63\u6574\u6570\u3002"),
+      h(SectionTitle, { text: "\u63A2\u7D22\u4E0E\u6269\u5C55" }),
       h(
         "div",
-        { className: "v-inline" },
-        h(Field, { label: "\u524D\u6CBF\u4E0A\u9650" }, h(TextInput, { value: form.frontierLimit, onChange: (value) => setForm({ ...form, frontierLimit: value }), ariaLabel: "\u524D\u6CBF\u4E0A\u9650" })),
-        h(Field, { label: "\u98CE\u9669\u4E0A\u9650 0..5" }, h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: "\u98CE\u9669\u4E0A\u9650" })),
-        h(Field, { label: "\u81EA\u52A8\u6279\u51C6\u98CE\u9669 0..5" }, h(TextInput, { value: form.autoApproveRisk, onChange: (value) => setForm({ ...form, autoApproveRisk: value }), ariaLabel: "\u81EA\u52A8\u6279\u51C6\u98CE\u9669" })),
-        h(Field, { label: "\u5E76\u884C\u6279\u6B21\u4E0A\u9650" }, h(TextInput, { value: form.parallelBatchMax, onChange: (value) => setForm({ ...form, parallelBatchMax: value }), ariaLabel: "\u5E76\u884C\u6279\u6B21\u4E0A\u9650" })),
-        h(Field, { label: "\u6BCF\u8282\u70B9\u5019\u9009\u5361\u4E0A\u9650" }, h(TextInput, { value: form.maxInlineCandidatesPerNode, onChange: (value) => setForm({ ...form, maxInlineCandidatesPerNode: value }), ariaLabel: "\u6BCF\u8282\u70B9\u5019\u9009\u5361\u4E0A\u9650" })),
-        h(Field, { label: "\u53C2\u8C0B\u8BC4\u5BA1\u6279\u6B21\u4E0A\u9650" }, h(TextInput, { value: form.staffReviewBatchMax, onChange: (value) => setForm({ ...form, staffReviewBatchMax: value }), ariaLabel: "\u53C2\u8C0B\u8BC4\u5BA1\u6279\u6B21\u4E0A\u9650" }))
+        { className: "v-settings-grid" },
+        h(SettingsGridHeader),
+        h(
+          SettingRow,
+          { label: "\u524D\u6CBF\u4E0A\u9650", hint: "\u63A2\u7D22\u524D\u6CBF\u6700\u591A\u4FDD\u7559\u7684\u5019\u9009\u6570\u91CF" },
+          h(TextInput, { value: form.frontierLimit, onChange: (value) => setForm({ ...form, frontierLimit: value }), ariaLabel: "\u524D\u6CBF\u4E0A\u9650" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u98CE\u9669\u4E0A\u9650", hint: "0\u20135" },
+          h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: "\u98CE\u9669\u4E0A\u9650" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u81EA\u52A8\u6279\u51C6\u98CE\u9669", hint: "0\u20135" },
+          h(TextInput, { value: form.autoApproveRisk, onChange: (value) => setForm({ ...form, autoApproveRisk: value }), ariaLabel: "\u81EA\u52A8\u6279\u51C6\u98CE\u9669" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u5E76\u884C\u6279\u6B21\u4E0A\u9650", hint: "\u4E00\u6B21\u5E76\u884C\u5904\u7406\u7684\u6279\u6B21\u6570" },
+          h(TextInput, { value: form.parallelBatchMax, onChange: (value) => setForm({ ...form, parallelBatchMax: value }), ariaLabel: "\u5E76\u884C\u6279\u6B21\u4E0A\u9650" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u6BCF\u8282\u70B9\u5019\u9009\u5361\u4E0A\u9650", hint: "\u540C\u4E00\u8282\u70B9\u6700\u591A\u5C55\u793A\u7684\u5019\u9009\u52A8\u4F5C" },
+          h(TextInput, { value: form.maxInlineCandidatesPerNode, onChange: (value) => setForm({ ...form, maxInlineCandidatesPerNode: value }), ariaLabel: "\u6BCF\u8282\u70B9\u5019\u9009\u5361\u4E0A\u9650" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u53C2\u8C0B\u8BC4\u5BA1\u6279\u6B21\u4E0A\u9650", hint: "\u6BCF\u6279\u4EA4\u7ED9\u53C2\u8C0B\u8BC4\u5BA1\u7684\u5019\u9009\u52A8\u4F5C\u6570\u91CF" },
+          h(TextInput, { value: form.staffReviewBatchMax, onChange: (value) => setForm({ ...form, staffReviewBatchMax: value }), ariaLabel: "\u53C2\u8C0B\u8BC4\u5BA1\u6279\u6B21\u4E0A\u9650" })
+        ),
+        h(ToggleSetting, { label: "\u81EA\u52A8\u6269\u5C55\u63A2\u7D22\u524D\u6CBF", hint: "\u5141\u8BB8\u7CFB\u7EDF\u81EA\u52A8\u6269\u5C55\u5019\u9009\u52A8\u4F5C", checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
+        h(ToggleSetting, { label: "\u5141\u8BB8\u53C2\u8C0B\u4E3A\u76EE\u6807\u8865\u5145\u5019\u9009\u52A8\u4F5C", hint: "\u5141\u8BB8\u53C2\u8C0B\u52A8\u6001\u8865\u5145\u9488\u5BF9\u6027\u52A8\u4F5C", checked: form.staffReviewEnabled, onChange: (value) => setForm({ ...form, staffReviewEnabled: value }) })
       ),
-      h(Check2, { label: "\u5141\u8BB8\u53C2\u8C0B\u4E3A\u76EE\u6807\u8865\u5145\u5019\u9009\u52A8\u4F5C", checked: form.staffReviewEnabled, onChange: (value) => setForm({ ...form, staffReviewEnabled: value }) }),
-      h(Check2, { label: "\u81EA\u52A8\u6269\u5C55\u63A2\u7D22\u524D\u6CBF", checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
+      h(SectionTitle, { text: "\u9884\u7B97" }),
+      h(
+        "div",
+        { className: "v-settings-grid" },
+        h(SettingsGridHeader),
+        h(ToggleSetting, { label: "\u65E0\u9650 Token \u9884\u7B97", hint: "\u9ED8\u8BA4\u5F00\u542F\uFF1B\u5F00\u542F\u540E\u5FFD\u7565\u4E0B\u65B9\u9884\u7B97", checked: form.unlimitedTokens, onChange: (value) => setForm({ ...form, unlimitedTokens: value }) }),
+        h(
+          SettingRow,
+          { label: "Token \u9884\u7B97", hint: "\u5173\u95ED\u65E0\u9650\u65F6\u751F\u6548" },
+          h(TextInput, { value: form.tokenBudget, onChange: (value) => setForm({ ...form, tokenBudget: value }), ariaLabel: "Token \u9884\u7B97" })
+        )
+      ),
+      h(SectionTitle, { text: "\u505C\u6EDE\u6062\u590D" }),
+      h(
+        "div",
+        { className: "v-settings-grid" },
+        h(SettingsGridHeader),
+        h(ToggleSetting, { label: "\u957F\u65F6\u95F4\u65E0\u6D3B\u52A8\u65F6\u81EA\u52A8\u6062\u590D\u68C0\u67E5", hint: "\u9ED8\u8BA4\u5F00\u542F", checked: form.stallRecoveryEnabled, onChange: (value) => setForm({ ...form, stallRecoveryEnabled: value }) }),
+        h(
+          SettingRow,
+          { label: "\u505C\u6B62\u68C0\u67E5\u7B49\u5F85", hint: "\u6BEB\u79D2" },
+          h(TextInput, { value: form.stallIdleWaitMs, onChange: (value) => setForm({ ...form, stallIdleWaitMs: value }), ariaLabel: "\u505C\u6B62\u68C0\u67E5\u7B49\u5F85" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u8FDE\u7EED\u5931\u8D25\u89E6\u53D1\u9608\u503C", hint: "\u8FDE\u7EED\u5931\u8D25\u8FBE\u5230\u8BE5\u6B21\u6570\u89E6\u53D1\u6062\u590D" },
+          h(TextInput, { value: form.stallFailureThreshold, onChange: (value) => setForm({ ...form, stallFailureThreshold: value }), ariaLabel: "\u8FDE\u7EED\u5931\u8D25\u89E6\u53D1\u9608\u503C" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u603B\u6307\u6325\u68C0\u67E5\u8D85\u65F6", hint: "\u6BEB\u79D2" },
+          h(TextInput, { value: form.stallCheckTimeoutMs, onChange: (value) => setForm({ ...form, stallCheckTimeoutMs: value }), ariaLabel: "\u603B\u6307\u6325\u68C0\u67E5\u8D85\u65F6" })
+        )
+      ),
+      h(SectionTitle, { text: "\u5168\u5458\u5927\u4F1A" }),
+      h(
+        "div",
+        { className: "v-settings-grid" },
+        h(SettingsGridHeader),
+        h(ToggleSetting, { label: "\u5141\u8BB8\u5361\u58F3\u65F6\u81EA\u52A8\u53EC\u5F00\u5168\u5458\u5927\u4F1A", hint: "\u9ED8\u8BA4\u5F00\u542F", checked: form.allHandsEnabled, onChange: (value) => setForm({ ...form, allHandsEnabled: value }) }),
+        h(
+          SettingRow,
+          { label: "\u5168\u5458\u4F1A\u6C47\u62A5\u8D85\u65F6", hint: "\u6BEB\u79D2" },
+          h(TextInput, { value: form.allHandsReportTimeoutMs, onChange: (value) => setForm({ ...form, allHandsReportTimeoutMs: value }), ariaLabel: "\u5168\u5458\u4F1A\u6C47\u62A5\u8D85\u65F6" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u53C2\u8C0B\u65B9\u6848\u8D85\u65F6", hint: "\u6BEB\u79D2" },
+          h(TextInput, { value: form.allHandsStaffTimeoutMs, onChange: (value) => setForm({ ...form, allHandsStaffTimeoutMs: value }), ariaLabel: "\u53C2\u8C0B\u65B9\u6848\u8D85\u65F6" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u603B\u6307\u6325\u51B3\u8BAE\u8D85\u65F6", hint: "\u6BEB\u79D2" },
+          h(TextInput, { value: form.allHandsDecisionTimeoutMs, onChange: (value) => setForm({ ...form, allHandsDecisionTimeoutMs: value }), ariaLabel: "\u603B\u6307\u6325\u51B3\u8BAE\u8D85\u65F6" })
+        ),
+        h(
+          SettingRow,
+          { label: "\u5168\u5458\u4F1A\u53C2\u4E0E\u4E0A\u9650", hint: "\u4EBA" },
+          h(TextInput, { value: form.allHandsMaxParticipants, onChange: (value) => setForm({ ...form, allHandsMaxParticipants: value }), ariaLabel: "\u5168\u5458\u4F1A\u53C2\u4E0E\u4E0A\u9650" })
+        )
+      ),
       h(
         "div",
         { className: "v-form-actions" },
-        h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand, autoApproveRisk: num(form.autoApproveRisk, config.exploration.autoApproveRisk), parallelBatchMax: num(form.parallelBatchMax, config.exploration.parallelBatchMax), maxInlineCandidatesPerNode: num(form.maxInlineCandidatesPerNode, config.exploration.maxInlineCandidatesPerNode), staffReviewEnabled: form.staffReviewEnabled, staffReviewBatchMax: num(form.staffReviewBatchMax, config.exploration.staffReviewBatchMax) } } })
+        h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand, autoApproveRisk: num(form.autoApproveRisk, config.exploration.autoApproveRisk), parallelBatchMax: num(form.parallelBatchMax, config.exploration.parallelBatchMax), maxInlineCandidatesPerNode: num(form.maxInlineCandidatesPerNode, config.exploration.maxInlineCandidatesPerNode), staffReviewEnabled: form.staffReviewEnabled, staffReviewBatchMax: num(form.staffReviewBatchMax, config.exploration.staffReviewBatchMax), unlimitedTokens: form.unlimitedTokens, tokenBudget: num(form.tokenBudget, config.exploration.tokenBudget), stallRecoveryEnabled: form.stallRecoveryEnabled, stallIdleWaitMs: num(form.stallIdleWaitMs, config.exploration.stallIdleWaitMs), stallFailureThreshold: num(form.stallFailureThreshold, config.exploration.stallFailureThreshold), stallCheckTimeoutMs: num(form.stallCheckTimeoutMs, config.exploration.stallCheckTimeoutMs), allHandsEnabled: form.allHandsEnabled, allHandsReportTimeoutMs: num(form.allHandsReportTimeoutMs, config.exploration.allHandsReportTimeoutMs), allHandsStaffTimeoutMs: num(form.allHandsStaffTimeoutMs, config.exploration.allHandsStaffTimeoutMs), allHandsDecisionTimeoutMs: num(form.allHandsDecisionTimeoutMs, config.exploration.allHandsDecisionTimeoutMs), allHandsMaxParticipants: num(form.allHandsMaxParticipants, config.exploration.allHandsMaxParticipants) } } })
       )
     );
   }
@@ -9183,10 +9612,10 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const [common, setCommon] = useState(config.prompts.common);
     return h(
       "div",
-      null,
+      { className: "v-role-prompt-page" },
       h("p", { className: "v-muted" }, "\u89D2\u8272\u786C\u7EA6\u675F\u4E0D\u53EF\u8986\u76D6\uFF1B\u8FD9\u91CC\u53EA\u8FFD\u52A0\u6307\u5F15\u3002"),
       h(SectionTitle, { text: "\u901A\u7528\u6307\u5F15\uFF08\u6240\u6709\u89D2\u8272\uFF09" }),
-      h(TextArea, { value: common, onChange: setCommon, placeholder: "\u6240\u6709\u89D2\u8272\u5171\u4EAB\u7684\u5DE5\u4F5C\u8981\u6C42\u548C\u8F93\u51FA\u89C4\u8303", ariaLabel: "common prompt", rows: 4 }),
+      h(TextArea, { value: common, onChange: setCommon, placeholder: "\u6240\u6709\u89D2\u8272\u5171\u4EAB\u7684\u5DE5\u4F5C\u8981\u6C42\u548C\u8F93\u51FA\u89C4\u8303", ariaLabel: "common prompt", rows: 12, className: "v-role-prompt" }),
       ...ROLES.map((role) => h(
         "div",
         { key: role },
@@ -9196,7 +9625,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
           onChange: (value) => setPrompts({ ...prompts, [role]: value }),
           placeholder: `${role} \u8FFD\u52A0\u6307\u5F15`,
           ariaLabel: `${role} prompt`,
-          rows: 4
+          rows: 12,
+          className: "v-role-prompt"
         })
       )),
       h(Button, {
@@ -9638,6 +10068,52 @@ ${node.sublabel}`.toLowerCase().includes(search));
       onClick: () => store.select({ kind, id })
     }, `${KIND_LABEL2[kind]}\uFF1A${target.title}`);
   }
+  function EnvironmentResultCard({ state, store, task }) {
+    const manifest = state.environment;
+    if (manifest === null) return null;
+    const isEnvironmentTask = task.createdBy === "environment" || task.agent.systemRole === "environment" || manifest.taskId === task.id;
+    if (!isEnvironmentTask) return null;
+    const available = manifest.capabilities.filter((capability) => capability.status !== "unavailable").length;
+    const gaps = manifest.gaps.length === 0 ? "\u65E0" : manifest.gaps.map((gap) => gap.capability).join("\u3001");
+    const sandbox = manifest.sandbox === null ? "\u65E0" : `${manifest.sandbox.engine} ${manifest.sandbox.image} (${manifest.sandbox.status})`;
+    const boardEntry = [...state.board].reverse().find((entry) => entry.summary.includes("\u5168\u5C40\u73AF\u5883\u58F0\u660E"));
+    return h(
+      "section",
+      { className: "v-detail-section v-environment-result" },
+      h("h4", null, "\u73AF\u5883\u521D\u59CB\u5316\u7ED3\u679C"),
+      h(
+        "dl",
+        { className: "v-detail-kv" },
+        h("dt", null, "\u6267\u884C\u540E\u7AEF"),
+        h("dd", null, manifest.backend),
+        h("dt", null, "\u6C99\u7BB1"),
+        h("dd", null, sandbox),
+        h("dt", null, "\u80FD\u529B"),
+        h("dd", null, `${available}/${manifest.capabilities.length}`),
+        h("dt", null, "\u7F3A\u53E3"),
+        h("dd", null, gaps),
+        h("dt", null, "\u8BB0\u5FC6 ID"),
+        h("dd", null, manifest.memoryId ?? "\u65E0"),
+        h("dt", null, "\u6E05\u5355\u7248\u672C"),
+        h("dd", null, `v${manifest.version}`)
+      ),
+      h(
+        "div",
+        { className: "v-entity-refs" },
+        h(Button, { label: "\u73AF\u5883\u4E0E\u80FD\u529B", onClick: () => {
+          store.openSettings("environment");
+        } }),
+        h(Button, { label: "\u8BB0\u5FC6", onClick: () => {
+          store.openSettings("memory");
+        } }),
+        boardEntry === void 0 ? h(Button, { label: "\u770B\u677F", onClick: () => {
+          store.openSettings("board");
+        } }) : h(Button, { label: "\u67E5\u770B\u73AF\u5883\u770B\u677F", onClick: () => {
+          store.select({ kind: "board", id: boardEntry.id });
+        } })
+      )
+    );
+  }
   function TaskDetail({ state, store, id }) {
     const task = state.tasks.get(id);
     if (task === void 0) return null;
@@ -9648,6 +10124,19 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h("section", { className: "v-detail-section" }, h("h4", null, "\u76EE\u6807"), h("p", { className: "v-detail-para" }, task.goal || "\u6682\u65E0\u76EE\u6807")),
       h("section", { className: "v-detail-section" }, h("h4", null, "\u9A8C\u6536\u6807\u51C6"), h("p", { className: "v-detail-para" }, task.acceptance || "\u6682\u65E0\u9A8C\u6536\u6807\u51C6")),
       task.blockedReason === null ? null : h("section", { className: "v-detail-section" }, h("h4", null, "\u963B\u585E\u539F\u56E0"), h("p", { className: "v-danger-text" }, task.blockedReason)),
+      task.lastSubmissionSummary === void 0 || task.lastSubmissionSummary.trim().length === 0 ? null : h(
+        "section",
+        { className: "v-detail-section" },
+        h("h4", null, "\u63D0\u4EA4\u6458\u8981"),
+        h("p", { className: "v-detail-para", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, task.lastSubmissionSummary)
+      ),
+      task.lastAcceptanceNote === void 0 || task.lastAcceptanceNote === null || task.lastAcceptanceNote.trim().length === 0 ? null : h(
+        "section",
+        { className: "v-detail-section" },
+        h("h4", null, "QA \u9A8C\u6536\u8BF4\u660E"),
+        h("p", { className: "v-detail-para", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, task.lastAcceptanceNote)
+      ),
+      h(EnvironmentResultCard, { state, store, task }),
       h("section", { className: "v-detail-section" }, h("h4", null, "\u6267\u884C\u8005"), h(
         "p",
         null,
@@ -9675,7 +10164,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
           h("dt", null, "\u521B\u5EFA"),
           h("dd", null, fullTime(task.createdAt)),
           h("dt", null, "\u66F4\u65B0"),
-          h("dd", null, fullTime(task.updatedAt))
+          h("dd", null, fullTime(task.updatedAt)),
+          h("dt", null, "\u5F00\u59CB"),
+          h("dd", null, task.startedAt === null || task.startedAt === void 0 ? "\u5C1A\u672A\u5F00\u59CB" : fullTime(task.startedAt)),
+          h("dt", null, "\u6267\u884C\u65F6\u9650"),
+          h("dd", null, `${task.budget.maxMinutes} \u5206\u949F`)
         )
       ),
       h(
@@ -9686,6 +10179,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
         } }) : null,
         task.status === "ready" && state.capabilities.includes("task.assign") ? h(Button, { label: "\u6D3E\u53D1\u4EFB\u52A1", variant: "primary", onClick: () => {
           void store.dispatchTask(task.id);
+        } }) : null,
+        (task.status === "blocked" || task.status === "failed") && state.capabilities.includes("task.reopen") ? h(Button, { label: "\u91CD\u5F00\u4EFB\u52A1", variant: "primary", onClick: () => {
+          void store.reopenTask(task.id, "human_reopen");
         } }) : null
       )
     );
@@ -10780,6 +11276,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
       return () => window.removeEventListener("keydown", onKey);
     }, [state.settingsOpen, auditOpen]);
     const banner = state.connection === "offline" ? t("connection.offline") : state.connection === "reconnecting" ? t("connection.reconnecting") : null;
+    const recovery = state.runtime.recovery;
+    const bootstrapBanner = state.mission?.status === "bootstrapping" ? "\u73AF\u5883\u521D\u59CB\u5316\uFF1A\u7B2C\u4E00\u4E2A\u4EFB\u52A1\u6B63\u5728\u63A2\u6D4B\u672C\u673A\u3001DSH\u3001Docker \u6C99\u7BB1\u3001\u6280\u80FD\u548C\u5DE5\u5177\u3002\u5B8C\u6210\u540E\u53C2\u8C0B\u624D\u80FD\u5236\u5B9A\u8BA1\u5212\u3002" : null;
+    const recoveryBanner = recovery === void 0 || recovery.marker !== 1 ? null : recovery.phase === "commander_check" || recovery.phase === "commander_answered" ? "\u6062\u590D\u68C0\u67E5\uFF1A\u603B\u6307\u6325\u6B63\u5728\u786E\u8BA4\u662F\u5426\u7ED3\u675F" : recovery.phase === "meeting_pending" ? "\u6062\u590D\u68C0\u67E5\uFF1A\u51C6\u5907\u53EC\u5F00\u5168\u5458\u5927\u4F1A" : recovery.phase === "meeting_reports" ? "\u5168\u5458\u5927\u4F1A\uFF1A\u4E13\u5458\u6C47\u62A5\u5361\u58F3\u70B9" : recovery.phase === "meeting_synthesis" ? "\u5168\u5458\u5927\u4F1A\uFF1A\u53C2\u8C0B\u6B63\u5728\u7EFC\u5408\u65B9\u6848" : recovery.phase === "meeting_decision" ? "\u5168\u5458\u5927\u4F1A\uFF1A\u603B\u6307\u6325\u6B63\u5728\u51B3\u7B56" : recovery.phase === "waiting_human" ? "\u6062\u590D\u5DF2\u6682\u505C\uFF0C\u7B49\u5F85\u4EBA\u7C7B\u786E\u8BA4" : null;
     const appearance = state.settings?.appearance;
     const rootStyle = {
       ...appearance === void 0 ? {} : { "--v-accent": appearance.accent, "--v-accent-2": appearance.accent2 },
@@ -10806,6 +11305,13 @@ ${node.sublabel}`.toLowerCase().includes(search));
           void store.reloadSnapshot();
         } }) : null
       ),
+      recoveryBanner === null ? null : h(
+        "div",
+        { className: "v-banner", "data-kind": "info", role: "status" },
+        h("span", null, recoveryBanner),
+        recovery !== void 0 && recovery.meetingId !== null ? h("span", { className: "v-muted" }, `\u4F1A\u8BAE ${recovery.meetingId}`) : null
+      ),
+      bootstrapBanner === null ? null : h("div", { className: "v-banner", "data-kind": "info", role: "status" }, h("span", null, bootstrapBanner)),
       h(TopBar, {
         state,
         store,
@@ -10822,8 +11328,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         `${state.lastError.code}: ${state.lastError.message}`,
         h("span", { className: "v-spacer" }),
         h(Button, { label: t("common.retry"), variant: "ghost", onClick: () => {
-          store.clearError();
-          void store.reloadSnapshot();
+          void store.retryConnection();
         } }),
         h(Button, { label: "\u2715", variant: "ghost", onClick: () => store.clearError() })
       ),

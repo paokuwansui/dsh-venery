@@ -89,7 +89,6 @@ export function TracePanel({ state, store, t }: TracePanelProps): ReactNode {
 
   const head = h('div', { className: 'v-panel-head' },
     h('div', { className: 'v-panel-title' },
-      h('span', { className: 'v-mod' }, '模块01'),
       h('span', null, t('trace.title')),
       h('span', { className: 'v-chip' }, `${traces.length} 条 · 最近${traceLimit}`)),
     h('div', { className: 'v-filters', role: 'group', 'aria-label': t('trace.all') },

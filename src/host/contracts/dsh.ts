@@ -28,6 +28,8 @@ export interface DshWebRoute {
   kind: 'exact' | 'prefix'
   path: string
   handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  /** DSH WebServer route auth policy. The Venery gateway performs its own authenticated admission. */
+  auth?: 'anonymous' | 'required' | 'deny'
 }
 
 export interface DshWebServer {
@@ -66,7 +68,8 @@ export interface DshToolExecution {
 export interface DshTools {
   register(definition: DshToolDefinition, options?: DshToolRegistrationOptions): Disposer
   restrict(filter: { allow?: readonly string[]; deny?: readonly string[] }): Disposer
-  definitions(scope?: unknown, toolSet?: unknown): ReadonlyArray<{ name: string }>
+  /** Current DSH tool directory. */
+  getAll(scope?: unknown): ReadonlyArray<{ name: string }>
   guard(guard: (execution: Readonly<DshToolExecution>) => string | DshToolGuardDenial | undefined): Disposer
 }
 
@@ -124,6 +127,26 @@ export interface DshAgentErrorPayload {
   readonly agent?: { readonly id?: string }
   readonly error?: unknown
   readonly sessionId?: string
+}
+
+/** DSH skill catalog summary (native redteam skills and Venery skills share this surface). */
+export interface DshSkillSummary {
+  readonly name: string
+  readonly description: string
+  readonly whenToUse?: string
+  readonly invocation: { readonly modelInvocable: boolean; readonly userInvocable: boolean }
+  readonly source?: string
+  readonly provider?: string
+  readonly path?: string
+}
+
+export interface DshSkillDefinition extends DshSkillSummary {
+  readonly content: string
+}
+
+export interface DshSkills {
+  list(options?: { cwd?: string; signal?: AbortSignal }): Promise<readonly DshSkillSummary[]>
+  get(name: string, options?: { cwd?: string; signal?: AbortSignal }): Promise<DshSkillDefinition | undefined>
 }
 
 export interface DshCredentials {

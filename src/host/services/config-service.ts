@@ -51,6 +51,7 @@ export class ConfigService {
             agents: settings.agents,
             security: settings.security,
             exploration: settings.exploration,
+            environment: settings.environment,
             memory: settings.memory,
             report: settings.report,
             appearance: settings.appearance,
@@ -98,6 +99,7 @@ export class ConfigService {
           agents: ctx.payload.agents,
           security: ctx.payload.security,
           exploration: ctx.payload.exploration,
+          environment: ctx.payload.environment,
           memory: ctx.payload.memory,
           report: ctx.payload.report,
           agentDefaults: ctx.payload.agentDefaults,
@@ -129,6 +131,7 @@ export class ConfigService {
           if (ctx.payload.agents !== undefined) current.agents = asAgents(ctx.payload.agents, current.agents)
           if (ctx.payload.security !== undefined) current.security = { ...current.security, ...asSecurity(ctx.payload.security) }
           if (ctx.payload.exploration !== undefined) current.exploration = { ...current.exploration, ...asExploration(ctx.payload.exploration) }
+          if (ctx.payload.environment !== undefined) current.environment = { ...current.environment, ...asEnvironment(ctx.payload.environment) }
           if (ctx.payload.memory !== undefined) current.memory = { ...current.memory, ...asMemory(ctx.payload.memory) }
           if (ctx.payload.report !== undefined) current.report = { ...current.report, ...asReport(ctx.payload.report) }
           if (ctx.payload.agentDefaults !== undefined) current.agentDefaults = { ...current.agentDefaults, ...asAgentDefaults(ctx.payload.agentDefaults) }
@@ -283,6 +286,7 @@ function asOperator(input: Record<string, unknown>): import('../contracts/config
     authorizationNote: stringOr(input.authorizationNote, '').slice(0, 4000),
     defaultScope: stringOr(input.defaultScope, '').slice(0, 2000),
     confirmDestructive: boolOr(input.confirmDestructive, true),
+    autoAuthorizeAll: boolOr(input.autoAuthorizeAll, true),
   }
 }
 
@@ -335,6 +339,28 @@ function asExploration(input: Record<string, unknown>): Partial<import('../contr
   if (input.maxInlineCandidatesPerNode !== undefined) output.maxInlineCandidatesPerNode = Math.round(numberOr(input.maxInlineCandidatesPerNode, 5, 1, 20))
   if (input.staffReviewEnabled !== undefined) output.staffReviewEnabled = boolOr(input.staffReviewEnabled, true)
   if (input.staffReviewBatchMax !== undefined) output.staffReviewBatchMax = Math.round(numberOr(input.staffReviewBatchMax, 4, 1, 12))
+  if (input.unlimitedTokens !== undefined) output.unlimitedTokens = boolOr(input.unlimitedTokens, true)
+  if (input.tokenBudget !== undefined) output.tokenBudget = Math.round(numberOr(input.tokenBudget, 5_000_000, 1_000_000, 1_000_000_000))
+  if (input.stallRecoveryEnabled !== undefined) output.stallRecoveryEnabled = boolOr(input.stallRecoveryEnabled, true)
+  if (input.stallIdleWaitMs !== undefined) output.stallIdleWaitMs = Math.round(numberOr(input.stallIdleWaitMs, 60_000, 5_000, 3_600_000))
+  if (input.stallFailureThreshold !== undefined) output.stallFailureThreshold = Math.round(numberOr(input.stallFailureThreshold, 5, 2, 50))
+  if (input.stallCheckTimeoutMs !== undefined) output.stallCheckTimeoutMs = Math.round(numberOr(input.stallCheckTimeoutMs, 300_000, 30_000, 3_600_000))
+  if (input.allHandsEnabled !== undefined) output.allHandsEnabled = boolOr(input.allHandsEnabled, true)
+  if (input.allHandsReportTimeoutMs !== undefined) output.allHandsReportTimeoutMs = Math.round(numberOr(input.allHandsReportTimeoutMs, 120_000, 30_000, 1_800_000))
+  if (input.allHandsStaffTimeoutMs !== undefined) output.allHandsStaffTimeoutMs = Math.round(numberOr(input.allHandsStaffTimeoutMs, 180_000, 30_000, 1_800_000))
+  if (input.allHandsDecisionTimeoutMs !== undefined) output.allHandsDecisionTimeoutMs = Math.round(numberOr(input.allHandsDecisionTimeoutMs, 300_000, 30_000, 1_800_000))
+  if (input.allHandsMaxParticipants !== undefined) output.allHandsMaxParticipants = Math.round(numberOr(input.allHandsMaxParticipants, 12, 4, 32))
+  return output
+}
+
+function asEnvironment(input: Record<string, unknown>): Partial<import('../contracts/config.js').EnvironmentSettings> {
+  const output: Partial<import('../contracts/config.js').EnvironmentSettings> = {}
+  if (input.allowToolInstall !== undefined) output.allowToolInstall = boolOr(input.allowToolInstall, true)
+  if (input.allowToolAuthoring !== undefined) output.allowToolAuthoring = boolOr(input.allowToolAuthoring, true)
+  if (input.allowHostInstall !== undefined) output.allowHostInstall = boolOr(input.allowHostInstall, false)
+  if (input.executionBackend === 'auto' || input.executionBackend === 'host' || input.executionBackend === 'docker') output.executionBackend = input.executionBackend
+  if (input.dockerImage !== undefined) output.dockerImage = String(input.dockerImage).trim().slice(0, 240) || 'kalilinux/kali-rolling'
+  if (input.dockerNetwork !== undefined) output.dockerNetwork = String(input.dockerNetwork).trim().slice(0, 80) || 'bridge'
   return output
 }
 

@@ -12,6 +12,8 @@ import {
   assertTaskOwner,
   assertTaskStatus,
   dependenciesSatisfied,
+  isEnvironmentBootstrapTask,
+  isEnvironmentSpecialist,
   requireAgent,
   requireMission,
   requireTask,
@@ -92,6 +94,7 @@ export class TaskService {
         const state = this.env.store.state
         const mission = requireMission(state)
         if (mission.status === 'done') throw conflict('Mission 已结束，不能创建 Task')
+        if (mission.status === 'bootstrapping') throw conflict('环境初始化尚未完成，不能创建目标任务')
         if (ctx.payload.missionId !== undefined && ctx.payload.missionId !== mission.id) throw conflict('Task 的 missionId 与当前 Mission 不一致')
         this.assertDependencies(state, ctx.payload.dependsOn)
         for (const assetId of ctx.payload.assetIds) {
@@ -234,7 +237,9 @@ export class TaskService {
         if (original.status !== 'ready' && original.status !== 'approved') {
           throw conflict(`Task 当前为 ${original.status}，只有 ready/approved 可以领取`, { allowed: ['ready', 'approved'] })
         }
-        if (state.mission?.status !== 'running') throw conflict('Mission 尚未运行：请先批准计划')
+        if (state.mission?.status !== 'running') {
+          if (state.mission?.status !== 'bootstrapping' || !isEnvironmentBootstrapTask(state, original)) throw conflict('Mission 尚未运行：请先完成环境初始化并批准计划')
+        }
         if (original.owner !== null) throw conflict('Task 已有 owner', { owner: original.owner })
         this.assertConcurrency()
         const events: UnsequencedEvent[] = []
@@ -249,6 +254,9 @@ export class TaskService {
           agent = requireAgent(state, ctx.payload.agentId)
           if (agent.status !== 'idle' || agent.currentTaskId !== null) throw conflict('指定的 Agent 不空闲')
           if (agent.core) throw conflict('核心席位不能执行 Task')
+          if (!isEnvironmentBootstrapTask(state, original) && isEnvironmentSpecialist(agent)) {
+            throw conflict('环境专员只能执行环境初始化任务及其返工，不能执行普通目标任务')
+          }
         } else {
           const free = this.pickIdleSpecialist(task)
           if (free !== undefined) {
@@ -511,8 +519,10 @@ export class TaskService {
   }
 
   private pickIdleSpecialist(task: Task): Agent | undefined {
+    const environmentTask = isEnvironmentBootstrapTask(this.env.store.state, task)
     const candidates = [...this.env.store.state.agents.values()]
-      .filter((agent) => !agent.core && agent.status === 'idle' && agent.currentTaskId === null && agentSupportsRole(agent, task.role))
+      .filter((agent) => !agent.core && agent.status === 'idle' && agent.currentTaskId === null && agentSupportsRole(agent, task.role)
+        && (environmentTask ? isEnvironmentSpecialist(agent) : !isEnvironmentSpecialist(agent)))
       .sort((a, b) => {
         const aMatch = a.skills.includes(task.role) ? 1 : 0
         const bMatch = b.skills.includes(task.role) ? 1 : 0
@@ -593,6 +603,7 @@ export class TaskService {
       skills: [...new Set([task.role, ...spec.skills])],
       mcp: [...spec.mcp],
       prompt: spec.prompt,
+      ...(spec.systemRole === undefined ? {} : { systemRole: spec.systemRole }),
       currentTaskId: null,
       lastTaskId: null,
       core: false,
@@ -624,7 +635,8 @@ export class TaskService {
     void now
     const state = this.env.store.state
     const mission = state.mission
-    if (mission === null || mission.status !== 'running') return []
+    if (mission === null) return []
+    if (mission.status !== 'running' && !(mission.status === 'bootstrapping' && isEnvironmentBootstrapTask(state, task))) return []
     if (task.status !== 'approved') return []
     if (!dependenciesSatisfied(state, task)) return []
     return [{ type: 'task.ready', payload: { taskId: task.id }, actor }]

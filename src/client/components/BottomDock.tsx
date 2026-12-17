@@ -35,7 +35,6 @@ export function BottomDock({ state, store, t, height }: DockProps): ReactNode {
     style: collapsible ? undefined : (height === undefined ? undefined : { height: `${height}px` }),
   },
     h('div', { className: 'v-dock-head' },
-      h('span', { className: 'v-mod' }, '模块04'),
       h('div', { className: 'v-tabs', role: 'tablist' },
         (['chat', 'tasks', 'team'] as const).map((tab) => h('button', {
           key: tab,
@@ -162,6 +161,7 @@ function TaskPanel({ state, store, t }: DockProps): ReactNode {
       h('span', { className: 'v-chip' }, `${t('status.blocked')} ${progress.blocked}`),
       state.capabilities.includes('task.approve') ? null : h('span', { className: 'v-chip', title: '人类不能替代总指挥/QA：请在对话中让总指挥批准/派发，QA 自动验收' }, '生命周期由总指挥/QA 执行'),
       state.mission?.status === 'planning' ? h('span', { className: 'v-chip', title: '计划需要批准后 Mission 才会进入 running' }, '计划待批准') : null,
+      state.mission?.status === 'bootstrapping' ? h('span', { className: 'v-chip', title: '第一个 Task 正在探测本机、DSH、Docker 与技能工具；通过后才能写计划' }, '环境初始化中') : null,
       h('span', { className: 'v-spacer' }),
       state.mission?.status === 'planning'
         ? h(Button, {
@@ -343,7 +343,16 @@ function TeamPanel({ state, store, t }: DockProps): ReactNode {
         label: '暂停团队',
         variant: 'danger',
         onClick: () => { void store.pauseTeam() },
-        state: { visible: true, enabled: state.runtime.status !== 'paused' && running > 0, loading: state.pending.has('runtime.pause'), disabledReason: state.runtime.status === 'paused' ? t('reason.paused') : running === 0 ? t('reason.notRunning') : null },
+        state: {
+          visible: true,
+          enabled: (state.mission?.status === 'running' || state.mission?.status === 'bootstrapping') && state.runtime.status !== 'paused' && state.runtime.status !== 'deadline',
+          loading: state.pending.has('runtime.pause'),
+          disabledReason: state.runtime.status === 'paused'
+            ? t('reason.paused')
+            : state.runtime.status === 'deadline'
+              ? t('reason.deadline')
+              : state.mission?.status !== 'running' ? t('reason.notRunning') : null,
+        },
       })),
     h('div', { className: 'v-team' },
       agents.map((agent) => h(MemberCard, { key: agent.id, state, store, t, agent })),

@@ -29,7 +29,7 @@ import { SseClient } from '../sse-client.js'
 export type ConnectionState = 'loading' | 'ready' | 'empty' | 'offline' | 'reconnecting' | 'error'
 export type ViewMode = 'assets' | 'exploration'
 export type DockTab = 'chat' | 'tasks' | 'team'
-export type SettingsTab = 'operator' | 'custom' | 'models' | 'roles' | 'prompts' | 'agents' | 'capability' | 'wechat' | 'security' | 'exploration' | 'memory' | 'report' | 'skills' | 'mcp' | 'automation' | 'board' | 'appearance'
+export type SettingsTab = 'operator' | 'custom' | 'models' | 'roles' | 'prompts' | 'agents' | 'capability' | 'wechat' | 'security' | 'exploration' | 'environment' | 'memory' | 'report' | 'skills' | 'mcp' | 'automation' | 'board' | 'appearance'
 
 export interface ViewFilters {
   traceKind: 'all' | 'decision' | 'execution' | 'discovery' | 'qa' | 'exception'
@@ -80,6 +80,7 @@ export interface ConfigView {
     authorizationNote: string
     defaultScope: string
     confirmDestructive: boolean
+    autoAuthorizeAll: boolean
   }
   agents: {
     maxConcurrentSpecialists: number
@@ -100,7 +101,8 @@ export interface ConfigView {
     allowSudoListing: boolean
     extraExecutables: Record<string, string[]>
   }
-  exploration: { frontierLimit: number; autoExpand: boolean; riskCeiling: number; autoApproveRisk: number; parallelBatchMax: number; maxInlineCandidatesPerNode: number; staffReviewEnabled: boolean; staffReviewBatchMax: number }
+  environment: { allowToolInstall: boolean; allowToolAuthoring: boolean; allowHostInstall: boolean; executionBackend: 'auto' | 'host' | 'docker'; dockerImage: string; dockerNetwork: string }
+  exploration: { frontierLimit: number; autoExpand: boolean; riskCeiling: number; autoApproveRisk: number; parallelBatchMax: number; maxInlineCandidatesPerNode: number; staffReviewEnabled: boolean; staffReviewBatchMax: number; unlimitedTokens: boolean; tokenBudget: number; stallRecoveryEnabled: boolean; stallIdleWaitMs: number; stallFailureThreshold: number; stallCheckTimeoutMs: number; allHandsEnabled: boolean; allHandsReportTimeoutMs: number; allHandsStaffTimeoutMs: number; allHandsDecisionTimeoutMs: number; allHandsMaxParticipants: number }
   memory: { maxEntries: number; maxChars: number }
   report: { titlePrefix: string; footer: string; language: 'zh' | 'en'; includeEvidence: boolean }
   appearance: {
@@ -140,6 +142,7 @@ export interface UiState {
   commands: Map<string, CommandSummaryView>
   memories: Memory[]
   exploration: Exploration | null
+  environment: import('../../shared/environment.js').EnvironmentManifest | null
   meetings: MeetingView[]
   counts: { assets: number; edges: number; findings: number; commands: number; tasks: number; agents: number }
   capabilities: Capability[]
@@ -194,6 +197,7 @@ export function createEmptyUiState(): UiState {
     commands: new Map(),
     memories: [],
     exploration: null,
+    environment: null,
     meetings: [],
     counts: { assets: 0, edges: 0, findings: 0, commands: 0, tasks: 0, agents: 0 },
     capabilities: [],
@@ -346,6 +350,17 @@ export class UiStore {
     }
   }
 
+  async retryConnection(): Promise<void> {
+    this.clearError()
+    if (this.state.projectId === null) {
+      this.initStarted = false
+      await this.init()
+      return
+    }
+    await this.reloadSnapshot()
+    await this.loadConfig()
+  }
+
   async reloadSnapshot(): Promise<void> {
     if (this.state.projectId === null || this.resyncing) return
     const projectId = this.state.projectId
@@ -384,6 +399,7 @@ export class UiStore {
       commands: new Map((snapshot.commands ?? []).map((command) => [command.id, command])),
       memories: snapshot.memories,
       exploration: snapshot.exploration,
+      environment: snapshot.environment,
       meetings: snapshot.meetings,
       counts: snapshot.counts,
       capabilities: snapshot.capabilities,
@@ -628,6 +644,10 @@ export class UiStore {
       this.toast('info', '资产已删除')
       if (this.state.selected?.kind === 'asset' && this.state.selected.id === nodeId) this.set({ selected: null })
     }
+  }
+
+  async refreshEnvironment(): Promise<void> {
+    void this.run('environment.probe', {})
   }
 
   async explorationNext(): Promise<void> {

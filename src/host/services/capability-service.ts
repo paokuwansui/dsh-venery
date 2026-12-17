@@ -2,16 +2,16 @@
 import type { ServiceEnv } from './types.js'
 import { arr, bool, int, obj, str, stringArray } from '../validation/v.js'
 import { scanSkills } from '../skills/skill-catalog.js'
-import type { CapabilityRoleKey, SkillScanResult } from '../../shared/capability-types.js'
+import type { CapabilityRoleKey, SkillScanResult, SkillSummary } from '../../shared/capability-types.js'
 import { CAPABILITY_ROLE_KEYS, defaultCapabilitySettings, DEFAULT_EXCLUDED_DIRS, type SkillDirectorySetting } from '../../shared/capability-types.js'
 import { validation, VeneryError } from '../contracts/errors.js'
 import { resolveModelRoute } from '../agent/model-routing.js'
 import { extractAssistantText, extractUsage } from '../agent/adapter.js'
 import { defaultPromptSettings } from './config-service.js'
-import type { DshAgentHandle, DshAgents, DshContext, DshSessionEvent, DshSessionLike } from '../contracts/dsh.js'
+import type { DshAgentHandle, DshAgents, DshContext, DshSessionEvent, DshSessionLike, DshSkillSummary, DshSkills } from '../contracts/dsh.js'
 import { readFile } from 'node:fs/promises'
 import { applyMcpRegistry } from '../skills/mcp-registry.js'
-import { SPECIALIST_ROLES } from '../../shared/specialist-roles.js'
+import { defaultRoleSkills, DEFAULT_ROLE_SKILLS, SPECIALIST_ROLES } from '../../shared/specialist-roles.js'
 
 const DirectorySchema = obj({
   path: str({ min: 1, max: 1024 }),
@@ -65,9 +65,65 @@ export class CapabilityService {
     if (!force && this.cache !== null && this.cache.key === key && Date.now() - this.cache.at < 30_000) {
       return { ...this.cache.result, diagnostics: { ...this.cache.result.diagnostics, cacheHit: true } }
     }
-    const result = await scanSkills(directories, { maxFileBytes, maxSkills: Math.min(128, maxSkills), maxDirectories: 2000 })
+    const base = await scanSkills(directories, { maxFileBytes, maxSkills: Math.min(128, maxSkills), maxDirectories: 2000 })
+    const result = await this.withDshSkills(base, Math.min(128, maxSkills))
     this.cache = { at: Date.now(), key, result }
     return result
+  }
+
+  /** Merge DSH-native skills (recon-pipeline, active-scan, fofa-recon, ...) into the UI/config catalog. */
+  private async withDshSkills(base: SkillScanResult, maxSkills: number): Promise<SkillScanResult> {
+    const dsh = this.env.ctx?.get('skills') as DshSkills | undefined
+    if (dsh === undefined) return base
+    let native: readonly DshSkillSummary[]
+    try {
+      native = await dsh.list()
+    } catch {
+      return base
+    }
+    const rolesBySkill = new Map<string, string[]>()
+    for (const [role, names] of Object.entries(DEFAULT_ROLE_SKILLS)) {
+      for (const name of names) {
+        const list = rolesBySkill.get(name)
+        if (list === undefined) rolesBySkill.set(name, [role])
+        else list.push(role)
+      }
+    }
+    const byName = new Map(base.skills.map((skill) => [skill.name, skill]))
+    const now = this.env.clock.now()
+    for (const row of native) {
+      if (!row.invocation.modelInvocable || byName.has(row.name)) continue
+      const path = row.path ?? ''
+      const skill: SkillSummary = {
+        name: row.name,
+        description: row.description,
+        whenToUse: row.whenToUse ?? '',
+        modelInvocable: row.invocation.modelInvocable,
+        userInvocable: row.invocation.userInvocable,
+        source: row.source ?? 'custom',
+        path,
+        root: path.replace(/[/\\][^/\\]+$/, ''),
+        bytes: 0,
+        updatedAt: now,
+        status: 'ready',
+        routing: {
+          roles: rolesBySkill.get(row.name) ?? [],
+          actions: [],
+          assetKinds: [],
+          keywords: [],
+          priority: 50,
+          preload: false,
+        },
+      }
+      byName.set(row.name, skill)
+    }
+    const skills = [...byName.values()].slice(0, maxSkills)
+    return {
+      ...base,
+      skills,
+      complete: base.complete && skills.length === byName.size,
+      truncated: base.truncated || skills.length < byName.size,
+    }
   }
 
   register(): void {
@@ -85,7 +141,15 @@ export class CapabilityService {
         const scan = await this.scan(false)
         const skill = scan.skills.find((row) => row.name === ctx.payload.name)
         if (skill === undefined) throw validation(`技能不存在：${ctx.payload.name}`)
-        const content = await readFile(skill.path, 'utf8')
+        let content: string | undefined
+        if (skill.path.length > 0) {
+          try { content = await readFile(skill.path, 'utf8') } catch { /* DSH-native skill may only be exposed through the skill service */ }
+        }
+        if (content === undefined) {
+          const dsh = this.env.ctx?.get('skills') as DshSkills | undefined
+          content = (await dsh?.get(skill.name))?.content
+        }
+        if (content === undefined) throw validation(`技能正文不可读：${ctx.payload.name}`)
         return { data: { name: skill.name, content: content.slice(0, 256 * 1024), path: skill.path }, events: [], suppressTrace: true }
       },
     })
@@ -144,7 +208,9 @@ export class CapabilityService {
           key, label: roleLabel(key),
           summary: ROLE_SUMMARY[key] ?? '',
           allowedFocus: ROLE_FOCUS[key] ?? [],
-          currentSkills: capability.skills.assignments[key] ?? [],
+          currentSkills: (capability.skills.assignments[key]?.length ?? 0) > 0
+            ? capability.skills.assignments[key] ?? []
+            : [...defaultRoleSkills(key)],
           currentMcp: capability.mcp.assignments[key] ?? [],
         }))
         const promptSource = ctx.payload.systemPrompt.trim().length > 0 && ctx.payload.userPrompt.trim().length > 0
@@ -182,9 +248,9 @@ export class CapabilityService {
                 const systemPrompt = agentCtx.get('systemPrompt') as { section(section: { name: string; order: number; text: string }): unknown } | undefined
                 systemPrompt?.section({ name: 'venery-ai-capability', order: 4902, text: render(prompts.system) })
               } catch (error) { throw new VeneryError('INTERNAL', `AI 配置提示词注入失败：${(error as Error).message}`) }
-              const tools = agentCtx.get('tools') as { definitions(): ReadonlyArray<{ name: string }>; restrict(filter: { deny: string[] }): unknown; guard(guard: () => string | undefined): unknown } | undefined
+              const tools = agentCtx.get('tools') as { getAll(): ReadonlyArray<{ name: string }>; restrict(filter: { deny: string[] }): unknown; guard(guard: () => string | undefined): unknown } | undefined
               if (tools === undefined) throw new VeneryError('INTERNAL', 'AI 配置工具隔离失败：tools 服务不可用')
-              const deny = tools.definitions().map((definition) => definition.name)
+              const deny = tools.getAll().map((definition) => definition.name)
               if (deny.length > 0) tools.restrict({ deny })
               tools.guard(() => 'AI 配置 Agent 禁止调用任何工具，只输出 JSON')
             },

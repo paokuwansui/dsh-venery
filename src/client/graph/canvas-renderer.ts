@@ -8,7 +8,7 @@
 
 import type { Asset, AssetEdge, Exploration } from '../../shared/entities.js'
 import { ForceLayout, type ForcePoint } from './force-layout.js'
-import { explorationLayout, type Point } from './layout.js'
+import { EXPLORATION_COLUMN_WIDTH, explorationLayout, type Point } from './layout.js'
 import { ASSET_ICON, ASSET_KIND_COLOR, EXPLORATION_STATUS_COLOR, assetKindLabel, explorationStatusLabel } from '../labels.js'
 import { GRAPH_PALETTE } from '../theme.js'
 
@@ -138,9 +138,10 @@ export class GraphCanvas {
   private assetIncoming = new Map<string, string[]>()
   private assetOutgoing = new Map<string, string[]>()
   private explorationNodes: ExplorationNodeView[] = []
-  private explorationEdges: Array<{ from: string; to: string; id: string; status: string; label: string; best: boolean }> = []
+  private explorationEdges: Array<{ from: string; to: string; id: string; status: string; label: string; best: boolean; action: string }> = []
   private explorationPositions = new Map<string, Point>()
   private candidatePositions = new Map<string, Point>()
+  private explorationDepths = new Map<string, number>()
   private minimapHit: {
     x: number; y: number; w: number; h: number; minX: number; minY: number
     mapScale: number; offsetX: number; offsetY: number
@@ -314,6 +315,7 @@ export class GraphCanvas {
     const layout = explorationLayout(exploration, this.explorationPositions)
     this.explorationPositions = layout.positions
     this.candidatePositions = layout.candidatePositions
+    this.explorationDepths = layout.depths
     const search = this.data.search.trim().toLowerCase()
     const bestPath = new Set(exploration.bestPath)
     this.explorationNodes = exploration.nodes
@@ -331,7 +333,7 @@ export class GraphCanvas {
           height: 84,
           candidate: false,
           status: node.status,
-          depth: Math.max(0, Math.round((point.x + 320) / 540)),
+          depth: this.explorationDepths.get(node.id) ?? Math.max(0, Math.round((point.x + 320) / EXPLORATION_COLUMN_WIDTH)),
           utility: 0,
           risk: 0,
           cost: 0,
@@ -373,7 +375,7 @@ export class GraphCanvas {
         height: 92,
         candidate: true,
         status: edge.status,
-        depth: Math.max(0, Math.round((point.x + 320) / 540)),
+        depth: this.explorationDepths.get(edge.id) ?? Math.max(0, Math.round((point.x + 320) / EXPLORATION_COLUMN_WIDTH)),
         utility: edge.utility,
         risk: edge.risk,
         cost: edge.cost,
@@ -395,6 +397,7 @@ export class GraphCanvas {
         status: edge.status,
         label: edge.label,
         best: bestPath.has(edge.id),
+        action: edge.action,
       }))
     this.emitStats()
   }
@@ -978,7 +981,7 @@ export class GraphCanvas {
     const maxY = Math.max(...ys) + 70
     // Depth rails: the search frontier reads left-to-right like a holographic lattice.
     for (const depth of depths) {
-      const x = depth * 540 - 320
+      const x = depth * EXPLORATION_COLUMN_WIDTH - 320
       context.save()
       context.strokeStyle = 'rgba(56,189,248,0.16)'
       context.lineWidth = 1 / Math.max(this.scale, 0.4)
@@ -991,7 +994,7 @@ export class GraphCanvas {
       context.fillStyle = 'rgba(125,211,252,0.7)'
       context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace'
       context.textAlign = 'center'
-      context.fillText(`层${depth}`, x, minY + 12)
+      context.fillText(`层${Number.isInteger(depth) ? depth : depth.toFixed(1)}`, x, minY + 12)
       context.restore()
     }
     const phase = performance.now()
@@ -1047,6 +1050,25 @@ export class GraphCanvas {
           context.arc(px, py, 2 / Math.max(this.scale, 0.4), 0, Math.PI * 2)
           context.fill()
         }
+      }
+      if (edge.action === 'produce' && !dim) {
+        const midX = (startX + endX) / 2
+        const midY = (startY + endY) / 2
+        const fontSize = 10 / Math.max(this.scale, 0.7)
+        context.font = `${fontSize}px "Fira Code", "JetBrains Mono", ui-monospace, monospace`
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        const metrics = context.measureText(edge.label.length > 0 ? edge.label : '产出')
+        const padding = 5 / Math.max(this.scale, 0.7)
+        context.fillStyle = 'rgba(3, 10, 18, 0.92)'
+        context.strokeStyle = hexToRgba(NEON.cyan, 0.35)
+        context.lineWidth = 1 / Math.max(this.scale, 0.6)
+        context.beginPath()
+        context.roundRect(midX - metrics.width / 2 - padding, midY - fontSize / 2 - padding / 2, metrics.width + padding * 2, fontSize + padding, 4 / Math.max(this.scale, 0.6))
+        context.fill()
+        context.stroke()
+        context.fillStyle = hexToRgba(NEON.cyan, 0.95)
+        context.fillText(edge.label.length > 0 ? edge.label : '产出', midX, midY)
       }
       context.restore()
     }

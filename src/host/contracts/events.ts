@@ -114,8 +114,10 @@ export interface EventPayloads {
   'trace.recorded': { trace: Trace }
   'meeting.opened': { meeting: Meeting }
   'meeting.briefed': { meetingId: string; brief: MeetingBrief }
+  'meeting.phase': { meetingId: string; phase: NonNullable<import('../../shared/entities.js').Meeting['phase']> }
   'meeting.closed': { meetingId: string; decision: string; closedAt: EpochMs }
   'exploration.updated': { exploration: Exploration }
+  'environment.updated': { environment: import('../../shared/environment.js').EnvironmentManifest }
   'exploration.patched': { patch: import('../../shared/entities.js').ExplorationPatch; baseVersion?: number }
   'exploration.budgeted': { commands: number; tokens: number; steps: number }
   'automation.task_created': {
@@ -128,6 +130,7 @@ export interface EventPayloads {
     firedAt: EpochMs
   }
   'runtime.paused': { reason: string; pausedAt: EpochMs }
+  'runtime.recovery': { recovery: import('../../shared/entities.js').RecoveryState }
   'runtime.resumed': { resumedAt: EpochMs }
   'runtime.deadline_set': { deadline: EpochMs | null }
   'timer.due': { timerId: TimerId; kind: string; entityId: string; dueAt: EpochMs }

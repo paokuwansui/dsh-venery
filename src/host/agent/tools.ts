@@ -21,6 +21,7 @@ export interface ToolDeps {
   specialistRole?: string
   skillRuntime?: import('../skills/skill-router.js').RunSkillRuntime
   api: RoleApi
+  allowedTools?: string[]
   toolTimeoutMs?: number
 }
 
@@ -82,6 +83,50 @@ const KINDS = ['root', 'domain', 'ip', 'cidr', 'service', 'url', 'endpoint', 'te
 const BOARD_KINDS = ['plan', 'decision', 'finding', 'fact', 'technique', 'blocker', 'handoff', 'question', 'answer', 'meeting', 'note']
 
 const SPECS: ToolSpec[] = [
+  {
+    name: 'venery_environment_get',
+    description: '读取当前 Mission 的全局环境清单（执行后端、沙箱、工具、技能、能力、安装策略）。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    run: async (api) => api.environmentGet(),
+  },
+  {
+    name: 'venery_environment_probe',
+    description: '重新探测本机/DSH/Docker/技能/工具，并更新全局环境清单。环境初始化任务应首先调用。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    run: async (api) => api.environmentProbe(),
+  },
+  {
+    name: 'venery_environment_prepare',
+    description: '在 Docker 后端准备任务沙箱：检查/拉取基础镜像并创建 Mission 容器，工具安装只在沙箱内发生。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    run: async (api) => api.environmentPrepare(),
+  },
+  {
+    name: 'venery_tool_register',
+    description: '登记可复用的已安装/生成工具（复杂 Python 工具必须登记；一次性小脚本不需要），写入全局环境清单。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        name: str('工具名'), kind: { type: 'string', enum: ['installed', 'generated'], description: 'installed 或 generated' },
+        capabilityIds: strArray('满足的能力 ID'), path: str('工具路径'), version: str('版本'), notes: str('来源、测试与用法'),
+      },
+      required: ['name', 'kind'],
+    },
+    run: async (api, args) => api.toolRegister({
+      name: requireString(args, 'name'),
+      kind: requireString(args, 'kind') as 'installed' | 'generated',
+      capabilityIds: stringList(args, 'capabilityIds'),
+      path: optionalString(args, 'path') ?? '',
+      version: optionalString(args, 'version') ?? '',
+      notes: optionalString(args, 'notes') ?? '',
+    }),
+  },
+  {
+    name: 'venery_environment_declare',
+    description: '把当前环境清单写入全局声明和记忆，供其他 Agent 读取。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    run: async (api) => api.environmentDeclare(),
+  },
   {
     name: 'venery_task_context',
     description: '读取当前 Task、验收标准、已有证据、相关看板/轨迹/记忆与 scope。执行前先调用。',
@@ -268,7 +313,7 @@ const SPECS: ToolSpec[] = [
   },
   {
     name: 'venery_task_block',
-    description: '阻塞当前 Task 并说明原因（授权失败、越界、工具缺失、证据不可得等）。',
+    description: '阻塞当前 Task 并说明原因（越界、工具缺失、服务端拒绝、证据不可得等）；不要以等待授权为理由。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: { reason: str('阻塞原因') }, required: ['reason'],
@@ -441,6 +486,46 @@ const SPECS: ToolSpec[] = [
     },
   },
   {
+    name: 'venery_meeting_report',
+    description: '向当前恢复会议提交本阶段汇报（专员报告卡壳点；参谋提交解决方案）。只用于全员大会。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        meetingId: str('会议 ID'),
+        stage: { type: 'string', enum: ['report', 'solution'], description: 'report=专员报告，solution=参谋方案' },
+        text: str('汇报/方案正文'),
+        taskId: optionalStr('关联 Task ID，可省略'),
+      },
+      required: ['meetingId', 'stage', 'text'],
+    },
+    run: async (api, args) => api.meetingReport({
+      meetingId: requireString(args, 'meetingId'),
+      stage: requireString(args, 'stage') === 'solution' ? 'solution' : 'report',
+      text: requireString(args, 'text'),
+      ...(optionalString(args, 'taskId') === undefined ? {} : { taskId: optionalString(args, 'taskId') as string }),
+    }),
+  },
+  {
+    name: 'venery_recovery_answer',
+    description: '回复系统的“是否已结束”检查（仅总指挥）。目标未达成或仍有未验收 Task 时不能回答 finished。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        decision: { type: 'string', enum: ['finished', 'not_finished', 'waiting_human'] },
+        summary: str('检查结论和卡壳点/下一步'),
+        allHandsRequested: { type: 'boolean', description: '是否召开全员大会' },
+        stuckPoints: strArray('卡壳点'),
+      },
+      required: ['decision', 'summary'],
+    },
+    run: async (api, args) => commander(api).recoveryAnswer({
+      decision: requireString(args, 'decision') as 'finished' | 'not_finished' | 'waiting_human',
+      summary: requireString(args, 'summary'),
+      allHandsRequested: args['allHandsRequested'] === true,
+      stuckPoints: stringList(args, 'stuckPoints'),
+    }),
+  },
+  {
     name: 'venery_plan_get',
     description: '读取当前 Mission 的待批准计划、阶段、Task、依赖、假设与风险。仅用于展示和审查。',
     parameters: { type: 'object', additionalProperties: false, properties: { planId: optionalStr('计划 ID，可省略') } },
@@ -558,6 +643,15 @@ const SPECS: ToolSpec[] = [
     }),
   },
   {
+    name: 'venery_task_reopen',
+    description: '重开 blocked/failed Task（仅总指挥）。只用于暂时性失败（模型/工具/超时/依赖解除）或已恢复的前置条件；因证据不足/QA 否定而失败的 Task 必须提供新证据计划后才能重开。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: { taskId: str('Task ID'), reason: str('重开原因') }, required: ['taskId', 'reason'],
+    },
+    run: async (api, args) => commander(api).taskReopen({ taskId: requireString(args, 'taskId'), reason: requireString(args, 'reason') }),
+  },
+  {
     name: 'venery_meeting_request',
     description: '召开会议（仅总指挥/人类）。会议自动生成三角色 brief，必须关闭。',
     parameters: {
@@ -640,29 +734,31 @@ const SPECS: ToolSpec[] = [
 ]
 
 const SPEC_BY_NAME = new Map(SPECS.map((spec) => [spec.name, spec]))
+const DYNAMIC_TOOL_NAMES = new Set(['venery_skill_search', 'venery_skill_load'])
 
 export function toolNamesFor(role: ExecRole, specialistRole?: string): string[] {
+  const selectable = (name: string): boolean => SPEC_BY_NAME.has(name) || DYNAMIC_TOOL_NAMES.has(name)
   if (role === 'specialist') {
     if (specialistRole === undefined || specialistRole.length === 0) return []
     const allowed = specialistToolsFor(specialistRole)
     if (allowed === null) return []
-    return allowed.filter((name) => SPEC_BY_NAME.has(name))
+    return allowed.filter(selectable)
   }
-  return toolboxFor(role).filter((name) => SPEC_BY_NAME.has(name))
+  return toolboxFor(role).filter(selectable)
 }
 
 export function registerRunTools(agentCtx: DshAgentContext, deps: ToolDeps): () => void {
   const tools = agentCtx.get('tools') as DshTools | undefined
   if (tools === undefined) return () => undefined
   const disposers: Array<() => void> = []
-  for (const name of toolNamesFor(deps.role, deps.specialistRole)) {
+  for (const name of (deps.allowedTools ?? toolNamesFor(deps.role, deps.specialistRole))) {
     if (name === 'venery_skill_search' || name === 'venery_skill_load') {
       const runtime = deps.skillRuntime
       if (runtime === undefined) continue
       const isLoad = name === 'venery_skill_load'
       disposers.push(tools.register({
         name,
-        description: isLoad ? '加载本次运行允许池中的完整技能正文' : '在本次运行技能目录中搜索',
+        description: isLoad ? '加载技能正文（角色技能包或 DSH 原生技能，例如 recon-pipeline、active-scan）' : '搜索 Venery 与 DSH 技能目录，优先查找与当前角色/工具相关的技能',
         parameters: isLoad ? { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false } : { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } }, additionalProperties: false },
         output: { schema: CONTENT_SCHEMA, render: (_args, value) => [{ type: 'text', text: redactSecrets(typeof value === 'string' ? value : JSON.stringify(value, null, 2)) }] },
         timeoutMs: 60_000,

@@ -16,7 +16,7 @@ import type { MissionService } from '../services/mission-service.js'
 import type { ChatService } from '../services/chat-service.js'
 import type { CommandExecutor } from '../integration/command-executor.js'
 import type { ExecRole } from './roles.js'
-import { requireTask } from '../domain/queries.js'
+import { requireTask, taskAssetIds } from '../domain/queries.js'
 import { conflict, isVeneryError, validation } from '../contracts/errors.js'
 import { sha256Hex, stableStringify } from '../storage/util.js'
 import { boardRelevantToTask } from '../domain/board.js'
@@ -200,7 +200,7 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
           .map((id) => state.findings.get(id))
           .filter((finding): finding is Finding => finding !== undefined),
       },
-      board: boardRelevantToTask(state.board, task.id, task.assetIds, 8),
+      board: boardRelevantToTask(state.board, task.id, taskAssetIds(state, task), 8),
       traces: state.traces.filter((trace) => trace.taskId === task.id).slice(-10),
       memories: this.services.memory.relevant({ role: this.role, taskId: task.id, query: '' }),
       scope: state.mission?.scope ?? [],
@@ -294,8 +294,10 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
     const url = input.url ?? ''
     if (url.length === 0) throw validation('browser.fetch 需要 url')
     const mission = this.env.store.state.mission
-    const decision = checkUrlScope(url, mission?.scope ?? [])
-    if (!decision.ok) throw conflict(`URL 不在授权 scope：${decision.reason ?? url}`)
+    if (this.env.settings.get().operator.autoAuthorizeAll !== true) {
+      const decision = checkUrlScope(url, mission?.scope ?? [])
+      if (!decision.ok) throw conflict(`URL 不在授权 scope：${decision.reason ?? url}`)
+    }
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'manual' })
     const text = (await response.text()).slice(0, 200_000)
     const blob = await this.env.blobs.write('artifacts', `${this.binding.runId}_${Date.now()}.txt`, text)
@@ -418,6 +420,33 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
     return this.dispatch<ExplorationNextResult>('exploration.next', {}, this.nextCallSuffix())
   }
 
+  async environmentGet(): Promise<import('../../shared/environment.js').EnvironmentManifest | null> {
+    return this.dispatch<import('../../shared/environment.js').EnvironmentManifest | null>('environment.get', {})
+  }
+
+  async environmentProbe(): Promise<import('../../shared/environment.js').EnvironmentManifest> {
+    return this.dispatch<import('../../shared/environment.js').EnvironmentManifest>('environment.probe', {})
+  }
+
+  async environmentDeclare(): Promise<{ manifest: import('../../shared/environment.js').EnvironmentManifest; memoryId: string }> {
+    return this.dispatch<{ manifest: import('../../shared/environment.js').EnvironmentManifest; memoryId: string }>('environment.declare', {})
+  }
+
+  async environmentPrepare(): Promise<import('../../shared/environment.js').EnvironmentManifest> {
+    return this.dispatch<import('../../shared/environment.js').EnvironmentManifest>('environment.prepare', {})
+  }
+
+  async toolRegister(input: { name: string; kind: 'installed' | 'generated'; capabilityIds: string[]; path: string; version: string; notes: string }): Promise<import('../../shared/environment.js').EnvironmentManifest> {
+    return this.dispatch<import('../../shared/environment.js').EnvironmentManifest>('environment.registerTool', {
+      name: input.name,
+      kind: input.kind,
+      capabilityIds: input.capabilityIds,
+      path: input.path,
+      version: input.version,
+      notes: input.notes,
+    })
+  }
+
   async explorationMark(input: ExplorationMarkInput): Promise<unknown> {
     return this.dispatch('exploration.mark', {
       edgeId: input.edgeId,
@@ -445,6 +474,24 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
         confidence: action.confidence,
       })),
     })
+  }
+
+  async meetingReport(input: import('./api-types.js').MeetingReportInput): Promise<unknown> {
+    return this.dispatch('meeting.brief', {
+      meetingId: input.meetingId,
+      text: input.text,
+      stage: input.stage,
+      taskId: input.taskId ?? '',
+    }, `meeting-${input.stage}`)
+  }
+
+  async recoveryAnswer(input: import('./api-types.js').RecoveryAnswerInput): Promise<unknown> {
+    return this.dispatch('recovery.answer', {
+      decision: input.decision,
+      summary: input.summary,
+      allHandsRequested: input.allHandsRequested ?? false,
+      stuckPoints: input.stuckPoints ?? [],
+    }, 'recovery-answer')
   }
 
   async planGet(input: { planId?: string }): Promise<unknown> {
@@ -504,6 +551,10 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
 
   async taskAssign(input: { taskId: string; agentId?: string }): Promise<Task> {
     return this.dispatch<Task>('task.assign', { taskId: input.taskId, agentId: input.agentId ?? '' })
+  }
+
+  async taskReopen(input: { taskId: string; reason: string }): Promise<Task> {
+    return this.dispatch<Task>('task.reopen', { taskId: input.taskId, reason: input.reason })
   }
 
   async meetingRequest(input: { reason: string; agenda?: string }): Promise<unknown> {

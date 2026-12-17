@@ -2,7 +2,7 @@
  * RuntimeKernel: the single scheduler. Event-driven, no polling, no sleeps.
  */
 
-import type { Agent, Task, TimerRecord } from '../../shared/entities.js'
+import type { Actor, Agent, Meeting, RecoveryState, Task, TimerRecord } from '../../shared/entities.js'
 import type { ServiceEnv } from '../services/types.js'
 import type { RunOutcome } from '../agent/adapter.js'
 import type { AgentRunner } from '../agent/adapter.js'
@@ -12,12 +12,22 @@ import { QA_INSTRUCTION, TASK_INSTRUCTION } from './run-launcher.js'
 import type { TimerRegistry } from './timer-registry.js'
 import type { RunServices } from '../agent/role-api.js'
 import type { AnyEvent } from '../contracts/events.js'
-import { allDeliverableChainsResolved, dependenciesSatisfied, reworkChainInProgress, reworkChainResolved, tasksOfMission } from '../domain/queries.js'
+import { allDeliverableChainsResolved, dependenciesSatisfied, isEnvironmentBootstrapTask, reworkChainInProgress, reworkChainResolved, tasksOfMission } from '../domain/queries.js'
 import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
 import { isActionApplicable, isGoalSatisfied, nodeSemanticFingerprint, staffReviewRecommended } from '../domain/exploration.js'
 import { asAppError } from '../contracts/errors.js'
+import { recoveryState } from '../domain/recovery.js'
 
 const MAX_ACTIONS_PER_PUMP = 200
+
+interface RecoveryMeetingRuntime {
+  meetingId: string
+  phase: 'reports' | 'synthesis' | 'decision'
+  pendingReports: Set<string>
+  reportAgents: Agent[]
+  staffRunId: string | null
+  decisionRunId: string | null
+}
 
 export class RuntimeKernel {
   private readonly env: ServiceEnv
@@ -32,8 +42,13 @@ export class RuntimeKernel {
   private started = false
   private readonly specialistRuns = new Map<string, string>()
   private readonly qaRuns = new Map<string, string>()
-  private watchdog: ReturnType<typeof setTimeout> | null = null
-  private watchdogSeq = -1
+  private recoveryTimer: number | null = null
+  private recoveryFailureStreak = 0
+  private recoveryCheckReason: 'idle' | 'failure_storm' = 'idle'
+  private recoveryCheckStartFingerprint: string | null = null
+  private recoveryCheckRunId: string | null = null
+  private recoveryMeetingStartFingerprint: string | null = null
+  private recoveryMeeting: RecoveryMeetingRuntime | null = null
 
   constructor(env: ServiceEnv, runner: AgentRunner, launcher: RunLauncher, services: RunServices) {
     this.env = env
@@ -70,23 +85,26 @@ export class RuntimeKernel {
       return
     }
     this.pumping = true
+    this.clearRecoveryTimer()
     try {
       for (let index = 0; index < MAX_ACTIONS_PER_PUMP; index++) {
         const state = this.env.store.state
         const mission = state.mission
-        if (mission === null || mission.status !== 'running') return
+        if (mission === null || (mission.status !== 'running' && mission.status !== 'bootstrapping')) return
         if (state.runtime.status === 'paused' || state.runtime.status === 'deadline') return
-        let actions = 0
+        let actions = await this.armRecoveryIfNeeded()
+        if (await this.advanceRecovery()) return
         actions += await this.pruneInapplicableActionTasks()
         actions += await this.promoteApproved()
         actions += await this.propagateDependencyFailures()
         actions += await this.bindUnboundTasks()
+        actions += await this.autoApproveExplorationTasks()
         actions += await this.dispatchReview()
         actions += await this.dispatchReady()
         actions += await this.ensureGoalFromFindings()
         actions += await this.requestStaffCandidateReviews()
         actions += await this.maybeExpand()
-        if (actions === 0) { this.armWatchdog(); return }
+        if (actions === 0) { this.scheduleRecoveryIdle(); return }
       }
     } finally {
       this.pumping = false
@@ -100,6 +118,10 @@ export class RuntimeKernel {
   async onEvent(event: AnyEvent): Promise<void> {
     if (this.disposed) return
     if (event.type === 'trace.recorded' || event.type === 'ledger.recorded') return
+    const recovery = recoveryState(this.env.store.state)
+    if (event.type !== 'runtime.recovery' && event.actor.kind === 'human' && recovery.marker === 1 && (recovery.phase === 'waiting_human' || recovery.phase === 'commander_answered')) {
+      await this.setRecovery({ phase: 'idle', waitingForHuman: false, allHandsRequested: false }, `recovery:human:${event.seq}`)
+    }
     this.timers?.resync()
     this.schedule()
   }
@@ -310,7 +332,8 @@ export class RuntimeKernel {
     this.specialistRuns.delete(taskId)
     const state = this.env.store.state
     const task = state.tasks.get(taskId)
-    if (task !== undefined && task.status === 'running') {
+    const wasRunning = task !== undefined && task.status === 'running'
+    if (wasRunning) {
       const reason = outcome.status === 'timeout'
         ? 'agent_timeout'
         : outcome.status === 'failed'
@@ -332,7 +355,43 @@ export class RuntimeKernel {
         this.env.hooks.notifyCommander?.(`系统通知：Task ${taskId}（${after.title}）阻塞：${after.blockedReason ?? reason}。当前没有可执行 Task，请检查并决定下一步。`)
       }
     }
+    const aborted = outcome.error === 'paused' || outcome.error === 'mission_closed' || outcome.error === 'disposed'
+      || outcome.error === 'task_canceled' || outcome.error === 'task_deadline' || outcome.error === 'lease_expired'
+    if (outcome.status === 'completed' && !aborted) {
+      // The model/tool chain worked, even if the task ended in review rather
+      // than still being `running` at this point.
+      this.recoveryFailureStreak = 0
+    } else if (!wasRunning || aborted) {
+      // A run aborted by pause/close must not count toward an environment
+      // failure storm.
+    } else if (outcome.status === 'failed' || outcome.status === 'timeout') {
+      this.recoveryFailureStreak += 1
+      await this.maybeTriggerFailureStormRecovery()
+    }
     this.schedule()
+  }
+
+  /** Auto-approve exploration-created tasks when global authorization-all is enabled. */
+  private async autoApproveExplorationTasks(): Promise<number> {
+    if (!this.env.settings.get().operator.autoAuthorizeAll) return 0
+    const state = this.env.store.state
+    const pending = tasksOfMission(state).filter((task) => task.status === 'proposed' && task.createdBy === 'exploration')
+    let actions = 0
+    for (const task of pending) {
+      try {
+        await this.env.bus.dispatch('task.approve', {
+          actor: this.systemActor(),
+          projectId: this.env.store.projectId,
+          missionId: this.env.store.missionId,
+          payload: { taskId: task.id },
+          idempotencyKey: `sys:auto-authorize:${task.id}`,
+        })
+        actions++
+      } catch (error) {
+        this.env.log('warn', 'auto-authorize exploration task failed', { taskId: task.id, error: asAppError(error).message })
+      }
+    }
+    return actions
   }
 
   private async dispatchReview(): Promise<number> {
@@ -452,7 +511,6 @@ export class RuntimeKernel {
     if (exploration === null || exploration.termination !== null) return 0
     if (exploration.goal.status === 'reached') return 0
     const tasks = tasksOfMission(state)
-    if (tasks.some((task) => task.status === 'proposed')) return 0
     const limit = Math.max(1, Math.min(this.env.config.maxConcurrentSpecialists, settings.agents.maxConcurrentSpecialists))
     const activeCount = tasks.filter((task) => task.status === 'ready' || task.status === 'running').length
     if (activeCount >= limit) return 0
@@ -467,7 +525,6 @@ export class RuntimeKernel {
     const maxBatch = Math.min(settings.exploration.parallelBatchMax, limit - activeCount)
     for (let index = 0; index < maxBatch; index++) {
       const before = tasksOfMission(this.env.store.state)
-      if (before.some((task) => task.status === 'proposed')) break
       if (before.filter((task) => task.status === 'ready' || task.status === 'running').length >= limit) break
       let result: { done: boolean; reason?: string }
       try {
@@ -501,6 +558,7 @@ export class RuntimeKernel {
 
   /** Goal write-back when QA accepts a task. Called by the goal consumer. */
   async onTaskAccepted(taskId: string): Promise<void> {
+    this.recoveryFailureStreak = 0
     const state = this.env.store.state
     const task = state.tasks.get(taskId)
     if (task === undefined) return
@@ -557,10 +615,31 @@ export class RuntimeKernel {
       }
     }
     const activeTasks = tasksOfMission(this.env.store.state).some((candidate) => ['ready', 'running', 'review', 'proposed', 'approved'].includes(candidate.status))
-    if (!activeTasks) {
+    if (isEnvironmentBootstrapTask(this.env.store.state, task)) {
+      // The environment first task is a mandatory handoff point: notify the
+      // commander even when other tasks are already active.
+      this.env.hooks.notifyCommander?.(this.environmentCompletionNotification(task))
+    } else if (!activeTasks) {
       this.env.hooks.notifyCommander?.(`系统通知：Task ${task.id}（${task.title}）已通过 QA。当前没有其他可执行 Task；系统会自动扩展前沿，请不要重复创建同类 Task。`)
     }
     this.schedule()
+  }
+
+  private environmentCompletionNotification(task: Task): string {
+    const environment = this.env.store.state.environment
+    if (environment === null) {
+      return `系统通知：环境初始化 Task ${task.id}（${task.title}）已通过 QA，但环境清单尚未写入。请先调用 venery_environment_get；如仍为空，请让环境专员刷新后再接管。`
+    }
+    const available = environment.capabilities.filter((capability) => capability.status !== 'unavailable').length
+    const gaps = environment.gaps.length === 0 ? '无' : environment.gaps.map((gap) => gap.capability).join('、')
+    const sandbox = environment.sandbox === null ? '无' : `${environment.sandbox.engine} ${environment.sandbox.image} ${environment.sandbox.status}`
+    const policy = environment.installPolicy
+    return [
+      `系统通知：环境初始化 Task ${task.id}（${task.title}）已通过 QA。`,
+      `环境清单 v${environment.version}：后端 ${environment.backend}；沙箱 ${sandbox}；能力 ${available}/${environment.capabilities.length}；缺口 ${gaps}；安装策略 allowToolInstall=${String(policy.allowToolInstall)} allowToolAuthoring=${String(policy.allowToolAuthoring)} allowHostInstall=${String(policy.allowHostInstall)}。`,
+      `引用：memoryId=${environment.memoryId ?? '无'}；taskId=${task.id}。`,
+      '必须先调用 venery_environment_get 读取完整环境清单；随后必须调用 venery_memory_add 写一条总指挥署名的“环境初始化结论”记忆，简短说明后端、关键能力、缺口和对后续计划的影响，并引用上面的 memoryId，不要复制整份清单。最后向人类回报一条环境结果摘要。',
+    ].join('\n')
   }
 
   async stopAgent(agentId: string, reason: string, runId?: string): Promise<void> {
@@ -603,6 +682,10 @@ export class RuntimeKernel {
       const meeting = state.meetings.get(record.entityId)
       if (meeting !== undefined && meeting.status === 'open') {
         await this.safeDispatch('meeting.close', { meetingId: meeting.id, decision: '超时自动关闭（未形成新方案）' }, `sys:meeting-timeout:${meeting.id}`)
+        if (meeting.kind === 'recovery') {
+          this.recoveryMeeting = null
+          await this.setRecovery({ phase: 'waiting_human', meetingId: null, waitingForHuman: true, lastDecision: '全员大会超时自动关闭，等待人类确认' }, `recovery:meeting-timeout:${meeting.id}`)
+        }
         this.env.hooks.notifyCommander?.(`会议 ${meeting.id} 超时自动关闭，未形成新方案；请总指挥记录 blocker 或重新决策。`)
       }
     }
@@ -632,6 +715,667 @@ export class RuntimeKernel {
     }
   }
 
+  /* ---------------------------------------------------- stall recovery */
+
+  private async armRecoveryIfNeeded(): Promise<number> {
+    const state = this.env.store.state
+    const mission = state.mission
+    if (mission === null || (mission.status !== 'running' && mission.status !== 'bootstrapping')) return 0
+    const recovery = recoveryState(state)
+    if (recovery.marker === 1) return 0
+    this.recoveryFailureStreak = 0
+    const tasks = tasksOfMission(state)
+    const dispatched = tasks.some((task) =>
+      task.owner !== null || ['running', 'review', 'passed', 'failed', 'blocked'].includes(task.status))
+    if (!dispatched) return 0
+    await this.setRecovery({
+      marker: 1,
+      phase: 'idle',
+      armedAt: this.env.clock.now(),
+      waitingForHuman: false,
+      allHandsRequested: false,
+    }, `recovery:arm:${state.seq}`)
+    return 1
+  }
+
+  private async advanceRecovery(): Promise<boolean> {
+    const state = this.env.store.state
+    const recovery = recoveryState(state)
+    if (recovery.marker !== 1) return false
+    if (recovery.phase === 'idle') return false
+    if (recovery.phase === 'waiting_human') return true
+    if (recovery.phase === 'commander_check' || recovery.phase === 'commander_answered') {
+      if (this.recoveryCheckRunId === null) {
+        // A restart lost the structured check run. Re-arm the idle guard.
+        await this.setRecovery({ phase: 'idle', waitingForHuman: false }, `recovery:restart-check:${state.seq}`)
+        return false
+      }
+      return true
+    }
+    if (recovery.phase === 'meeting_pending') {
+      await this.startAllHandsMeeting()
+      return true
+    }
+    if (['meeting_reports', 'meeting_synthesis', 'meeting_decision'].includes(recovery.phase)) {
+      await this.resumeRecoveryMeeting()
+      return true
+    }
+    return false
+  }
+
+  private recoveryIdleEligible(): boolean {
+    const state = this.env.store.state
+    const settings = this.env.settings.get().exploration
+    if (!settings.stallRecoveryEnabled) return false
+    if (state.mission?.status !== 'running' && state.mission?.status !== 'bootstrapping') return false
+    if (state.runtime.status !== 'running') return false
+    const recovery = recoveryState(state)
+    if (recovery.marker !== 1 || recovery.phase !== 'idle') return false
+    if (state.exploration?.goal.status === 'reached') return false
+    if (this.runner.activeRuns().length > 0) return false
+    if ([...state.commands.values()].some((command) => command.status === 'running')) return false
+    if ([...state.meetings.values()].some((meeting) => meeting.status === 'open')) return false
+    return true
+  }
+
+  private clearRecoveryTimer(): void {
+    if (this.recoveryTimer !== null) {
+      this.env.clock.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
+  }
+
+  private scheduleRecoveryIdle(): void {
+    if (!this.recoveryIdleEligible()) { this.clearRecoveryTimer(); return }
+    if (this.recoveryTimer !== null) return
+    const wait = Math.max(1_000, this.env.settings.get().exploration.stallIdleWaitMs)
+    this.recoveryTimer = this.env.clock.setTimeout(wait, () => {
+      this.recoveryTimer = null
+      void this.triggerRecoveryCheck().catch((error: unknown) => {
+        this.env.log('warn', 'recovery check failed', { error: asAppError(error).message })
+      })
+    })
+  }
+
+  private async triggerRecoveryCheck(): Promise<void> {
+    if (this.disposed || !this.recoveryIdleEligible()) return
+    await this.startCommanderCheck()
+  }
+
+  private findAgent(role: string): Agent | undefined {
+    return [...this.env.store.state.agents.values()].find((agent) => agent.role === role && agent.core)
+  }
+
+  private async maybeTriggerFailureStormRecovery(): Promise<void> {
+    if (this.disposed) return
+    const settings = this.env.settings.get().exploration
+    if (!settings.stallRecoveryEnabled) return
+    if (this.recoveryFailureStreak < Math.max(2, settings.stallFailureThreshold)) return
+    const state = this.env.store.state
+    const recovery = recoveryState(state)
+    if (recovery.marker !== 1 || recovery.phase !== 'idle') return
+    if (state.mission?.status !== 'running' || state.runtime.status !== 'running') return
+    if (this.recoveryCheckRunId !== null) return
+    this.recoveryFailureStreak = 0
+    await this.startCommanderCheck('failure_storm')
+  }
+
+  private async startCommanderCheck(reason: 'idle' | 'failure_storm' = 'idle'): Promise<void> {
+    if (this.disposed) return
+    const state = this.env.store.state
+    const settings = this.env.settings.get().exploration
+    const commander = this.findAgent('commander')
+    if (commander === undefined) {
+      await this.setRecovery({ phase: 'waiting_human', waitingForHuman: true, lastDecision: '缺少总指挥 Agent，无法执行恢复检查' }, `recovery:no-commander:${state.seq}`)
+      return
+    }
+    const recovery = recoveryState(state)
+    const now = this.env.clock.now()
+    const runId = this.env.ids.run()
+    this.recoveryCheckStartFingerprint = this.recoveryFingerprint()
+    this.recoveryCheckRunId = runId
+    this.recoveryCheckReason = reason
+    await this.setRecovery({
+      phase: 'commander_check',
+      checkRunId: runId,
+      checkCount: recovery.checkCount + 1,
+      lastCheckAt: now,
+      lastDecision: '',
+      allHandsRequested: false,
+      waitingForHuman: false,
+    }, `recovery:check:${state.seq}`)
+    const instruction = this.commanderCheckInstruction(now, reason)
+    try {
+      const launched = this.launcher.launch({
+        runId,
+        agent: commander,
+        role: 'commander',
+        taskId: null,
+        instruction,
+        timeoutMs: settings.stallCheckTimeoutMs,
+      })
+      void launched.promise.then(
+        (outcome) => { void this.onCommanderCheckFinished(outcome).catch((error: unknown) => this.env.log('warn', 'recovery commander check callback failed', { error: asAppError(error).message })) },
+        (error: unknown) => {
+          this.env.log('warn', 'recovery commander check crashed', { error: asAppError(error).message })
+          void this.onCommanderCheckFinished({ runId, agentId: commander.id, status: 'failed', text: '', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 } }).catch(() => undefined)
+        },
+      )
+    } catch (error) {
+      this.recoveryCheckRunId = null
+      this.recoveryCheckStartFingerprint = null
+      this.recoveryCheckReason = 'idle'
+      this.env.log('warn', 'recovery commander check launch failed', { error: asAppError(error).message })
+      await this.setRecovery({ phase: 'idle', checkRunId: null }, `recovery:check-launch-failed:${state.seq}`)
+    }
+  }
+
+  private recoveryBrief(): string {
+    const state = this.env.store.state
+    const tasks = tasksOfMission(state)
+    const taskLines = tasks.map((task) =>
+      `- ${task.id} [${task.status}] ${task.title}（owner=${task.owner ?? '-'}${task.blockedReason === null ? '' : `，blocked=${task.blockedReason}`}）`)
+    const plans = [...state.plans.values()].map((plan) => `- ${plan.id} [${plan.status}]`).join('\n')
+    const frontier = state.exploration === null
+      ? ''
+      : state.exploration.frontier.slice(0, 8).map((id) => {
+        const edge = state.exploration?.edges.find((candidate) => candidate.id === id)
+        return edge === undefined ? '' : `- ${edge.action}@${edge.from} risk=${edge.risk} utility=${edge.utility.toFixed(2)}`
+      }).filter((line) => line.length > 0).join('\n')
+    const active = this.runner.activeRuns()
+    return [
+      `mission=${state.mission?.id ?? '-'} goal=${state.exploration?.goal.status ?? 'unknown'} marker=1`,
+      `activeRuns=${active.length} runningCommands=${[...state.commands.values()].filter((command) => command.status === 'running').length}`,
+      `tasks:\n${taskLines.length === 0 ? '（无）' : taskLines.join('\n')}`,
+      `plans:\n${plans.length === 0 ? '（无）' : plans}`,
+      `frontier:\n${frontier.length === 0 ? '（无）' : frontier}`,
+      `lastDecision=${recoveryState(state).lastDecision || '（无）'}`,
+    ].join('\n\n')
+  }
+
+  private commanderCheckInstruction(now: number, reason: 'idle' | 'failure_storm'): string {
+    const trigger = reason === 'failure_storm'
+      ? `系统检测到连续 ${this.env.settings.get().exploration.stallFailureThreshold} 个专员 Agent 执行失败（可能仍有任务在运行），已达到失败阈值。通常是模型端点、工具接口或运行环境故障；失败不等于动作没有产出，不要把 Agent 失败当成探索边的证据否定。`
+      : '系统检测到执行标记已启动，但当前没有任何 Agent/命令在运行。已连续无活动等待到检查点。'
+    return `## 系统恢复检查\n${trigger}检查时间：${now}。\n\n${this.recoveryBrief()}\n\n请重新检查当前卡壳点，并调用一次 venery_recovery_answer 给出结论：\n- finished：仅当 Mission 目标已经达成且全部交付链已验收时使用；否则会被拒绝。\n- not_finished：说明卡壳点和下一步。如果是模型/工具/超时等暂时性失败，先用 venery_task_reopen 重开受影响的 Task；如果必须多角色协作，设置 allHandsRequested=true；否则继续创建/批准/重开任务或请求计划。\n- waiting_human：如果确实在等待人类授权、审批或输入，或运行环境（模型端点等）需要人类修复。\n\n这是系统检查，不是新的人类授权；不要向人类重复询问授权。不要只输出文字，必须调用 venery_recovery_answer。如果目标已达成且全部交付链已验收，可在回答后调用 venery_mission_close 收尾；若仍有未验收 Task，请改选 waiting_human，由人类决定是否强制收尾。`
+  }
+
+  private recoveryFingerprint(): string {
+    const state = this.env.store.state
+    const tasks = tasksOfMission(state)
+      .map((task) => `${task.id}:${task.status}:${task.owner ?? ''}:${task.updatedAt}:${task.blockedReason ?? ''}`)
+      .sort().join('|')
+    const plans = [...state.plans.values()].map((plan) => `${plan.id}:${plan.status}:${plan.version}`).sort().join('|')
+    const edges = state.exploration === null ? '' : state.exploration.edges
+      .map((edge) => `${edge.id}:${edge.status}:${edge.utility.toFixed(3)}`).sort().join('|')
+    const mission = state.mission === null ? '' : `${state.mission.id}:${state.mission.status}:${state.mission.updatedAt}:${state.mission.planId ?? ''}`
+    return `${mission}#${tasks}#${plans}#${edges}`
+  }
+
+  private async setRecovery(patch: Partial<RecoveryState>, key: string): Promise<void> {
+    try {
+      await this.env.bus.dispatch('recovery.update', {
+        actor: this.systemActor(),
+        projectId: this.env.store.projectId,
+        missionId: this.env.store.missionId,
+        payload: patch,
+        idempotencyKey: `sys:${key}:${this.env.store.state.seq}`,
+      })
+    } catch (error) {
+      this.env.log('warn', 'recovery update failed', { error: asAppError(error).message })
+    }
+  }
+
+  private async onCommanderCheckFinished(outcome: RunOutcome): Promise<void> {
+    const startFingerprint = this.recoveryCheckStartFingerprint
+    const checkReason = this.recoveryCheckReason
+    this.recoveryCheckReason = 'idle'
+    this.recoveryCheckRunId = null
+    this.recoveryCheckStartFingerprint = null
+    if (this.disposed) return
+    const state = this.env.store.state
+    if (state.mission?.status !== 'running') return
+    const recovery = recoveryState(state)
+    const failureStorm = checkReason === 'failure_storm'
+    if (recovery.phase === 'commander_answered') {
+      const changed = this.recoveryFingerprint() !== startFingerprint
+      const otherActive = this.runner.activeRuns().some((id) => id !== outcome.runId)
+      if (recovery.allHandsRequested && this.env.settings.get().exploration.allHandsEnabled) {
+        await this.setRecovery({ phase: 'meeting_pending', meetingId: null }, `recovery:all-hands:${state.seq}`)
+      } else if (failureStorm && !changed && this.env.settings.get().exploration.allHandsEnabled) {
+        await this.setRecovery({ phase: 'meeting_pending', meetingId: null }, `recovery:failure-all-hands:${state.seq}`)
+      } else if (!changed && !otherActive && this.env.settings.get().exploration.allHandsEnabled) {
+        await this.setRecovery({ phase: 'meeting_pending', meetingId: null }, `recovery:auto-all-hands:${state.seq}`)
+      } else {
+        await this.setRecovery({ phase: 'idle' }, `recovery:continue:${state.seq}`)
+      }
+    } else if (recovery.phase === 'commander_check') {
+      // The commander did not answer (timeout/abort/error). Use the all-hands path as fallback.
+      const settings = this.env.settings.get().exploration
+      if (settings.allHandsEnabled) await this.setRecovery({ phase: 'meeting_pending', meetingId: null }, `recovery:no-answer:${state.seq}`)
+      else await this.setRecovery({ phase: 'idle' }, `recovery:no-answer-idle:${state.seq}`)
+    }
+    this.schedule()
+  }
+
+  private agentActor(agent: Agent): Actor {
+    return {
+      kind: agent.role === 'qa' ? 'qa' : agent.role === 'commander' ? 'commander' : agent.role === 'staff' ? 'staff' : 'specialist',
+      id: agent.id,
+      name: agent.name,
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+    }
+  }
+
+  private selectReportAgents(maxParticipants: number): { specialists: Agent[]; qa: Agent | undefined } {
+    const state = this.env.store.state
+    const tasks = tasksOfMission(state)
+    const agents = [...state.agents.values()].filter((agent) => agent.status !== 'offboarded')
+    const qa = agents.find((agent) => agent.role === 'qa')
+    const limit = Math.max(1, maxParticipants - 3)
+    const specialists = agents
+      .filter((agent) => agent.role === 'specialist')
+      .sort((a, b) => this.reportAgentPriority(b, tasks) - this.reportAgentPriority(a, tasks) || a.name.localeCompare(b.name))
+      .slice(0, limit)
+    return { specialists, qa }
+  }
+
+  private reportAgentPriority(agent: Agent, tasks: Task[]): number {
+    const owned = tasks.filter((task) => task.owner === agent.id)
+    let score = 0
+    if (owned.some((task) => ['blocked', 'failed'].includes(task.status))) score += 8
+    if (owned.some((task) => ['review', 'running', 'ready'].includes(task.status))) score += 4
+    if (agent.currentTaskId !== null) score += 2
+    if (agent.lastTaskId !== null) score += 1
+    score += Math.min(owned.length, 3)
+    return score
+  }
+
+  private reportTaskFor(agent: Agent, meetingId: string): Task | undefined {
+    const state = this.env.store.state
+    const tasks = tasksOfMission(state)
+    const meeting = state.meetings.get(meetingId)
+    const existing = meeting?.briefs.find((brief) => brief.stage === 'report' && brief.agentId === agent.id)?.taskId
+    if (existing !== undefined && existing !== null) {
+      const task = state.tasks.get(existing)
+      if (task !== undefined) return task
+    }
+    if (agent.role === 'qa') {
+      return tasks.find((task) => ['blocked', 'failed', 'review'].includes(task.status))
+        ?? tasks.find((task) => !['passed', 'canceled'].includes(task.status))
+    }
+    const owned = tasks.filter((task) => task.owner === agent.id)
+    return owned.find((task) => ['blocked', 'failed'].includes(task.status))
+      ?? owned.find((task) => ['review', 'running', 'ready', 'approved'].includes(task.status))
+      ?? (agent.currentTaskId === null ? undefined : state.tasks.get(agent.currentTaskId))
+      ?? (agent.lastTaskId === null ? undefined : state.tasks.get(agent.lastTaskId))
+      ?? tasks.find((task) => task.role === agent.skills[0] && !['passed', 'canceled'].includes(task.status))
+  }
+
+  private reportToolsFor(agent: Agent): string[] {
+    const common = ['venery_task_context', 'venery_finding_list', 'venery_graph_query', 'venery_memory_search', 'venery_meeting_report', 'venery_skill_search', 'venery_skill_load']
+    return agent.role === 'qa' ? ['venery_evidence_read', ...common] : common
+  }
+
+  private reportInstruction(agent: Agent, meeting: Meeting, task: Task | undefined): string {
+    return `## 全员恢复会议：专员报告\n会议=${meeting.id}。你是 ${agent.name}。本次只做只读汇报，不能执行命令、不能修改 Task/资产/漏洞、不能创建计划。\n${task === undefined ? '你没有完成中的 Task。' : `你的相关 Task=${task.id} [${task.status}] ${task.title}；阻塞原因=${task.blockedReason ?? '无'}。`}\n请检查你的任务上下文、证据和卡壳点，必须调用一次 venery_meeting_report（stage=report，meetingId=${meeting.id}${task === undefined ? '' : `，taskId=${task.id}`}）提交：当前进度、卡在哪里、已尝试的路径、证据引用、缺少什么、建议下一个角色/动作、风险。不要只输出文字。内容会交给参谋和总指挥。`
+  }
+
+  private async setMeetingPhase(meetingId: string, phase: 'reports' | 'synthesis' | 'decision' | 'closed'): Promise<void> {
+    try {
+      await this.env.bus.dispatch('meeting.phase', {
+        actor: this.systemActor(),
+        projectId: this.env.store.projectId,
+        missionId: this.env.store.missionId,
+        payload: { meetingId, phase },
+        idempotencyKey: `sys:meeting-phase:${meetingId}:${phase}`,
+      })
+    } catch (error) {
+      this.env.log('warn', 'meeting phase update failed', { meetingId, phase, error: asAppError(error).message })
+    }
+  }
+
+  private async startAllHandsMeeting(): Promise<void> {
+    const settings = this.env.settings.get().exploration
+    if (!settings.allHandsEnabled) {
+      await this.setRecovery({ phase: 'idle' }, `recovery:all-hands-disabled:${this.env.store.state.seq}`)
+      return
+    }
+    if (this.recoveryMeeting !== null) return
+    const state = this.env.store.state
+    if ([...state.meetings.values()].some((meeting) => meeting.status === 'open')) {
+      await this.setRecovery({ phase: 'idle' }, `recovery:meeting-busy:${state.seq}`)
+      return
+    }
+    const commander = this.findAgent('commander')
+    const staff = this.findAgent('staff')
+    const selected = this.selectReportAgents(settings.allHandsMaxParticipants)
+    const participantAgents = [commander, staff, selected.qa, ...selected.specialists]
+      .filter((agent): agent is Agent => agent !== undefined)
+      .map((agent) => agent.id)
+    try {
+      const result = await this.env.bus.dispatch<Meeting>('meeting.convene', {
+        actor: this.systemActor(),
+        projectId: this.env.store.projectId,
+        missionId: this.env.store.missionId,
+        payload: {
+          reason: '执行阶段长时间无活动或连续执行失败，总指挥恢复检查判定需要多方协同',
+          agenda: '专员汇报卡壳点 → 参谋综合方案 → 总指挥下派新任务/新方向',
+          recovery: true,
+          participantAgents,
+        },
+        idempotencyKey: `sys:recovery-meeting:${state.seq}`,
+      })
+      const meeting = result.data
+      this.recoveryMeeting = {
+        meetingId: meeting.id,
+        phase: 'reports',
+        pendingReports: new Set<string>(),
+        reportAgents: [...(selected.qa === undefined ? [] : [selected.qa]), ...selected.specialists],
+        staffRunId: null,
+        decisionRunId: null,
+      }
+      await this.setRecovery({
+        phase: 'meeting_reports',
+        meetingId: meeting.id,
+        meetingRound: recoveryState(state).meetingRound + 1,
+        allHandsRequested: false,
+      }, `recovery:meeting-started:${state.seq}`)
+      this.recoveryMeetingStartFingerprint = this.recoveryFingerprint()
+      this.env.log('info', 'recovery all-hands opened', { meetingId: meeting.id, participants: participantAgents.length })
+      this.launchRecoveryReports(meeting.id)
+    } catch (error) {
+      this.recoveryMeeting = null
+      this.env.log('warn', 'recovery meeting open failed', { error: asAppError(error).message })
+      await this.setRecovery({ phase: 'idle' }, `recovery:meeting-open-failed:${state.seq}`)
+    }
+  }
+
+  private launchRecoveryReports(meetingId: string): void {
+    const runtime = this.recoveryMeeting
+    if (runtime === null || runtime.meetingId !== meetingId || runtime.phase !== 'reports') return
+    const state = this.env.store.state
+    const meeting = state.meetings.get(meetingId)
+    if (meeting === undefined || meeting.status !== 'open') return
+    for (const agent of runtime.reportAgents) {
+      if (runtime.pendingReports.has(agent.id)) continue
+      const hasReport = meeting.briefs.some((brief) => brief.stage === 'report' && brief.agentId === agent.id)
+      if (hasReport) continue
+      this.launchRecoveryReport(agent, meeting, runtime)
+    }
+    if (runtime.pendingReports.size === 0) {
+      void this.startStaffSynthesis(meetingId).catch((error: unknown) => {
+        this.env.log('warn', 'recovery staff synthesis start failed', { error: asAppError(error).message })
+      })
+    }
+  }
+
+  private launchRecoveryReport(agent: Agent, meeting: Meeting, runtime: RecoveryMeetingRuntime): void {
+    const state = this.env.store.state
+    const task = this.reportTaskFor(agent, meeting.id)
+    const runId = this.env.ids.run()
+    runtime.pendingReports.add(agent.id)
+    const instruction = this.reportInstruction(agent, meeting, task)
+    const specialistRole = agent.role === 'qa' ? undefined : canonicalSpecialistRole(task?.role ?? agent.skills[0] ?? '') ?? undefined
+    try {
+      const launched = this.launcher.launch({
+        runId,
+        agent,
+        role: agent.role === 'qa' ? 'qa' : 'specialist',
+        taskId: task?.id ?? null,
+        ...(task === undefined ? {} : { task }),
+        instruction,
+        allowedTools: this.reportToolsFor(agent),
+        ...(specialistRole === undefined ? {} : { specialistRole }),
+        timeoutMs: this.env.settings.get().exploration.allHandsReportTimeoutMs,
+      })
+      void launched.promise.then(
+        (outcome) => { void this.onRecoveryReportFinished(meeting.id, agent, task?.id ?? null, outcome).catch((error: unknown) => this.env.log('warn', 'recovery report callback failed', { agentId: agent.id, error: asAppError(error).message })) },
+        (error: unknown) => {
+          this.env.log('warn', 'recovery report run crashed', { agentId: agent.id, error: asAppError(error).message })
+          runtime.pendingReports.delete(agent.id)
+          if (runtime.pendingReports.size === 0) void this.startStaffSynthesis(meeting.id).catch(() => undefined)
+        },
+      )
+    } catch (error) {
+      runtime.pendingReports.delete(agent.id)
+      this.env.log('warn', 'recovery report launch failed', { agentId: agent.id, error: asAppError(error).message })
+    }
+  }
+
+  private async ensureMeetingReport(meetingId: string, agent: Agent, stage: 'report' | 'solution', text: string, taskId: string | null): Promise<void> {
+    const state = this.env.store.state
+    const meeting = state.meetings.get(meetingId)
+    if (meeting === undefined || meeting.status !== 'open') return
+    if (meeting.briefs.some((brief) => brief.stage === stage && brief.agentId === agent.id)) return
+    const body = text.trim().length > 0 ? text.trim().slice(0, 4000) : '（本轮未提交文字内容）'
+    try {
+      await this.env.bus.dispatch('meeting.brief', {
+        actor: this.agentActor(agent),
+        projectId: this.env.store.projectId,
+        missionId: this.env.store.missionId,
+        payload: {
+          meetingId,
+          text: body,
+          stage,
+          taskId: taskId ?? '',
+        },
+        idempotencyKey: `sys:recovery-brief:${meetingId}:${agent.id}:${stage}`,
+      })
+    } catch (error) {
+      this.env.log('warn', 'recovery report fallback failed', { meetingId, agentId: agent.id, stage, error: asAppError(error).message })
+    }
+  }
+
+  private async onRecoveryReportFinished(meetingId: string, agent: Agent, taskId: string | null, outcome: RunOutcome): Promise<void> {
+    if (this.disposed) return
+    const runtime = this.recoveryMeeting
+    if (runtime === null || runtime.meetingId !== meetingId || runtime.phase !== 'reports') return
+    await this.ensureMeetingReport(meetingId, agent, 'report', outcome.text, taskId)
+    runtime.pendingReports.delete(agent.id)
+    if (runtime.pendingReports.size === 0) await this.startStaffSynthesis(meetingId)
+  }
+
+  private staffTools(): string[] {
+    return ['venery_plan_get', 'venery_task_list', 'venery_finding_list', 'venery_graph_query', 'venery_memory_search', 'venery_meeting_report', 'venery_skill_search', 'venery_skill_load']
+  }
+
+  private async startStaffSynthesis(meetingId: string): Promise<void> {
+    const runtime = this.recoveryMeeting
+    if (runtime === null || runtime.meetingId !== meetingId || runtime.phase !== 'reports') return
+    const state = this.env.store.state
+    const meeting = state.meetings.get(meetingId)
+    const staff = this.findAgent('staff')
+    if (meeting === undefined || meeting.status !== 'open' || staff === undefined) {
+      await this.startCommanderDecision(meetingId)
+      return
+    }
+    runtime.phase = 'synthesis'
+    await this.setMeetingPhase(meetingId, 'synthesis')
+    await this.setRecovery({ phase: 'meeting_synthesis', meetingId }, `recovery:synthesis:${state.seq}`)
+    const reports = meeting.briefs.filter((brief) => brief.stage === 'report')
+      .map((brief) => `### ${brief.author}（${brief.role}）\n${brief.text}`).join('\n\n')
+    const instruction = `## 全员恢复会议：参谋综合\n会议=${meetingId}。只输出方案，不执行命令、不创建/修改 Task、不写计划、不提交资产漏洞。\n请阅读以下专员卡壳汇报和实时状态，提交一份结构化解决方案：根因、可选方案、建议新 Task 草案（标题/角色/目标/验收/依赖）、建议重开/取消任务、风险与需要人类确认的事项。\n必须调用一次 venery_meeting_report（stage=solution，meetingId=${meetingId}）。不要只输出文字。\n\n## 专员汇报\n${reports.length === 0 ? '（无专员汇报）' : reports}\n\n## 当前状态\n${this.recoveryBrief()}`
+    try {
+      const runId = this.env.ids.run()
+      const { promise } = this.launcher.launch({
+        runId,
+        agent: staff,
+        role: 'staff',
+        taskId: null,
+        instruction,
+        allowedTools: this.staffTools(),
+        timeoutMs: this.env.settings.get().exploration.allHandsStaffTimeoutMs,
+      })
+      runtime.staffRunId = runId
+      void promise.then(
+        (outcome) => { void this.onStaffSolutionFinished(meetingId, staff, outcome).catch((error: unknown) => this.env.log('warn', 'recovery staff callback failed', { error: asAppError(error).message })) },
+        (error: unknown) => {
+          this.env.log('warn', 'recovery staff run crashed', { error: asAppError(error).message })
+          void this.startCommanderDecision(meetingId).catch(() => undefined)
+        },
+      )
+    } catch (error) {
+      this.env.log('warn', 'recovery staff launch failed', { error: asAppError(error).message })
+      await this.startCommanderDecision(meetingId)
+    }
+  }
+
+  private async onStaffSolutionFinished(meetingId: string, staff: Agent, outcome: RunOutcome): Promise<void> {
+    if (this.disposed) return
+    const runtime = this.recoveryMeeting
+    if (runtime === null || runtime.meetingId !== meetingId || runtime.phase !== 'synthesis') return
+    await this.ensureMeetingReport(meetingId, staff, 'solution', outcome.text, null)
+    runtime.phase = 'decision'
+    await this.startCommanderDecision(meetingId)
+  }
+
+  private async startCommanderDecision(meetingId: string): Promise<void> {
+    const runtime = this.recoveryMeeting
+    if (runtime === null || runtime.meetingId !== meetingId) return
+    if (runtime.phase === 'decision' && runtime.decisionRunId !== null) return
+    const state = this.env.store.state
+    const meeting = state.meetings.get(meetingId)
+    const commander = this.findAgent('commander')
+    if (meeting === undefined || meeting.status !== 'open' || commander === undefined) {
+      await this.finishRecoveryMeeting(meetingId, '总指挥或会议不可用，自动结束')
+      return
+    }
+    runtime.phase = 'decision'
+    runtime.decisionRunId = this.env.ids.run()
+    await this.setMeetingPhase(meetingId, 'decision')
+    await this.setRecovery({ phase: 'meeting_decision', meetingId }, `recovery:decision:${state.seq}`)
+    const reports = meeting.briefs.filter((brief) => brief.stage === 'report')
+      .map((brief) => `### ${brief.author}\n${brief.text}`).join('\n\n')
+    const solution = meeting.briefs.filter((brief) => brief.stage === 'solution')
+      .map((brief) => brief.text).join('\n\n')
+    const instruction = `## 全员恢复会议：总指挥决议\n会议=${meetingId}。你是总指挥。以下是专员汇报和参谋方案。现在必须形成可执行结论：\n- 用现有工具创建/批准/重开任务、请求新计划或调整方向；\n- 如果目标已达成，按正常流程收尾；\n- 如果仍需要人类，明确记录；\n- 最后必须调用一次 venery_meeting_close（meetingId=${meetingId}）记录 decision。\n你在会议中的新任务会在会议关闭后由调度器派发。\n\n## 专员汇报\n${reports.length === 0 ? '（无）' : reports}\n\n## 参谋方案\n${solution.length === 0 ? '（无）' : solution}\n\n## 当前状态\n${this.recoveryBrief()}`
+    try {
+      const launched = this.launcher.launch({
+        runId: runtime.decisionRunId,
+        agent: commander,
+        role: 'commander',
+        taskId: null,
+        instruction,
+        timeoutMs: this.env.settings.get().exploration.allHandsDecisionTimeoutMs,
+      })
+      void launched.promise.then(
+        (outcome) => { void this.onCommanderDecisionFinished(meetingId, outcome).catch((error: unknown) => this.env.log('warn', 'recovery decision callback failed', { error: asAppError(error).message })) },
+        (error: unknown) => {
+          this.env.log('warn', 'recovery commander decision crashed', { error: asAppError(error).message })
+          void this.finishRecoveryMeeting(meetingId, '总指挥决议运行失败，自动结束').catch(() => undefined)
+        },
+      )
+    } catch (error) {
+      this.env.log('warn', 'recovery commander decision launch failed', { error: asAppError(error).message })
+      await this.finishRecoveryMeeting(meetingId, '总指挥决议无法启动，自动结束')
+    }
+  }
+
+  private async onCommanderDecisionFinished(meetingId: string, outcome: RunOutcome): Promise<void> {
+    if (this.disposed) return
+    const state = this.env.store.state
+    const meeting = state.meetings.get(meetingId)
+    const otherActive = this.runner.activeRuns().some((id) => id !== outcome.runId)
+    if (meeting !== undefined && meeting.status === 'open') {
+      await this.finishRecoveryMeeting(meetingId, outcome.text.trim().length > 0 ? outcome.text.trim().slice(0, 2000) : '总指挥决议运行结束，会议自动关闭', otherActive)
+    } else {
+      await this.completeRecoveryMeeting(meetingId, otherActive)
+    }
+  }
+
+  private async finishRecoveryMeeting(meetingId: string, decision: string, otherActive = false): Promise<void> {
+    const state = this.env.store.state
+    try {
+      await this.env.bus.dispatch('meeting.close', {
+        actor: this.systemActor(),
+        projectId: this.env.store.projectId,
+        missionId: this.env.store.missionId,
+        payload: { meetingId, decision, action: 'none', taskId: '' },
+        idempotencyKey: `sys:recovery-meeting-close:${meetingId}`,
+      })
+    } catch (error) {
+      this.env.log('warn', 'recovery meeting close failed', { error: asAppError(error).message })
+    }
+    await this.completeRecoveryMeeting(meetingId, otherActive)
+  }
+
+  private async completeRecoveryMeeting(meetingId: string, otherActive = false): Promise<void> {
+    const state = this.env.store.state
+    const before = this.recoveryMeetingStartFingerprint
+    const changed = before === null || this.recoveryFingerprint() !== before
+    const runnable = this.hasRecoveryRunnableWork()
+    this.recoveryMeeting = null
+    this.recoveryMeetingStartFingerprint = null
+    const recovery = recoveryState(state)
+    const phase = !changed && !otherActive && !runnable && state.exploration?.goal.status !== 'reached' ? 'waiting_human' as const : 'idle' as const
+    await this.setRecovery({
+      phase,
+      meetingId: null,
+      waitingForHuman: phase === 'waiting_human',
+      lastDecision: phase === 'waiting_human' ? '全员大会未产生新的执行进展，等待人类确认' : recovery.lastDecision,
+    }, `recovery:meeting-complete:${state.seq}`)
+    this.schedule()
+  }
+
+  private hasRecoveryRunnableWork(): boolean {
+    const state = this.env.store.state
+    const tasks = tasksOfMission(state)
+    if (tasks.some((task) => ['ready', 'approved', 'running', 'review', 'proposed'].includes(task.status))) return true
+    if ([...state.plans.values()].some((plan) => plan.status === 'proposed')) return true
+    return false
+  }
+
+  private async resumeRecoveryMeeting(): Promise<void> {
+    const state = this.env.store.state
+    const recovery = recoveryState(state)
+    if (recovery.meetingId === null) {
+      await this.setRecovery({ phase: 'idle', meetingId: null }, `recovery:meeting-missing-recover:${state.seq}`)
+      return
+    }
+    if (this.recoveryMeeting !== null) return
+    const meeting = state.meetings.get(recovery.meetingId)
+    if (meeting === undefined || meeting.status !== 'open') {
+      await this.setRecovery({ phase: 'idle', meetingId: null }, `recovery:meeting-closed-resume:${state.seq}`)
+      return
+    }
+    const agents = [...state.agents.values()]
+    const reportAgents = (meeting.participantAgents ?? []).map((id) => agents.find((agent) => agent.id === id))
+      .filter((agent): agent is Agent => agent !== undefined && (agent.role === 'specialist' || agent.role === 'qa'))
+    if (recovery.phase === 'meeting_reports') {
+      this.recoveryMeeting = {
+        meetingId: meeting.id,
+        phase: 'reports',
+        pendingReports: new Set<string>(),
+        reportAgents,
+        staffRunId: null,
+        decisionRunId: null,
+      }
+      this.launchRecoveryReports(meeting.id)
+      return
+    }
+    const runtime: RecoveryMeetingRuntime = {
+      meetingId: meeting.id,
+      phase: recovery.phase === 'meeting_synthesis' ? 'synthesis' : 'decision',
+      pendingReports: new Set<string>(),
+      reportAgents,
+      staffRunId: null,
+      decisionRunId: null,
+    }
+    this.recoveryMeeting = runtime
+    if (recovery.phase === 'meeting_synthesis') {
+      const hasSolution = meeting.briefs.some((brief) => brief.stage === 'solution')
+      if (hasSolution) await this.startCommanderDecision(meeting.id)
+      else {
+        runtime.phase = 'reports'
+        await this.startStaffSynthesis(meeting.id)
+      }
+    } else {
+      await this.startCommanderDecision(meeting.id)
+    }
+  }
+
   abortTask(taskId: string, reason: string): void {
     const runId = this.specialistRuns.get(taskId)
     if (runId !== undefined) this.runner.abortRun(runId, reason)
@@ -646,30 +1390,9 @@ export class RuntimeKernel {
     return { specialists: this.specialistRuns.size, qa: this.qaRuns.size }
   }
 
-  private armWatchdog(): void {
-    const mission = this.env.store.state.mission
-    if (mission === null || mission.status !== 'running' || this.env.store.state.runtime.status !== 'running') return
-    if (this.watchdog !== null) return
-    const armedSeq = this.env.store.state.seq
-    this.watchdogSeq = armedSeq
-    this.watchdog = setTimeout(() => {
-      this.watchdog = null
-      if (this.disposed) return
-      const state = this.env.store.state
-      if (state.seq !== armedSeq || state.mission?.status !== 'running' || state.runtime.status !== 'running') return
-      const tasks = tasksOfMission(state)
-      if (tasks.some((task) => ['ready', 'running', 'review', 'proposed'].includes(task.status))) return
-      const stuck = tasks.filter((task) => ['failed', 'blocked', 'approved'].includes(task.status))
-      if (stuck.length === 0) return
-      this.env.hooks.notifyCommander?.(`系统警告：调度已停滞且没有可执行 Task。未解决任务：${stuck.map((task) => `${task.title}(${task.status})`).join('；')}`)
-      this.env.log('warn', 'scheduler stalled', { seq: state.seq, stuck: stuck.map((task) => task.id) })
-    }, 30_000)
-    this.watchdog.unref?.()
-  }
-
   dispose(): void {
     this.disposed = true
-    if (this.watchdog !== null) { clearTimeout(this.watchdog); this.watchdog = null }
+    this.clearRecoveryTimer()
     this.started = false
     this.timers?.dispose()
     this.timers = null

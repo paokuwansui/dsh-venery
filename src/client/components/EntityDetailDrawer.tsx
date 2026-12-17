@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import type { UiState, UiStore } from '../store/ui-store.js'
 import type { Translator } from '../locales.js'
 import type { DisplayKind, EntityDisplay } from '../display.js'
+import type { Task } from '../../shared/entities.js'
 import { fullTime, humanTime, resolveEntity } from '../display.js'
 import { ASSET_KIND_LABEL, ROLE_LABEL, TASK_STATUS_LABEL, TRACE_KIND_LABEL, roleLabel } from '../labels.js'
 import { Button } from './ui.js'
@@ -113,6 +114,32 @@ function Ref({ state, store, kind, id, fallback }: { state: UiState; store: UiSt
   }, `${KIND_LABEL[kind]}：${target.title}`)
 }
 
+function EnvironmentResultCard({ state, store, task }: { state: UiState; store: UiStore; task: Task }): ReactNode {
+  const manifest = state.environment
+  if (manifest === null) return null
+  const isEnvironmentTask = task.createdBy === 'environment' || task.agent.systemRole === 'environment' || manifest.taskId === task.id
+  if (!isEnvironmentTask) return null
+  const available = manifest.capabilities.filter((capability) => capability.status !== 'unavailable').length
+  const gaps = manifest.gaps.length === 0 ? '无' : manifest.gaps.map((gap) => gap.capability).join('、')
+  const sandbox = manifest.sandbox === null ? '无' : `${manifest.sandbox.engine} ${manifest.sandbox.image} (${manifest.sandbox.status})`
+  const boardEntry = [...state.board].reverse().find((entry) => entry.summary.includes('全局环境声明'))
+  return h('section', { className: 'v-detail-section v-environment-result' },
+    h('h4', null, '环境初始化结果'),
+    h('dl', { className: 'v-detail-kv' },
+      h('dt', null, '执行后端'), h('dd', null, manifest.backend),
+      h('dt', null, '沙箱'), h('dd', null, sandbox),
+      h('dt', null, '能力'), h('dd', null, `${available}/${manifest.capabilities.length}`),
+      h('dt', null, '缺口'), h('dd', null, gaps),
+      h('dt', null, '记忆 ID'), h('dd', null, manifest.memoryId ?? '无'),
+      h('dt', null, '清单版本'), h('dd', null, `v${manifest.version}`)),
+    h('div', { className: 'v-entity-refs' },
+      h(Button, { label: '环境与能力', onClick: () => { store.openSettings('environment') } }),
+      h(Button, { label: '记忆', onClick: () => { store.openSettings('memory') } }),
+      boardEntry === undefined
+        ? h(Button, { label: '看板', onClick: () => { store.openSettings('board') } })
+        : h(Button, { label: '查看环境看板', onClick: () => { store.select({ kind: 'board', id: boardEntry.id }) } })))
+}
+
 function TaskDetail({ state, store, id }: { state: UiState; store: UiStore; id: string }): ReactNode {
   const task = state.tasks.get(id)
   if (task === undefined) return null
@@ -121,6 +148,15 @@ function TaskDetail({ state, store, id }: { state: UiState; store: UiStore; id: 
     h('section', { className: 'v-detail-section' }, h('h4', null, '目标'), h('p', { className: 'v-detail-para' }, task.goal || '暂无目标')),
     h('section', { className: 'v-detail-section' }, h('h4', null, '验收标准'), h('p', { className: 'v-detail-para' }, task.acceptance || '暂无验收标准')),
     task.blockedReason === null ? null : h('section', { className: 'v-detail-section' }, h('h4', null, '阻塞原因'), h('p', { className: 'v-danger-text' }, task.blockedReason)),
+    task.lastSubmissionSummary === undefined || task.lastSubmissionSummary.trim().length === 0
+      ? null
+      : h('section', { className: 'v-detail-section' }, h('h4', null, '提交摘要'),
+        h('p', { className: 'v-detail-para', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, task.lastSubmissionSummary)),
+    task.lastAcceptanceNote === undefined || task.lastAcceptanceNote === null || task.lastAcceptanceNote.trim().length === 0
+      ? null
+      : h('section', { className: 'v-detail-section' }, h('h4', null, 'QA 验收说明'),
+        h('p', { className: 'v-detail-para', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, task.lastAcceptanceNote)),
+    h(EnvironmentResultCard, { state, store, task }),
     h('section', { className: 'v-detail-section' }, h('h4', null, '执行者'), h('p', null,
       owner === undefined ? '尚未分配' : h(Ref, { state, store, kind: 'agent', id: owner.id }))),
     h('section', { className: 'v-detail-section' }, h('h4', null, '证据'),
@@ -133,12 +169,16 @@ function TaskDetail({ state, store, id }: { state: UiState; store: UiStore; id: 
     h('section', { className: 'v-detail-section' }, h('h4', null, '时间'),
       h('dl', { className: 'v-detail-kv' },
         h('dt', null, '创建'), h('dd', null, fullTime(task.createdAt)),
-        h('dt', null, '更新'), h('dd', null, fullTime(task.updatedAt)))),
+        h('dt', null, '更新'), h('dd', null, fullTime(task.updatedAt)),
+        h('dt', null, '开始'), h('dd', null, task.startedAt === null || task.startedAt === undefined ? '尚未开始' : fullTime(task.startedAt)),
+        h('dt', null, '执行时限'), h('dd', null, `${task.budget.maxMinutes} 分钟`))),
     h('div', { className: 'v-entity-refs' },
       task.status === 'proposed' && state.capabilities.includes('task.approve')
         ? h(Button, { label: '批准任务', variant: 'primary', onClick: () => { void store.approveTask(task.id) } }) : null,
       task.status === 'ready' && state.capabilities.includes('task.assign')
-        ? h(Button, { label: '派发任务', variant: 'primary', onClick: () => { void store.dispatchTask(task.id) } }) : null))
+        ? h(Button, { label: '派发任务', variant: 'primary', onClick: () => { void store.dispatchTask(task.id) } }) : null,
+      (task.status === 'blocked' || task.status === 'failed') && state.capabilities.includes('task.reopen')
+        ? h(Button, { label: '重开任务', variant: 'primary', onClick: () => { void store.reopenTask(task.id, 'human_reopen') } }) : null))
 }
 
 function AssetDetail({ state, store, id }: { state: UiState; store: UiStore; id: string }): ReactNode {

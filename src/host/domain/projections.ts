@@ -33,6 +33,7 @@ export function toAgentView(agent: Agent): AgentSpecView {
     currentTaskId: agent.currentTaskId,
     lastTaskId: agent.lastTaskId,
     core: agent.core,
+    ...(agent.systemRole === undefined ? {} : { systemRole: agent.systemRole }),
   }
 }
 
@@ -62,6 +63,10 @@ export function toMeetingView(meeting: Meeting): MeetingView {
     status: meeting.status,
     createdAt: meeting.createdAt,
     closedAt: meeting.closedAt,
+    ...(meeting.kind === undefined ? {} : { kind: meeting.kind }),
+    ...(meeting.phase === undefined ? {} : { phase: meeting.phase }),
+    ...(meeting.participantAgents === undefined ? {} : { participantAgents: meeting.participantAgents }),
+    ...(meeting.deadlineAt === undefined ? {} : { deadlineAt: meeting.deadlineAt }),
   }
 }
 
@@ -202,6 +207,7 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
     }
     case 'meeting.opened':
     case 'meeting.briefed':
+    case 'meeting.phase':
     case 'meeting.closed': {
       const meetingId = event.type === 'meeting.opened' ? event.payload.meeting.id : event.payload.meetingId
       const meeting = state.meetings.get(meetingId)
@@ -214,6 +220,7 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
     case 'runtime.paused':
     case 'runtime.resumed':
     case 'runtime.deadline_set':
+    case 'runtime.recovery':
       return message(seq, 'runtime.updated', { runtime: { ...state.runtime } })
     case 'chat.message': {
       const chat = state.chat.find((candidate) => candidate.id === event.payload.message.id)
@@ -240,6 +247,7 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
     case 'memory.added':
     case 'memory.updated':
     case 'memory.removed':
+    case 'environment.updated':
     case 'handoff.created':
     case 'ledger.recorded':
       return message(seq, 'noop')

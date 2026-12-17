@@ -211,6 +211,25 @@ export function Root({ store, t }: RootProps): ReactNode {
     : state.connection === 'reconnecting'
       ? t('connection.reconnecting')
       : null
+  const recovery = state.runtime.recovery
+  const bootstrapBanner = state.mission?.status === 'bootstrapping'
+    ? '环境初始化：第一个任务正在探测本机、DSH、Docker 沙箱、技能和工具。完成后参谋才能制定计划。'
+    : null
+  const recoveryBanner = recovery === undefined || recovery.marker !== 1
+    ? null
+    : recovery.phase === 'commander_check' || recovery.phase === 'commander_answered'
+      ? '恢复检查：总指挥正在确认是否结束'
+      : recovery.phase === 'meeting_pending'
+        ? '恢复检查：准备召开全员大会'
+        : recovery.phase === 'meeting_reports'
+          ? '全员大会：专员汇报卡壳点'
+          : recovery.phase === 'meeting_synthesis'
+            ? '全员大会：参谋正在综合方案'
+            : recovery.phase === 'meeting_decision'
+              ? '全员大会：总指挥正在决策'
+              : recovery.phase === 'waiting_human'
+                ? '恢复已暂停，等待人类确认'
+                : null
 
   const appearance = state.settings?.appearance
   const rootStyle = {
@@ -231,6 +250,10 @@ export function Root({ store, t }: RootProps): ReactNode {
       h('span', null, banner),
       h('span', { className: 'v-spacer' }),
       state.connection === 'offline' ? h(Button, { label: t('common.retry'), variant: 'ghost', onClick: () => { void store.reloadSnapshot() } }) : null),
+    recoveryBanner === null ? null : h('div', { className: 'v-banner', 'data-kind': 'info', role: 'status' },
+      h('span', null, recoveryBanner),
+      recovery !== undefined && recovery.meetingId !== null ? h('span', { className: 'v-muted' }, `会议 ${recovery.meetingId}`) : null),
+    bootstrapBanner === null ? null : h('div', { className: 'v-banner', 'data-kind': 'info', role: 'status' }, h('span', null, bootstrapBanner)),
     h(TopBar, {
       state,
       store,
@@ -244,7 +267,7 @@ export function Root({ store, t }: RootProps): ReactNode {
     state.lastError === null ? null : h('div', { className: 'v-error-box', role: 'alert' },
       `${state.lastError.code}: ${state.lastError.message}`,
       h('span', { className: 'v-spacer' }),
-      h(Button, { label: t('common.retry'), variant: 'ghost', onClick: () => { store.clearError(); void store.reloadSnapshot() } }),
+      h(Button, { label: t('common.retry'), variant: 'ghost', onClick: () => { void store.retryConnection() } }),
       h(Button, { label: '✕', variant: 'ghost', onClick: () => store.clearError() })),
     state.connection === 'empty' || state.project === null
       ? h(EmptyState, { store, t, onCreate: () => setDialog('create') })

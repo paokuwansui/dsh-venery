@@ -6,10 +6,11 @@ import { SystemClock, CryptoIdGenerator } from './contracts/ids.js'
 import { ProjectRegistry } from './storage/project-registry.js'
 import { SettingsStore } from './storage/settings-store.js'
 import { ProjectManager } from './project-manager.js'
-import { HttpGateway, type DshConnectionAdmission } from './http/gateway.js'
+import { HttpGateway } from './http/gateway.js'
 import { PLUGIN_NAME } from './constants.js'
 import { asAppError, VeneryError } from './contracts/errors.js'
 import { registerVenerySkillProvider } from './skills/skill-provider.js'
+import { discoverBundledSkillDirectories, discoverRedteamSkillDirectories } from './skills/skill-directories.js'
 import { applyMcpRegistry, disposeMcpRegistry } from './skills/mcp-registry.js'
 import { WeChatBridge } from './wechat/wechat-bridge.js'
 
@@ -40,7 +41,22 @@ export function createVeneryPlugin(ctx: DshContext, config: PluginConfig): Vener
     initFailure = error instanceof Error ? error : new Error(String(error))
     log('error', 'venery initialization failed', { error: asAppError(error).message })
   })
-  void ready.then(() => {
+  void ready.then(async () => {
+    if (initFailure === null) {
+      const discovered = [...discoverBundledSkillDirectories(), ...discoverRedteamSkillDirectories(config.root)]
+      if (discovered.length > 0) {
+        try {
+          await settings.update((current) => {
+            const directories = current.capability.skills.directories
+            for (const directory of discovered) {
+              if (!directories.some((row) => row.path === directory.path)) directories.push(directory)
+            }
+          })
+        } catch (error) {
+          log('warn', 'redteam skill directory discovery failed', { error: asAppError(error).message })
+        }
+      }
+    }
     const result = applyMcpRegistry(ctx, settings)
     if (!result.ok) log('warn', 'MCP startup registration incomplete', { errors: result.errors })
   })
@@ -51,7 +67,6 @@ export function createVeneryPlugin(ctx: DshContext, config: PluginConfig): Vener
     ids,
     ready,
     log,
-    connection: () => ctx.get('connection') as DshConnectionAdmission | undefined,
     failure: () => (initFailure === null ? null : new VeneryError('INTERNAL', `插件初始化失败：${initFailure.message}`)),
   })
   const disposers: Array<() => void> = []
@@ -66,7 +81,7 @@ export function createVeneryPlugin(ctx: DshContext, config: PluginConfig): Vener
   } catch (error) {
     log('warn', 'DSH skills service unavailable', { error: asAppError(error).message })
   }
-  const offRoutes = ctx.inject(['webServer'], (host) => {
+  const offRoutes = ctx.inject(['webServer', 'connection'], (host) => {
     try {
       const webServer = host.get('webServer') as DshWebServer | undefined
       if (webServer === undefined) return

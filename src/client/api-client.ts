@@ -49,12 +49,33 @@ export class ApiClient {
   }
 
   async bootstrap(): Promise<BootstrapData> {
-    const response = await fetch(ROUTES.bootstrap, { credentials: 'same-origin' })
-    if (!response.ok) throw new ApiError('UNAUTHENTICATED', `获取 bootstrap 失败（HTTP ${response.status}）`)
-    const body = await response.json() as ApiResponse<BootstrapData>
-    if (!body.ok || body.data === undefined) throw new ApiError(body.error?.code ?? 'INTERNAL', body.error?.message ?? 'bootstrap 失败')
-    this.csrfToken = body.data.csrfToken
-    return body.data
+    let lastError: ApiError | null = null
+    const delays = [250, 500, 1000, 1500, 2500]
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        const response = await fetch(ROUTES.bootstrap, { credentials: 'same-origin' })
+        if (response.ok) {
+          const body = await response.json() as ApiResponse<BootstrapData>
+          if (!body.ok || body.data === undefined) throw new ApiError(body.error?.code ?? 'INTERNAL', body.error?.message ?? 'bootstrap 失败')
+          this.csrfToken = body.data.csrfToken
+          return body.data
+        }
+        if (response.status === 401) {
+          lastError = new ApiError('UNAUTHENTICATED', '获取 bootstrap 失败（HTTP 401：DSH 浏览器会话未认证，请用 DSH 启动时带 token 的地址重新打开页面）')
+        } else if (response.status === 404) {
+          lastError = new ApiError('NOT_FOUND', '获取 bootstrap 失败（HTTP 404：Venery Host 路由尚未就绪）')
+        } else {
+          throw new ApiError(response.status === 403 ? 'FORBIDDEN' : 'INTERNAL', `获取 bootstrap 失败（HTTP ${response.status}）`)
+        }
+      } catch (error) {
+        if (error instanceof ApiError) throw error
+        lastError = new ApiError('INTERNAL', `获取 bootstrap 失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+      const delay = delays[attempt]
+      if (delay === undefined) break
+      await new Promise<void>((resolve) => setTimeout(resolve, delay))
+    }
+    throw lastError ?? new ApiError('INTERNAL', '获取 bootstrap 失败')
   }
 
   async command<T>(op: string, projectId: string | null, payload: unknown, options: { idempotencyKey?: string; expectedSeq?: number } = {}): Promise<T> {

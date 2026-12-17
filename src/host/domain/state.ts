@@ -34,6 +34,7 @@ import type {
   Trace,
 } from '../../shared/entities.js'
 import { SCHEMA_VERSION as VERSION } from '../../shared/entities.js'
+import type { EnvironmentManifest } from '../../shared/environment.js'
 
 export interface Tombstones {
   assets: Set<string>
@@ -60,6 +61,7 @@ export interface VeneryState {
   traces: Trace[]
   meetings: Map<string, Meeting>
   exploration: Exploration | null
+  environment: EnvironmentManifest | null
   runtime: RuntimeState
   timers: Map<string, TimerRecord>
   runs: Map<RunId, import('../../shared/entities.js').AgentRunRecord>
@@ -97,7 +99,11 @@ export function createEmptyState(projectId: ProjectId): VeneryState {
     traces: [],
     meetings: new Map(),
     exploration: null,
-    runtime: { status: 'idle', pausedAt: null, pauseReason: null, deadline: null, generation: 0 },
+    environment: null,
+    runtime: {
+      status: 'idle', pausedAt: null, pauseReason: null, deadline: null, generation: 0,
+      recovery: { marker: 0, phase: 'idle', armedAt: null, checkRunId: null, checkCount: 0, lastCheckAt: null, lastDecision: '', allHandsRequested: false, meetingId: null, meetingRound: 0, waitingForHuman: false, lastDecisionAt: null },
+    },
     timers: new Map(),
     runs: new Map(),
     chat: [],
@@ -170,6 +176,7 @@ interface SerializedState {
   traces: Trace[]
   meetings: Array<[string, Meeting]>
   exploration: Exploration | null
+  environment: EnvironmentManifest | null
   runtime: RuntimeState
   timers: Array<[string, TimerRecord]>
   runs: Array<[string, import('../../shared/entities.js').AgentRunRecord]>
@@ -205,6 +212,7 @@ export function serializeState(state: VeneryState): SerializedState {
     traces: state.traces,
     meetings: mapEntries(state.meetings),
     exploration: state.exploration,
+    environment: state.environment,
     runtime: state.runtime,
     timers: mapEntries(state.timers),
     runs: mapEntries(state.runs),
@@ -268,6 +276,7 @@ export function deserializeState(raw: unknown): VeneryState {
   state.traces = asArray(data.traces, 'traces') as Trace[]
   state.meetings = asPairs<Meeting>(data.meetings, 'meetings')
   state.exploration = (data.exploration ?? null) as Exploration | null
+  state.environment = (data.environment ?? null) as EnvironmentManifest | null
   state.runtime = asRecord(data.runtime, 'runtime') as unknown as RuntimeState
   state.timers = asPairs<TimerRecord>(data.timers, 'timers')
   state.runs = asPairs(data.runs, 'runs')

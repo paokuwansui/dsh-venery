@@ -39,7 +39,7 @@ export interface Actor {
   runId?: RunId
 }
 
-export type MissionStatus = 'planning' | 'running' | 'done'
+export type MissionStatus = 'bootstrapping' | 'planning' | 'running' | 'done'
 export type GoalStatus = 'open' | 'met' | 'blocked' | 'canceled'
 export type ConstraintType = 'deny' | 'allow'
 
@@ -168,6 +168,8 @@ export interface AgentSpec {
   skills: string[]
   mcp: string[]
   tier: string
+  /** Dedicated system identity, e.g. the one-shot environment specialist. */
+  systemRole?: string
 }
 
 export interface TaskBudget {
@@ -205,6 +207,8 @@ export interface Task {
   createdBy: string
   qaAttempts: number
   lastSubmissionSummary?: string
+  /** QA acceptance note for the last accepted submission. */
+  lastAcceptanceNote?: string | null
   lastRejectionReason?: string | null
   lastRejectedAt?: EpochMs | null
   reworkRootId?: TaskId | null
@@ -215,6 +219,8 @@ export interface Task {
   lastRejectionSuggestedRole?: string | null
   lastRejectionRecoverable?: boolean
   lastRejectionEscalated?: boolean
+  /** Start of the current execution attempt; the execution deadline starts here, not at creation. */
+  startedAt?: EpochMs | null
   createdAt: EpochMs
   updatedAt: EpochMs
 }
@@ -230,6 +236,7 @@ export interface Agent {
   skills: string[]
   mcp: string[]
   prompt: string
+  systemRole?: string
   currentTaskId: TaskId | null
   lastTaskId: TaskId | null
   core: boolean
@@ -249,6 +256,7 @@ export interface AgentSpecView {
   currentTaskId: TaskId | null
   lastTaskId: TaskId | null
   core: boolean
+  systemRole?: string
 }
 
 export type BoardKind =
@@ -328,6 +336,9 @@ export interface MeetingBrief {
   author: string
   text: string
   createdAt: EpochMs
+  agentId?: AgentId
+  taskId?: TaskId | null
+  stage?: 'report' | 'solution'
 }
 
 export interface Meeting {
@@ -341,6 +352,10 @@ export interface Meeting {
   status: 'open' | 'closed'
   createdAt: EpochMs
   closedAt: EpochMs | null
+  kind?: 'normal' | 'recovery'
+  phase?: 'reports' | 'synthesis' | 'decision' | 'closed'
+  participantAgents?: AgentId[]
+  deadlineAt?: EpochMs | null
 }
 
 export type CommandStatus = 'running' | 'finished'
@@ -458,12 +473,38 @@ export interface TimerRecord {
   dueAt: EpochMs
 }
 
+export type RecoveryPhase =
+  | 'idle'
+  | 'commander_check'
+  | 'commander_answered'
+  | 'meeting_pending'
+  | 'meeting_reports'
+  | 'meeting_synthesis'
+  | 'meeting_decision'
+  | 'waiting_human'
+
+export interface RecoveryState {
+  marker: 0 | 1
+  phase: RecoveryPhase
+  armedAt: EpochMs | null
+  checkRunId: RunId | null
+  checkCount: number
+  lastCheckAt: EpochMs | null
+  lastDecision: string
+  allHandsRequested: boolean
+  meetingId: MeetingId | null
+  meetingRound: number
+  waitingForHuman: boolean
+  lastDecisionAt: EpochMs | null
+}
+
 export interface RuntimeState {
   status: 'idle' | 'running' | 'paused' | 'deadline' | 'done'
   pausedAt: EpochMs | null
   pauseReason: string | null
   deadline: EpochMs | null
   generation: number
+  recovery?: RecoveryState
 }
 
 export interface IdempotencyRecord {
@@ -498,6 +539,8 @@ export interface ExplorationNode {
   status: 'known' | 'dead' | 'blocked'
   assetId?: AssetId
   findingId?: FindingId
+  /** Task that produced this node; used to group the exploration layout. */
+  producedByTaskId?: TaskId
   /** Original asset semantics retained for target-aware candidate generation. */
   assetKind?: AssetKind
   tags?: string[]
@@ -631,7 +674,7 @@ export interface AutomationRule {
 
 export const CAPABILITIES = [
   'project.create', 'project.read', 'project.setScope', 'project.delete',
-  'mission.read', 'mission.updateGoal', 'mission.close',
+  'mission.read', 'mission.updateGoal', 'mission.close', 'mission.bootstrapComplete',
   'plan.write', 'plan.approve',
   'task.create', 'task.approve', 'task.ready', 'task.assign', 'task.submit', 'task.failed', 'task.block',
   'task.qaAccept', 'task.qaReject', 'task.reopen', 'task.cancel',
@@ -641,8 +684,9 @@ export const CAPABILITIES = [
   'trace.read', 'trace.record',
   'memory.read', 'memory.write',
   'exploration.read', 'exploration.next', 'exploration.mark',
-  'meeting.request', 'meeting.close',
-  'runtime.pause', 'runtime.resume', 'runtime.deadline',
+  'environment.read', 'environment.write',
+  'meeting.request', 'meeting.report', 'meeting.close',
+  'runtime.pause', 'runtime.resume', 'runtime.deadline', 'recovery.update', 'recovery.answer',
   'config.read', 'config.write',
   'automation.read', 'automation.write',
   'agent.read', 'agent.write', 'agent.stop',
@@ -661,6 +705,7 @@ export interface RuntimeView {
   pauseReason: string | null
   deadline: EpochMs | null
   generation: number
+  recovery?: RecoveryState
 }
 
 export interface TraceView {
@@ -685,6 +730,10 @@ export interface MeetingView {
   status: 'open' | 'closed'
   createdAt: EpochMs
   closedAt: EpochMs | null
+  kind?: Meeting['kind']
+  phase?: Meeting['phase']
+  participantAgents?: AgentId[]
+  deadlineAt?: EpochMs | null
 }
 
 export interface CommandSummaryView {
@@ -719,6 +768,7 @@ export interface UiSnapshot {
   commands?: CommandSummaryView[]
   memories: Memory[]
   exploration: Exploration | null
+  environment: import('./environment.js').EnvironmentManifest | null
   meetings: MeetingView[]
   capabilities: Capability[]
   counts: {

@@ -10,11 +10,11 @@ import { previewRoute, routeSummary } from '../model-routing-preview.js'
 import { CapabilityPanel } from './CapabilityPanel.js'
 import { WechatPanel } from './WechatPanel.js'
 
-const TABS: SettingsTab[] = ['operator', 'custom', 'models', 'roles', 'prompts', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'security', 'exploration', 'memory', 'report', 'automation', 'board', 'appearance']
+const TABS: SettingsTab[] = ['operator', 'custom', 'models', 'roles', 'prompts', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'security', 'exploration', 'environment', 'memory', 'report', 'automation', 'board', 'appearance']
 const TAB_GROUPS: Array<{ id: string; label: string; icon: string; tabs: SettingsTab[] }> = [
   { id: 'identity', label: '身份与授权', icon: '◇', tabs: ['operator', 'security'] },
   { id: 'models', label: '模型与 Agent', icon: '⬡', tabs: ['custom', 'models', 'roles', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'prompts'] },
-  { id: 'runtime', label: '运行与自动化', icon: '☰', tabs: ['exploration', 'automation'] },
+  { id: 'runtime', label: '运行与自动化', icon: '☰', tabs: ['exploration', 'environment', 'automation'] },
   { id: 'content', label: '内容与报告', icon: '▤', tabs: ['memory', 'board', 'report'] },
   { id: 'system', label: '界面与系统', icon: '▣', tabs: ['appearance'] },
 ]
@@ -31,6 +31,7 @@ const TAB_DESC: Record<SettingsTab, string> = {
   skills: '按专员角色配置默认技能',
   mcp: '按专员角色配置 MCP 服务名',
   exploration: '前沿上限、风险上限与自动扩展',
+  environment: '执行后端、Docker 沙箱、工具安装与能力缺口',
   memory: '注入上限与项目记忆',
   report: '报告标题、语言、页脚与证据附录',
   automation: '自动创建任务的事件规则',
@@ -48,7 +49,7 @@ function confidenceLabel(value: number): string {
 }
 const TAB_LABEL: Record<SettingsTab, string> = {
   operator: '操作者身份', security: '命令与安全', custom: '模型注册表', models: '模型档位', roles: '角色路由', prompts: '提示词中心',
-  agents: 'Agent 默认配置', capability: '技能与 MCP', wechat: '微信 ClawBot', skills: '技能', mcp: 'MCP', exploration: '探索策略', memory: '记忆', report: '报告输出',
+  agents: 'Agent 默认配置', capability: '技能与 MCP', wechat: '微信 ClawBot', skills: '技能', mcp: 'MCP', exploration: '探索策略', environment: '环境与能力', memory: '记忆', report: '报告输出',
   automation: '自动化规则', board: '看板与会议', appearance: '外观与主题',
 }
 
@@ -226,6 +227,7 @@ function SettingsPageContent({ tab, config, state, store, t }: SettingsProps & {
     case 'wechat': return h(WechatPanel, { config, store, t })
     case 'security': return h(SecurityTab, { config, store, t })
     case 'exploration': return h(ExplorationTab, { config, store, t })
+    case 'environment': return h(EnvironmentTab, { config, state, store, t })
     case 'report': return h(ReportTab, { config, store, t })
     case 'appearance': return h(AppearanceTab, { config, store, t })
     case 'custom': return h(CustomModelsTab, { config, store, t })
@@ -269,6 +271,7 @@ function OperatorTab({ config, store, t }: { config: ConfigView; store: UiStore;
     h(Field, { label: '操作者名称' }, h(TextInput, { value: form.displayName, onChange: (value) => setForm({ ...form, displayName: value }), ariaLabel: '操作者名称' })),
     h(Field, { label: '组织 / 团队' }, h(TextInput, { value: form.organization, onChange: (value) => setForm({ ...form, organization: value }), ariaLabel: '组织' })),
     h(Field, { label: '默认 scope（新建项目预填）' }, h(TextInput, { value: form.defaultScope, onChange: (value) => setForm({ ...form, defaultScope: value }), ariaLabel: '默认 scope' })),
+    h(Check, { label: '默认全部授权（无需逐项询问，指挥官下发的任务均视为已授权）', checked: form.autoAuthorizeAll, onChange: (value) => setForm({ ...form, autoAuthorizeAll: value }) }),
     h(Field, { label: '长期授权说明（写入上下文）' }, h(TextArea, { value: form.authorizationNote, onChange: (value) => setForm({ ...form, authorizationNote: value }), rows: 3, ariaLabel: '授权说明' })),
     h(Check, { label: '危险操作需要人工二次确认', checked: form.confirmDestructive, onChange: (value) => setForm({ ...form, confirmDestructive: value }) }),
     h(SaveButton, { store, t, patch: { operator: form } }))
@@ -370,7 +373,7 @@ function AgentsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
       const row = defaults[role]
       if (row === undefined) return null
       const update = (patch: Partial<typeof row>): void => setDefaults({ ...defaults, [role]: { ...row, ...patch } })
-      return h('div', { key: `def-${role}`, className: 'v-card', style: { marginBottom: '6px' } },
+      return h('div', { key: `def-${role}`, className: 'v-card', style: { marginBottom: '18px' } },
         h('div', { className: 'v-card-head' }, h('strong', { className: 'v-card-title', style: { flex: 1 } }, roleLabel(role))),
         h('div', { className: 'v-inline' },
           h(TextInput, { value: row.name, onChange: (value) => update({ name: value }), placeholder: '默认代号', ariaLabel: `${role} 名称` }),
@@ -379,7 +382,7 @@ function AgentsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
             ...Object.entries(config.modelTiers).map(([key, tier]) => h('option', { key, value: key }, `${key} · ${tier.label}`)))),
         h('div', { className: 'v-card-sub' }, `技能：${row.skills.trim().length === 0 ? 0 : row.skills.split(',').filter(Boolean).length} 个（由「技能与 MCP」统一管理）`),
         h('div', { className: 'v-card-sub' }, `MCP：${row.mcp.trim().length === 0 ? 0 : row.mcp.split(',').filter(Boolean).length} 个（由「技能与 MCP」统一管理）`),
-        h(TextArea, { value: row.prompt, onChange: (value) => update({ prompt: value }), placeholder: '默认追加提示词', ariaLabel: `${role} 默认提示词`, rows: 2 }))
+        h(TextArea, { value: row.prompt, onChange: (value) => update({ prompt: value }), placeholder: '默认追加提示词', ariaLabel: `${role} 默认提示词`, rows: 6, className: 'v-prompt-box' }))
     }),
     h(Button, { label: t('settings.save'), variant: 'primary', onClick: save, state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, 'config.set'), disabledReason: null } }))
 }
@@ -413,6 +416,66 @@ function SecurityTab({ config, store, t }: { config: ConfigView; store: UiStore;
     h(Button, { label: t('settings.save'), variant: 'primary', onClick: save, state: { visible: true, enabled: true, loading: state_pendingPlaceholder(store, 'config.set'), disabledReason: null } }))
 }
 
+function EnvironmentTab({ config, state, store, t }: { config: ConfigView; state: UiState; store: UiStore; t: Translator }): ReactNode {
+  const [form, setForm] = useState(() => ({
+    allowToolInstall: config.environment.allowToolInstall,
+    allowToolAuthoring: config.environment.allowToolAuthoring,
+    allowHostInstall: config.environment.allowHostInstall,
+    executionBackend: config.environment.executionBackend,
+    dockerImage: config.environment.dockerImage,
+    dockerNetwork: config.environment.dockerNetwork,
+  }))
+  const manifest = state.environment
+  return h('div', null,
+    h(SectionTitle, { text: '环境与能力' }),
+    manifest === null
+      ? h('p', { className: 'v-muted' }, '环境初始化尚未完成。首任务完成后，这里会显示执行后端、沙箱、工具、技能和缺口。')
+      : h('div', null,
+        h('p', null, `执行后端：${manifest.backend}（${manifest.backendSource}）`),
+        h('p', null, `控制面：${manifest.controlPlane.os} / ${manifest.controlPlane.arch} / shell=${manifest.controlPlane.shell} / DSH=${manifest.controlPlane.dshVersion} / commandMode=${manifest.controlPlane.commandMode}`),
+        h('p', null, `网络：${manifest.controlPlane.network.join('、') || '无'}`),
+        h('p', null, `沙箱：${manifest.sandbox === null ? '无' : `${manifest.sandbox.engine} ${manifest.sandbox.image} ${manifest.sandbox.containerName} (${manifest.sandbox.status})`}`),
+        h('p', null, `工具：可用 ${manifest.tools.filter((tool) => tool.status === 'available').length} / 缺失 ${manifest.tools.filter((tool) => tool.status === 'missing').length}`),
+        h('div', { className: 'v-env-tools' },
+          manifest.tools.filter((tool) => tool.kind === 'generated' || tool.kind === 'installed' || tool.status === 'available').slice(0, 80).map((tool) =>
+            h('span', { key: tool.id, className: 'v-chip', title: `${tool.kind} ${tool.path} ${tool.notes}` }, `${tool.name}${tool.kind === 'generated' ? '·生成' : tool.kind === 'installed' ? '·安装' : ''}`))),
+        h('p', null, `能力：${manifest.capabilities.map((capability) => `${capability.id}=${capability.status}`).join('；')}`),
+        h('p', null, `技能：可用 ${manifest.skills.filter((skill) => skill.available).length} 个；来源 ${[...new Set(manifest.skills.map((skill) => skill.source))].join('、') || '仅内置'}`),
+        manifest.gaps.length > 0 ? h('p', { className: 'v-danger-text' }, `缺口：${manifest.gaps.map((gap) => gap.capability).join('、')}`) : null,
+        manifest.warnings.length > 0 ? h('p', { className: 'v-danger-text' }, `警告：${manifest.warnings.join('；')}`) : null,
+        h('div', { className: 'v-task-actions', style: { marginTop: '6px' } },
+          h(Button, { label: '重新探测', variant: 'ghost', onClick: () => { void store.refreshEnvironment() } }))),
+    h(SectionTitle, { text: '安装与生成策略' }),
+    h(Check, { label: '允许自动安装工具（Docker 沙箱内自动；宿主优先下载到工作目录）', checked: form.allowToolInstall, onChange: (value) => setForm({ ...form, allowToolInstall: value }) }),
+    h(Check, { label: '允许生成小型 Python 工具', checked: form.allowToolAuthoring, onChange: (value) => setForm({ ...form, allowToolAuthoring: value }) }),
+    h(Check, { label: '允许宿主系统级安装（默认关闭，需显式开启）', checked: form.allowHostInstall, onChange: (value) => setForm({ ...form, allowHostInstall: value }) }),
+    h(Field, { label: '执行后端' }, h('select', { value: form.executionBackend, onChange: (event: { target: { value: string } }) => setForm({ ...form, executionBackend: event.target.value as 'auto' | 'host' | 'docker' }) },
+      h('option', { value: 'auto' }, '自动'), h('option', { value: 'host' }, '宿主'), h('option', { value: 'docker' }, 'Docker 沙箱'))),
+    h(Field, { label: 'Docker 基础镜像' }, h(TextInput, { value: form.dockerImage, onChange: (value) => setForm({ ...form, dockerImage: value }), ariaLabel: 'Docker 基础镜像' })),
+    h(Field, { label: 'Docker 网络' }, h(TextInput, { value: form.dockerNetwork, onChange: (value) => setForm({ ...form, dockerNetwork: value }), ariaLabel: 'Docker 网络' })),
+    h(SaveButton, { store, t, patch: { environment: { ...form, dockerImage: form.dockerImage.trim() || config.environment.dockerImage, dockerNetwork: form.dockerNetwork.trim() || config.environment.dockerNetwork } } }))
+}
+
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }): ReactNode {
+  return h('label', { className: 'v-settings-row' },
+    h('span', { className: 'v-settings-label' },
+      h('span', { className: 'v-settings-label-text' }, label),
+      hint === undefined ? null : h('small', { className: 'v-settings-hint' }, hint)),
+    h('span', { className: 'v-settings-control' }, children))
+}
+
+function ToggleSetting({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void }): ReactNode {
+  return h(SettingRow, { label, ...(hint === undefined ? {} : { hint }) },
+    h('span', { className: 'v-settings-toggle' },
+      h('input', { type: 'checkbox', checked, onChange: (event: { target: { checked: boolean } }) => onChange(event.target.checked) }),
+      h('span', { className: 'v-settings-toggle-state' }, checked ? '已开启' : '已关闭')))
+}
+
+function SettingsGridHeader(): ReactNode {
+  return h('div', { className: 'v-settings-row v-settings-row-head' },
+    h('span', null, '设置项'), h('span', null, '值'))
+}
+
 function ExplorationTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
   const [form, setForm] = useState(() => ({
     frontierLimit: String(config.exploration.frontierLimit),
@@ -423,20 +486,67 @@ function ExplorationTab({ config, store, t }: { config: ConfigView; store: UiSto
     maxInlineCandidatesPerNode: String(config.exploration.maxInlineCandidatesPerNode),
     staffReviewEnabled: config.exploration.staffReviewEnabled,
     staffReviewBatchMax: String(config.exploration.staffReviewBatchMax),
+    unlimitedTokens: config.exploration.unlimitedTokens,
+    tokenBudget: String(config.exploration.tokenBudget),
+    stallRecoveryEnabled: config.exploration.stallRecoveryEnabled,
+    stallIdleWaitMs: String(config.exploration.stallIdleWaitMs),
+    stallFailureThreshold: String(config.exploration.stallFailureThreshold),
+    stallCheckTimeoutMs: String(config.exploration.stallCheckTimeoutMs),
+    allHandsEnabled: config.exploration.allHandsEnabled,
+    allHandsReportTimeoutMs: String(config.exploration.allHandsReportTimeoutMs),
+    allHandsStaffTimeoutMs: String(config.exploration.allHandsStaffTimeoutMs),
+    allHandsDecisionTimeoutMs: String(config.exploration.allHandsDecisionTimeoutMs),
+    allHandsMaxParticipants: String(config.exploration.allHandsMaxParticipants),
   }))
   return h('div', null,
-    h('p', { className: 'v-muted' }, 'frontier 上限、风险上限与是否自动扩展探索。'),
-    h('div', { className: 'v-inline' },
-      h(Field, { label: '前沿上限' }, h(TextInput, { value: form.frontierLimit, onChange: (value) => setForm({ ...form, frontierLimit: value }), ariaLabel: '前沿上限' })),
-      h(Field, { label: '风险上限 0..5' }, h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: '风险上限' })),
-      h(Field, { label: '自动批准风险 0..5' }, h(TextInput, { value: form.autoApproveRisk, onChange: (value) => setForm({ ...form, autoApproveRisk: value }), ariaLabel: '自动批准风险' })),
-      h(Field, { label: '并行批次上限' }, h(TextInput, { value: form.parallelBatchMax, onChange: (value) => setForm({ ...form, parallelBatchMax: value }), ariaLabel: '并行批次上限' })),
-      h(Field, { label: '每节点候选卡上限' }, h(TextInput, { value: form.maxInlineCandidatesPerNode, onChange: (value) => setForm({ ...form, maxInlineCandidatesPerNode: value }), ariaLabel: '每节点候选卡上限' })),
-      h(Field, { label: '参谋评审批次上限' }, h(TextInput, { value: form.staffReviewBatchMax, onChange: (value) => setForm({ ...form, staffReviewBatchMax: value }), ariaLabel: '参谋评审批次上限' }))),
-    h(Check, { label: '允许参谋为目标补充候选动作', checked: form.staffReviewEnabled, onChange: (value) => setForm({ ...form, staffReviewEnabled: value }) }),
-    h(Check, { label: '自动扩展探索前沿', checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
+    h('p', { className: 'v-muted' }, '按“设置项 / 值”两列排列；风险范围 0–5，未标注的数值均为正整数。'),
+    h(SectionTitle, { text: '探索与扩展' }),
+    h('div', { className: 'v-settings-grid' },
+      h(SettingsGridHeader),
+      h(SettingRow, { label: '前沿上限', hint: '探索前沿最多保留的候选数量' },
+        h(TextInput, { value: form.frontierLimit, onChange: (value) => setForm({ ...form, frontierLimit: value }), ariaLabel: '前沿上限' })),
+      h(SettingRow, { label: '风险上限', hint: '0–5' },
+        h(TextInput, { value: form.riskCeiling, onChange: (value) => setForm({ ...form, riskCeiling: value }), ariaLabel: '风险上限' })),
+      h(SettingRow, { label: '自动批准风险', hint: '0–5' },
+        h(TextInput, { value: form.autoApproveRisk, onChange: (value) => setForm({ ...form, autoApproveRisk: value }), ariaLabel: '自动批准风险' })),
+      h(SettingRow, { label: '并行批次上限', hint: '一次并行处理的批次数' },
+        h(TextInput, { value: form.parallelBatchMax, onChange: (value) => setForm({ ...form, parallelBatchMax: value }), ariaLabel: '并行批次上限' })),
+      h(SettingRow, { label: '每节点候选卡上限', hint: '同一节点最多展示的候选动作' },
+        h(TextInput, { value: form.maxInlineCandidatesPerNode, onChange: (value) => setForm({ ...form, maxInlineCandidatesPerNode: value }), ariaLabel: '每节点候选卡上限' })),
+      h(SettingRow, { label: '参谋评审批次上限', hint: '每批交给参谋评审的候选动作数量' },
+        h(TextInput, { value: form.staffReviewBatchMax, onChange: (value) => setForm({ ...form, staffReviewBatchMax: value }), ariaLabel: '参谋评审批次上限' })),
+      h(ToggleSetting, { label: '自动扩展探索前沿', hint: '允许系统自动扩展候选动作', checked: form.autoExpand, onChange: (value) => setForm({ ...form, autoExpand: value }) }),
+      h(ToggleSetting, { label: '允许参谋为目标补充候选动作', hint: '允许参谋动态补充针对性动作', checked: form.staffReviewEnabled, onChange: (value) => setForm({ ...form, staffReviewEnabled: value }) })),
+    h(SectionTitle, { text: '预算' }),
+    h('div', { className: 'v-settings-grid' },
+      h(SettingsGridHeader),
+      h(ToggleSetting, { label: '无限 Token 预算', hint: '默认开启；开启后忽略下方预算', checked: form.unlimitedTokens, onChange: (value) => setForm({ ...form, unlimitedTokens: value }) }),
+      h(SettingRow, { label: 'Token 预算', hint: '关闭无限时生效' },
+        h(TextInput, { value: form.tokenBudget, onChange: (value) => setForm({ ...form, tokenBudget: value }), ariaLabel: 'Token 预算' }))),
+    h(SectionTitle, { text: '停滞恢复' }),
+    h('div', { className: 'v-settings-grid' },
+      h(SettingsGridHeader),
+      h(ToggleSetting, { label: '长时间无活动时自动恢复检查', hint: '默认开启', checked: form.stallRecoveryEnabled, onChange: (value) => setForm({ ...form, stallRecoveryEnabled: value }) }),
+      h(SettingRow, { label: '停止检查等待', hint: '毫秒' },
+        h(TextInput, { value: form.stallIdleWaitMs, onChange: (value) => setForm({ ...form, stallIdleWaitMs: value }), ariaLabel: '停止检查等待' })),
+      h(SettingRow, { label: '连续失败触发阈值', hint: '连续失败达到该次数触发恢复' },
+        h(TextInput, { value: form.stallFailureThreshold, onChange: (value) => setForm({ ...form, stallFailureThreshold: value }), ariaLabel: '连续失败触发阈值' })),
+      h(SettingRow, { label: '总指挥检查超时', hint: '毫秒' },
+        h(TextInput, { value: form.stallCheckTimeoutMs, onChange: (value) => setForm({ ...form, stallCheckTimeoutMs: value }), ariaLabel: '总指挥检查超时' }))),
+    h(SectionTitle, { text: '全员大会' }),
+    h('div', { className: 'v-settings-grid' },
+      h(SettingsGridHeader),
+      h(ToggleSetting, { label: '允许卡壳时自动召开全员大会', hint: '默认开启', checked: form.allHandsEnabled, onChange: (value) => setForm({ ...form, allHandsEnabled: value }) }),
+      h(SettingRow, { label: '全员会汇报超时', hint: '毫秒' },
+        h(TextInput, { value: form.allHandsReportTimeoutMs, onChange: (value) => setForm({ ...form, allHandsReportTimeoutMs: value }), ariaLabel: '全员会汇报超时' })),
+      h(SettingRow, { label: '参谋方案超时', hint: '毫秒' },
+        h(TextInput, { value: form.allHandsStaffTimeoutMs, onChange: (value) => setForm({ ...form, allHandsStaffTimeoutMs: value }), ariaLabel: '参谋方案超时' })),
+      h(SettingRow, { label: '总指挥决议超时', hint: '毫秒' },
+        h(TextInput, { value: form.allHandsDecisionTimeoutMs, onChange: (value) => setForm({ ...form, allHandsDecisionTimeoutMs: value }), ariaLabel: '总指挥决议超时' })),
+      h(SettingRow, { label: '全员会参与上限', hint: '人' },
+        h(TextInput, { value: form.allHandsMaxParticipants, onChange: (value) => setForm({ ...form, allHandsMaxParticipants: value }), ariaLabel: '全员会参与上限' }))),
     h('div', { className: 'v-form-actions' },
-      h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand, autoApproveRisk: num(form.autoApproveRisk, config.exploration.autoApproveRisk), parallelBatchMax: num(form.parallelBatchMax, config.exploration.parallelBatchMax), maxInlineCandidatesPerNode: num(form.maxInlineCandidatesPerNode, config.exploration.maxInlineCandidatesPerNode), staffReviewEnabled: form.staffReviewEnabled, staffReviewBatchMax: num(form.staffReviewBatchMax, config.exploration.staffReviewBatchMax) } } })))
+      h(SaveButton, { store, t, patch: { exploration: { frontierLimit: num(form.frontierLimit, config.exploration.frontierLimit), riskCeiling: num(form.riskCeiling, config.exploration.riskCeiling), autoExpand: form.autoExpand, autoApproveRisk: num(form.autoApproveRisk, config.exploration.autoApproveRisk), parallelBatchMax: num(form.parallelBatchMax, config.exploration.parallelBatchMax), maxInlineCandidatesPerNode: num(form.maxInlineCandidatesPerNode, config.exploration.maxInlineCandidatesPerNode), staffReviewEnabled: form.staffReviewEnabled, staffReviewBatchMax: num(form.staffReviewBatchMax, config.exploration.staffReviewBatchMax), unlimitedTokens: form.unlimitedTokens, tokenBudget: num(form.tokenBudget, config.exploration.tokenBudget), stallRecoveryEnabled: form.stallRecoveryEnabled, stallIdleWaitMs: num(form.stallIdleWaitMs, config.exploration.stallIdleWaitMs), stallFailureThreshold: num(form.stallFailureThreshold, config.exploration.stallFailureThreshold), stallCheckTimeoutMs: num(form.stallCheckTimeoutMs, config.exploration.stallCheckTimeoutMs), allHandsEnabled: form.allHandsEnabled, allHandsReportTimeoutMs: num(form.allHandsReportTimeoutMs, config.exploration.allHandsReportTimeoutMs), allHandsStaffTimeoutMs: num(form.allHandsStaffTimeoutMs, config.exploration.allHandsStaffTimeoutMs), allHandsDecisionTimeoutMs: num(form.allHandsDecisionTimeoutMs, config.exploration.allHandsDecisionTimeoutMs), allHandsMaxParticipants: num(form.allHandsMaxParticipants, config.exploration.allHandsMaxParticipants) } } })))
 }
 
 function ReportTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
@@ -737,10 +847,10 @@ function ModelsTab({ config, store, t }: { config: ConfigView; store: UiStore; t
 function RolesTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
   const [prompts, setPrompts] = useState<Record<string, string>>(() => ({ ...config.prompts.coreRoles }))
   const [common, setCommon] = useState(config.prompts.common)
-  return h('div', null,
+  return h('div', { className: 'v-role-prompt-page' },
     h('p', { className: 'v-muted' }, '角色硬约束不可覆盖；这里只追加指引。'),
     h(SectionTitle, { text: '通用指引（所有角色）' }),
-    h(TextArea, { value: common, onChange: setCommon, placeholder: '所有角色共享的工作要求和输出规范', ariaLabel: 'common prompt', rows: 4 }),
+    h(TextArea, { value: common, onChange: setCommon, placeholder: '所有角色共享的工作要求和输出规范', ariaLabel: 'common prompt', rows: 12, className: 'v-role-prompt' }),
     ...ROLES.map((role) => h('div', { key: role },
       h(SectionTitle, { text: roleLabel(role) }),
       h(TextArea, {
@@ -748,7 +858,8 @@ function RolesTab({ config, store, t }: { config: ConfigView; store: UiStore; t:
         onChange: (value) => setPrompts({ ...prompts, [role]: value }),
         placeholder: `${role} 追加指引`,
         ariaLabel: `${role} prompt`,
-        rows: 4,
+        rows: 12,
+        className: 'v-role-prompt',
       }))),
     h(Button, {
       label: t('settings.save'),

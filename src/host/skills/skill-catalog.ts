@@ -61,7 +61,7 @@ export function parseSkillFile(text: string): ParsedSkill {
   return {
     name, description, body,
     routing: {
-      roles: list(values.roles), actions: list(values.actions), assetKinds: list(values.assetKinds), keywords: list(values.keywords),
+      roles: list(values.roles ?? values.role), actions: list(values.actions), assetKinds: list(values.assetKinds), keywords: list(values.keywords),
       priority: Math.max(0, Math.min(100, Number(values.priority) || 50)), preload: values.preload === true,
     },
     whenToUse: String(values.whenToUse ?? '').trim(),

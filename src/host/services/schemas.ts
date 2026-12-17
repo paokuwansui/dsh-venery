@@ -120,6 +120,7 @@ export const SettingsPatchSchema = obj({
   agents: openObject().optional(),
   security: openObject().optional(),
   exploration: openObject().optional(),
+  environment: openObject().optional(),
   memory: openObject().optional(),
   report: openObject().optional(),
   agentDefaults: openObject().optional(),

@@ -7,7 +7,7 @@
 
 import type { Agent, TokenUsageTotals } from '../../shared/entities.js'
 import type { ServiceEnv } from '../services/types.js'
-import type { DshAgent, DshAgentContext, DshAgents, DshAgentStatusPayload, DshContext, DshSessionEvent, DshSessionLike, DshTools } from '../contracts/dsh.js'
+import type { DshAgent, DshAgentContext, DshAgents, DshAgentStatusPayload, DshContext, DshSessionEvent, DshSessionLike, DshSkills, DshTools } from '../contracts/dsh.js'
 import { RunTranscriptCollector } from './transcript.js'
 import type { AgentRunLaunchMeta } from '../../shared/audit-types.js'
 import type { RunBinding, RunServices } from './role-api.js'
@@ -20,7 +20,7 @@ import { VeneryError } from '../contracts/errors.js'
 import { ensureDir } from '../storage/util.js'
 import { readFile } from 'node:fs/promises'
 import { scanSkills } from '../skills/skill-catalog.js'
-import { routeSkills, RunSkillRuntime } from '../skills/skill-router.js'
+import { routeSkills, RunSkillRuntime, type ExternalSkillSource } from '../skills/skill-router.js'
 import { CAPABILITY_ROLE_KEYS, type CapabilityRoleKey } from '../../shared/capability-types.js'
 import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
 
@@ -38,6 +38,8 @@ export interface RunInput {
   assetKinds?: string[]
   cwd: string
   timeoutMs?: number
+  specialistRole?: string
+  allowedTools?: string[]
 }
 
 export interface RunOutcome {
@@ -164,7 +166,35 @@ export class DshAgentRunner implements AgentRunner {
 
     try {
       let skillRuntime: RunSkillRuntime | undefined
-      if ((input.assignedSkills?.length ?? 0) > 0) {
+      const dshSkills = this.ctx.get('skills') as DshSkills | undefined
+      const externalSkills: ExternalSkillSource | undefined = dshSkills === undefined
+        ? undefined
+        : {
+            list: async () => {
+              try {
+                const rows = await dshSkills.list({ cwd: input.cwd })
+                return rows
+                  .filter((row) => row.invocation.modelInvocable)
+                  .map((row) => ({
+                    name: row.name,
+                    description: row.description,
+                    ...(row.whenToUse === undefined ? {} : { whenToUse: row.whenToUse }),
+                    modelInvocable: row.invocation.modelInvocable,
+                  }))
+              } catch {
+                return []
+              }
+            },
+            load: async (name) => {
+              try {
+                const row = await dshSkills.get(name, { cwd: input.cwd })
+                return row === undefined ? null : { name: row.name, content: row.content }
+              } catch {
+                return null
+              }
+            },
+          }
+      if ((input.assignedSkills?.length ?? 0) > 0 || externalSkills !== undefined) {
         const settings = this.env.settings.get()
         const progressive = settings.capability.skills.progressive
         const scan = await scanSkills(settings.capability.skills.directories, { maxFileBytes: settings.capability.skills.maxFileBytes, maxSkills: settings.capability.skills.maxSkills })
@@ -194,10 +224,11 @@ export class DshAgentRunner implements AgentRunner {
             } catch { /* missing skill is non-fatal */ }
           }
         } else {
-          skillRuntime = new RunSkillRuntime(scan.skills, catalog, allowed, progressive)
+          skillRuntime = new RunSkillRuntime(scan.skills, catalog, allowed, progressive, externalSkills)
         }
-        if (progressive.enabled && progressive.includeCatalogInPrompt && catalog.length > 0) {
-          input.systemPrompt = `${input.systemPrompt}\n\n## 可用技能目录（按需加载，不要假设正文）\n${catalog.map((entry) => `- ${entry.name}：${entry.description}${entry.whenToUse.length > 0 ? `（${entry.whenToUse}）` : ''}`).join('\n')}\n需要正文时调用 venery_skill_load；需要更多候选时调用 venery_skill_search。`
+        const promptCatalog = skillRuntime === undefined ? catalog : await skillRuntime.promptCatalog()
+        if (progressive.enabled && progressive.includeCatalogInPrompt && promptCatalog.length > 0) {
+          input.systemPrompt = `${input.systemPrompt}\n\n## 可用技能目录（按需加载，不要假设正文）\n${promptCatalog.map((entry) => `- ${entry.name}：${entry.description}${entry.whenToUse.length > 0 ? `（${entry.whenToUse}）` : ''}`).join('\n')}\n需要正文时调用 venery_skill_load；需要更多候选时调用 venery_skill_search。`
         }
         for (const entry of catalog) {
           if (skillRuntime === undefined) break
@@ -294,10 +325,12 @@ export class DshAgentRunner implements AgentRunner {
     // Scoped venery_* tools live in this agent's own layer and stay visible.
     restrictToVeneryTools(tools, input.allowedMcpServers ?? [])
     const boundTask = input.binding.taskId === null ? undefined : this.env.store.state.tasks.get(input.binding.taskId)
+    const specialistRole = input.specialistRole ?? (boundTask === undefined ? undefined : canonicalSpecialistRole(boundTask.role) ?? boundTask.role)
     active.toolDispose = registerRunTools(agentCtx, {
       role: active.role,
       taskId: input.binding.taskId,
-      ...(boundTask === undefined ? {} : { specialistRole: canonicalSpecialistRole(boundTask.role) ?? boundTask.role }),
+      ...(specialistRole === undefined ? {} : { specialistRole }),
+      ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
       ...(active.skillRuntime === undefined ? {} : { skillRuntime: active.skillRuntime }),
       toolTimeoutMs: (() => { const configured = this.env.settings.get().security.commandTimeoutMs; return configured <= 0 ? 86_400_000 : Math.min(86_400_000, configured + 60_000) })(),
       api: roleApi,
@@ -553,7 +586,7 @@ export function turnEndKind(event: DshSessionEvent): string | null {
  */
 export function restrictToVeneryTools(tools: DshTools, allowedMcpServers: string[] = []): void {
   const prefixes = allowedMcpServers.filter((name) => /^[A-Za-z0-9_-]{1,64}$/.test(name)).map((name) => `mcp__${name}__`)
-  const globals = tools.definitions().map((definition) => definition.name).filter((name) => !name.startsWith('venery_') && !prefixes.some((prefix) => name.startsWith(prefix)))
+  const globals = tools.getAll().map((definition) => definition.name).filter((name) => !name.startsWith('venery_') && !prefixes.some((prefix) => name.startsWith(prefix)))
   if (globals.length > 0) tools.restrict({ deny: globals })
   tools.guard((execution) => execution.name.startsWith('venery_') || prefixes.some((prefix) => execution.name.startsWith(prefix))
     ? undefined

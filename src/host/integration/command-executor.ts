@@ -11,7 +11,7 @@ import { createWriteStream } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Actor, CommandId, TaskId } from '../../shared/entities.js'
 import type { ServiceEnv } from '../services/types.js'
 import { requireMission, requireTask } from '../domain/queries.js'
@@ -84,7 +84,25 @@ export class CommandExecutor {
     if (input.command.trim().length === 0) throw validation('命令不能为空')
     if (input.command.includes('\0')) throw validation('命令不能包含 NUL 字符')
     const security = this.env.settings.get().security
-    const sandboxMode = security.commandMode === 'sandbox'
+    const runtimeEnvironment = state.environment
+    const useDocker = runtimeEnvironment?.backend === 'docker'
+      && runtimeEnvironment.sandbox?.status === 'ready'
+      && runtimeEnvironment.sandbox.containerId.length > 0
+      && task.createdBy !== 'environment'
+    if (runtimeEnvironment?.backend === 'docker' && task.createdBy !== 'environment' && !useDocker) {
+      throw conflict('Docker 后端尚未准备任务沙箱：请先完成环境初始化并创建沙箱')
+    }
+    const sandboxMode = security.commandMode === 'sandbox' && !useDocker
+    const hostPackageInstall = /(^|[;&|]\s*|\s)(sudo\s+)?(apt(-get)?|yum|dnf|pacman|zypper|apk|brew|snap)\s+(install|add|upgrade|-S)\b/i.test(input.command)
+    const dockerScoped = /^\s*(?:sudo\s+)?docker\s+(?:exec|run|compose\s+exec)\b/i.test(input.command)
+    const envSettings = this.env.settings.get().environment
+    if (hostPackageInstall && !envSettings.allowToolInstall) {
+      throw conflict('allowToolInstall=false：只允许使用已有工具，不能自动安装；能力缺失请 block')
+    }
+    if (hostPackageInstall && !useDocker && !dockerScoped) {
+      if (runtimeEnvironment?.backend === 'docker') throw conflict('Docker-only：宿主系统级安装被禁止，请在任务沙箱内安装工具')
+      if (!envSettings.allowHostInstall) throw conflict('宿主系统级安装默认关闭（allowHostInstall=false）；请下载二进制到工作目录或启用宿主安装')
+    }
     const plan = sandboxMode
       ? this.guard.authorize(input.command, mission.scope, mission.constraints, task.role, { sandbox: true })
       : null
@@ -128,10 +146,14 @@ export class CommandExecutor {
 
     const isWin = process.platform === 'win32'
     // Default is unrestricted: run through the user's shell so anything the OS user can run works.
-    const executable = plan === null ? (isWin ? 'cmd.exe' : (existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh')) : plan.argv[0]
-    const args = plan === null
-      ? (isWin ? ['/d', '/s', '/c', input.command] : ['-lc', input.command])
-      : plan.argv.slice(1)
+    const executable = useDocker
+      ? 'docker'
+      : plan === null ? (isWin ? 'cmd.exe' : (existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh')) : plan.argv[0]
+    const args = useDocker
+      ? ['exec', '-i', '-e', 'DSH_HOME=/work/.dsh', '-w', `/work/${task.id}`, runtimeEnvironment?.sandbox?.containerId ?? '', 'bash', '-lc', input.command]
+      : plan === null
+        ? (isWin ? ['/d', '/s', '/c', input.command] : ['-lc', input.command])
+        : plan.argv.slice(1)
     if (executable === undefined) throw new VeneryError('VALIDATION', '命令解析失败')
     let child: ReturnType<typeof spawn>
     try {
@@ -139,7 +161,11 @@ export class CommandExecutor {
         cwd: workdir,
         detached: !isWin,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: buildSafeEnv({ VENERY_TASK_ID: task.id, VENERY_MISSION_ID: mission.id }),
+        env: buildSafeEnv({
+          VENERY_TASK_ID: task.id,
+          VENERY_MISSION_ID: mission.id,
+          DSH_HOME: process.env.DSH_HOME ?? dirname(dirname(this.env.config.root)),
+        }),
         windowsHide: true,
       })
     } catch (error) {

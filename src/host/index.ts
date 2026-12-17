@@ -15,6 +15,23 @@ export function apply(ctx: DshContext, rawConfig: unknown): void {
   ctx.effect(() => () => {
     void app.dispose()
   })
+  // The client half is built outside the DSH HMR watcher. Ask the client-modules
+  // host to republish its artifact revision when this plugin activates, so an
+  // already-open page receives the new bundle instead of a stale cached graph.
+  ctx.inject(['clientModules'], (host) => {
+    const clientModules = host.get('clientModules') as { rebuilt?: (id: string) => string | undefined } | undefined
+    if (clientModules?.rebuilt === undefined) return
+    const republish = (): void => {
+      try {
+        clientModules.rebuilt?.('dsh-venery')
+      } catch {
+        // A missing/partial client bundle must not break host activation.
+      }
+    }
+    republish()
+    const timer = setTimeout(republish, 500)
+    return () => clearTimeout(timer)
+  })
 }
 
 export default { name, inject, apply }

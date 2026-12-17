@@ -173,6 +173,26 @@ export const GLOBAL_CSS = `
 .v-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .v-field > span { color: var(--v-muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
 
+/* Two-column settings: label column and value column stay aligned across rows. */
+.v-settings-grid { display: flex; flex-direction: column; margin: 0 0 8px; border-top: 1px solid var(--v-line); }
+.v-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 220px); align-items: center;
+  column-gap: 24px; min-height: 46px; padding: 5px 0; border-bottom: 1px solid var(--v-line); cursor: pointer; }
+.v-settings-row-head { min-height: 30px; padding: 0; border-bottom: 1px solid var(--v-line); cursor: default;
+  color: var(--v-text-3); font: 600 10px/30px var(--v-font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.v-settings-row-head span:last-child { text-align: right; }
+.v-settings-label { display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  font: 600 12px/1.35 var(--v-font-ui); color: var(--v-text); }
+.v-settings-label-text { overflow-wrap: anywhere; }
+.v-settings-hint { font: 400 10.5px/1.35 var(--v-font-ui); color: var(--v-text-3); letter-spacing: 0; text-transform: none; }
+.v-settings-control { display: flex; align-items: center; justify-content: flex-end; min-width: 0; width: 100%; }
+.v-settings-control .v-input { width: 100%; text-align: right; font-family: var(--v-font-mono); }
+.v-settings-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.v-settings-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--v-accent); }
+.v-settings-toggle-state { min-width: 3.5em; text-align: right; font: 400 10.5px var(--v-font-ui); color: var(--v-text-3); }
+@media (max-width: 720px) {
+  .v-settings-row { grid-template-columns: minmax(0, 1fr) minmax(104px, 160px); column-gap: 12px; }
+}
+
 .v-main { display: grid; grid-template-columns: var(--v-left, 288px) 6px minmax(0, 1fr) 6px var(--v-right, 344px); flex: 1; min-height: 0; gap: 0; padding: 8px 8px 0; min-width: 0; overflow: hidden; }
 .v-main[data-layout="medium"] { grid-template-columns: var(--v-left, 288px) 6px minmax(0, 1fr); }
 .v-main[data-layout="compact"] { grid-template-columns: minmax(0, 1fr); padding: 6px; }
@@ -412,10 +432,7 @@ export const GLOBAL_CSS = `
   box-shadow: 0 0 12px rgba(34, 211, 238, 0.6); animation: v-flow 2s linear infinite; }
 
 
-/* ── v1.2 cockpit chrome: module tags, status strip, git trace lanes, frontier queue ── */
-.v-mod { font-family: var(--v-mono); font-size: 10px; letter-spacing: 0.16em; color: rgba(34, 211, 238, 0.8);
-  border: 1px solid rgba(34, 211, 238, 0.28); padding: 1px 5px; border-radius: 2px;
-  background: rgba(34, 211, 238, 0.06); white-space: nowrap; }
+/* ── v1.2 cockpit chrome: status strip, git trace lanes, frontier queue ── */
 
 .v-lane-legend { display: flex; gap: 4px; flex-wrap: wrap; }
 .v-lane-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 2px;
@@ -680,6 +697,21 @@ export const GLOBAL_CSS = `
 .v-drawer-tabs { overflow-x: auto; scrollbar-width: thin; }
 .v-check { display: inline-flex; align-items: center; gap: 6px; margin: 5px 0; font-size: 11px; color: var(--v-text); cursor: pointer; }
 .v-check input { accent-color: var(--v-accent); width: 13px; height: 13px; }
+
+.v-environment-result { border-left: 2px solid rgba(34, 211, 238, 0.55); padding-left: 10px; }
+.v-role-prompt { height: 250px; min-height: 250px; }
+.v-prompt-box { height: 96px; min-height: 96px; }
+/* The page may still run the previous client JS after a host-only restart; these
+   stable attributes keep the already-existing role/agent/AI prompt boxes at the
+   intended height until the browser reloads the new component code. */
+textarea.v-textarea[rows="12"] { height: 250px; min-height: 250px; }
+textarea.v-textarea[aria-label="AI System 提示词"],
+textarea.v-textarea[aria-label="AI User 提示词"],
+textarea.v-textarea[aria-label="AI 反馈"] { height: 96px; min-height: 96px; }
+textarea.v-textarea[aria-label$="默认提示词"] { height: 200px; min-height: 200px; }
+.v-role-prompt-page .v-section-title { margin: 48px 0 21px; }
+.v-prompt-box-field { margin-bottom: 30px; }
+.v-environment-result .v-entity-refs { margin-top: 9px; }
 .v-drawer input[type="color"] { width: 46px; height: 26px; padding: 1px; border: 1px solid var(--v-line);
   border-radius: 3px; background: rgba(4,12,20,0.9); cursor: pointer; }
 

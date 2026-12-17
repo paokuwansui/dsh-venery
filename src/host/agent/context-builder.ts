@@ -7,7 +7,7 @@ import type { ServiceEnv } from '../services/types.js'
 import { ROLE_CONTEXT_BUDGET, type ExecRole } from './roles.js'
 import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
 import { VeneryError } from '../contracts/errors.js'
-import { requireMission } from '../domain/queries.js'
+import { requireMission, taskAssetIds } from '../domain/queries.js'
 import { actionDefinition } from '../domain/exploration.js'
 
 export interface BuiltContext {
@@ -60,13 +60,17 @@ export class ContextBuilder {
       organization: operator.organization || '（未填写）',
       missionStatus: mission.status,
       goals: mission.goals.map((goal) => `${goal.status}:${goal.text}`).join('；') || '未设置',
-      scope: mission.scope.join(', '),
+      scope: operator.autoAuthorizeAll
+        ? `全部授权（任务下发即授权；记录 scope: ${mission.scope.join(', ') || '未填写'}）`
+        : mission.scope.join(', '),
       constraints: mission.constraints.map((constraint) => `[${constraint.type}] ${constraint.text}`).join('；') || '无',
-      authorizationNote: operator.authorizationNote,
+      authorizationNote: operator.autoAuthorizeAll
+        ? `全部授权已开启；总指挥下发的 Task 均视为已授权。${operator.authorizationNote}`
+        : operator.authorizationNote,
     })
     if (missionText.length > 0) mandatory.push(missionText)
     if (input.task !== undefined) {
-      const taskAssets = input.task.assetIds.map((id) => {
+      const taskAssets = taskAssetIds(state, input.task).map((id) => {
         const asset = state.assets.get(id)
         return asset === undefined ? id : `${asset.kind}:${asset.value}#${asset.id}`
       })
@@ -129,7 +133,7 @@ export class ContextBuilder {
   private assetDigest(role: ExecRole, task: Task | undefined, maxChars: number): string {
     const state = this.env.store.state
     if (role === 'specialist' || role === 'qa') {
-      const ids = new Set(task?.assetIds ?? [])
+      const ids = new Set(task === undefined ? [] : taskAssetIds(state, task))
       if (role === 'qa') for (const id of task?.evidence.nodeIds ?? []) ids.add(id)
       for (const edge of state.assetEdges.values()) {
         if (ids.has(edge.from)) ids.add(edge.to)

@@ -5,10 +5,12 @@
 
 import type { Asset, AssetEdge, Exploration, ExplorationEdge, Finding, Task } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
+import type { TaskProduction } from '../domain/exploration.js'
 import { arr, int, num, obj, oneOf, str, stringArray } from '../validation/v.js'
 import {
   actionDefinition,
   addKnownRelationEdge,
+  applyTaskProductions,
   candidateKey,
   candidateTargetAllowed,
   computeBestPath,
@@ -21,8 +23,10 @@ import {
   isActionApplicable,
   markEdge,
   nodeSemanticFingerprint,
+  pruneInapplicableCandidateEdges,
   rebuildFrontier,
   scopeAllowsValue,
+  taskProductionsFromState,
   selectNextEdge,
   upsertAssetNode,
 } from '../domain/exploration.js'
@@ -97,9 +101,11 @@ export function refreshExploration(input: {
   now: number
   limit: number
   maxRisk?: number
+  authorizeAll?: boolean
   assets?: Asset[]
   assetEdges?: AssetEdge[]
   findings?: Finding[]
+  taskProductions?: readonly TaskProduction[]
 }): Exploration {
   let exploration = input.exploration
   for (const asset of input.assets ?? []) {
@@ -138,12 +144,17 @@ export function refreshExploration(input: {
       }
     }
   }
+  if (input.taskProductions !== undefined && input.taskProductions.length > 0) {
+    exploration = applyTaskProductions(exploration, input.taskProductions, input.now)
+  }
+  exploration = pruneInapplicableCandidateEdges(exploration)
   const generated = generateCandidates({
     exploration,
     scope: input.scope,
     now: input.now,
     limit: input.limit,
     ...(input.maxRisk === undefined ? {} : { maxRisk: input.maxRisk }),
+    ...(input.authorizeAll === true ? { authorizeAll: true } : {}),
   })
   const edges = generated.length === 0 ? exploration.edges : [...exploration.edges, ...generated]
   const activeIds = new Set(edges.filter((edge) => edge.status === 'active').map((edge) => edge.id))
@@ -228,9 +239,11 @@ export class ExplorationService {
           now: ctx.now,
           limit: this.env.settings.get().exploration.frontierLimit,
           maxRisk: this.env.settings.get().exploration.riskCeiling,
+          authorizeAll: this.env.settings.get().operator.autoAuthorizeAll,
           assets,
           assetEdges: [...this.env.store.state.assetEdges.values()],
           findings,
+          taskProductions: taskProductionsFromState(this.env.store.state),
         })
         return {
           data: exploration,
@@ -256,12 +269,14 @@ export class ExplorationService {
           now: ctx.now,
           limit: this.env.settings.get().exploration.frontierLimit,
           maxRisk: this.env.settings.get().exploration.riskCeiling,
+          authorizeAll: this.env.settings.get().operator.autoAuthorizeAll,
+          taskProductions: taskProductionsFromState(this.env.store.state),
         })
         const base = seeded
         if (base.termination !== null) {
           return { data: nextResult({ done: true, reason: base.termination }), events: [this.explorationEvent(base, ctx.actor)] }
         }
-        if (budgetExhausted(base, ctx.now)) {
+        if (budgetExhausted(base, ctx.now, this.env.settings.get().exploration.unlimitedTokens)) {
           const exploration: Exploration = {
             ...base,
             termination: 'budget_exhausted',
@@ -276,7 +291,8 @@ export class ExplorationService {
         }
         const edgeBusy = [...this.env.store.state.tasks.values()].some((task) => task.explorationEdgeId === edge.id && !['passed', 'failed', 'canceled'].includes(task.status))
         if (edgeBusy) return { data: nextResult({ done: true, reason: 'edge_busy' }), events: [this.explorationEvent({ ...base, updatedAt: ctx.now }, ctx.actor)] }
-        const status = edge.risk > this.env.settings.get().exploration.autoApproveRisk ? 'proposed' : 'approved'
+        const autoAuthorizeAll = this.env.settings.get().operator.autoAuthorizeAll
+        const status = autoAuthorizeAll || edge.risk <= this.env.settings.get().exploration.autoApproveRisk ? 'approved' : 'proposed'
         const targetNode = base.nodes.find((node) => node.id === edge.to)
         const targetFinding = targetNode?.findingId === undefined ? undefined : this.env.store.state.findings.get(targetNode.findingId)
         const reportRole = canonicalSpecialistRole(edge.role) === 'report'
@@ -397,7 +413,7 @@ export class ExplorationService {
         const mission = requireMission(this.env.store.state)
         const node = exploration.nodes.find((candidate) => candidate.id === ctx.payload.nodeId)
         if (node === undefined) throw validation('目标节点不存在')
-        if (!candidateTargetAllowed(node, mission.scope)) throw validation('目标不在当前授权范围或不可生成候选动作')
+        if (!candidateTargetAllowed(node, mission.scope, this.env.settings.get().operator.autoAuthorizeAll)) throw validation('目标不在当前授权范围或不可生成候选动作')
         const maxRisk = this.env.settings.get().exploration.riskCeiling
         const existing = new Set(exploration.edges.map((edge) => candidateKey(edge.from, edge.action)))
         const created: ExplorationEdge[] = []
@@ -562,7 +578,7 @@ export class ExplorationService {
         maxSteps: 500,
         maxMinutes: 24 * 60,
         maxCommands: 2000,
-        maxTokens: 5_000_000,
+        maxTokens: this.env.settings.get().exploration.unlimitedTokens ? 0 : this.env.settings.get().exploration.tokenBudget,
       },
     })
   }

@@ -34,6 +34,7 @@ import { ConfigService } from './services/config-service.js'
 import { RuntimeService } from './services/runtime-service.js'
 import { AgentService } from './services/agent-service.js'
 import { CapabilityService } from './services/capability-service.js'
+import { EnvironmentService } from './services/environment-service.js'
 import { DshAgentRunner } from './agent/adapter.js'
 import type { AgentRunner } from './agent/adapter.js'
 import type { RunServices } from './agent/role-api.js'
@@ -189,6 +190,7 @@ export class ProjectSession {
     const runtime = new RuntimeService(env)
     const agents = new AgentService(env)
     const capability = new CapabilityService(env)
+    const environment = new EnvironmentService(env)
     this.services = {
       tasks, qa, plan, assets, board, memory, trace, meeting, exploration, mission, chat, executor,
     }
@@ -212,6 +214,7 @@ export class ProjectSession {
     runtime.register()
     agents.register()
     capability.register()
+    environment.register()
 
     let offEvents: () => void = () => undefined
     let runner: AgentRunner
@@ -450,8 +453,9 @@ export class ProjectSession {
       if (task === undefined) return `${index + 1}. ${id}（Task 尚未投影）`
       return `${index + 1}. ${task.title}（${task.role}）\n   依赖：${task.dependsOn.length === 0 ? '无' : task.dependsOn.join(', ')}\n   验收：${task.acceptance.slice(0, 300)}`
     }).join('\n')
+    const autoAuthorized = this.options.settings.get().operator.autoAuthorizeAll
     const text = [
-      '事件：参谋已提交计划，等待人类批准。',
+      autoAuthorized ? '事件：参谋已提交计划；授权全部已开启，计划视为已授权。' : '事件：参谋已提交计划，等待人类批准。',
       `计划 ID：${plan.id}`,
       `计划摘要：${plan.summary}`,
       '',
@@ -464,13 +468,23 @@ export class ProjectSession {
       `假设：${plan.assumptions.length === 0 ? '（无）' : plan.assumptions.join('；')}`,
       `风险：${plan.risks.length === 0 ? '（无）' : plan.risks.join('；')}`,
       '',
-      '请调用 venery_plan_get 获取完整计划，并向人类：',
-      '1. 概述计划思路；',
-      '2. 列出 Task 与依赖/并行关系；',
-      '3. 展示风险和假设；',
-      '4. 展示关键验收点；',
-      '5. 明确询问人类：回复“批准计划/开始执行”或提出调整；',
-      '6. 不要调用 venery_request_plan，不要自行批准。',
+      ...(autoAuthorized
+        ? [
+            '请调用 venery_plan_get 获取完整计划。',
+            '1. 检查计划是否与 Mission 目标一致；',
+            '2. 授权全部已开启，不要向人类询问授权；',
+            '3. 若计划无明确越界或破坏性风险，直接调用 venery_plan_approve 推进；',
+            '4. 不要调用 venery_request_plan，不要等待人类批准。',
+          ]
+        : [
+            '请调用 venery_plan_get 获取完整计划，并向人类：',
+            '1. 概述计划思路；',
+            '2. 列出 Task 与依赖/并行关系；',
+            '3. 展示风险和假设；',
+            '4. 展示关键验收点；',
+            '5. 明确询问人类：回复“批准计划/开始执行”或提出调整；',
+            '6. 不要调用 venery_request_plan，不要自行批准。',
+          ]),
     ].join('\n')
     this.chat.enqueueSystemEvent({ kind: 'plan-proposed', dedupeKey: `plan:${plan.id}`, text })
     await this.bus.dispatch('plan.presented', {
@@ -558,6 +572,15 @@ export class ProjectSession {
   }
 
   async requestPlan(goal: string): Promise<void> {
+    if (this.store.state.mission?.status === 'bootstrapping') {
+      await this.services.board.postSystem({
+        kind: 'blocker',
+        summary: '环境初始化尚未完成，暂不能制定计划',
+        detail: '请等待第一个环境初始化任务通过验收，环境清单写入全局声明后再请求参谋。',
+      }).catch(() => undefined)
+      this.chat.enqueueSystemEvent({ kind: 'generic', text: '环境初始化尚未完成，暂不能制定计划。' })
+      return
+    }
     const staff = [...this.store.state.agents.values()].find((agent) => agent.role === 'staff' && agent.core)
     if (staff === undefined) return
     if (staff.status !== 'idle' || this.staffPlanningInFlight || this.candidateReviewInFlight) {
@@ -600,6 +623,7 @@ export class ProjectSession {
   async pauseForDispose(): Promise<void> {
     if (this.disposed || !this.store.isOpen) return
     if (this.store.state.mission === null || this.store.state.mission.status === 'done') return
+    if (this.store.state.runtime.status !== 'running') return
     try {
       await this.bus.dispatch('runtime.pause', {
         actor: {

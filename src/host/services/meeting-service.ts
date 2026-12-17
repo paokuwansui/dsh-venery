@@ -2,7 +2,7 @@
 
 import type { Meeting, MeetingBrief } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
-import { obj, oneOf, str } from '../validation/v.js'
+import { bool, obj, oneOf, str, stringArray } from '../validation/v.js'
 import { tasksOfMission } from '../domain/queries.js'
 import { validation } from '../contracts/errors.js'
 
@@ -11,6 +11,8 @@ const MAX_BRIEF_CHARS = 4000
 const ConveneSchema = obj({
   reason: str({ min: 1, max: 400 }),
   agenda: str({ max: 1000 }).default(''),
+  recovery: bool().default(false),
+  participantAgents: stringArray({ max: 64 }).default([]),
 })
 
 const CloseSchema = obj({
@@ -23,6 +25,13 @@ const CloseSchema = obj({
 const BriefSchema = obj({
   meetingId: str({ min: 1 }),
   text: str({ min: 1, max: MAX_BRIEF_CHARS }),
+  stage: oneOf(['report', 'solution'] as const).default('report'),
+  taskId: str({ max: 120 }).default(''),
+})
+
+const PhaseSchema = obj({
+  meetingId: str({ min: 1 }),
+  phase: oneOf(['reports', 'synthesis', 'decision', 'closed'] as const),
 })
 
 const StatusSchema = obj({})
@@ -42,49 +51,77 @@ export class MeetingService {
       schema: ConveneSchema,
       execute: async (ctx) => {
         if (this.openMeeting() !== undefined) throw validation('已有进行中的会议')
+        const recovery = ctx.payload.recovery
+        const participants = recovery
+          ? [...new Set(['commander', 'staff', 'qa', ...ctx.payload.participantAgents.map((id) => this.env.store.state.agents.get(id)?.skills[0] ?? 'specialist')])]
+          : ['commander', 'staff', 'qa']
         const meeting: Meeting = {
           id: this.env.ids.meeting(),
           missionId: this.env.store.missionId,
           trigger: ctx.payload.reason,
           agenda: ctx.payload.agenda.length > 0 ? ctx.payload.agenda : ctx.payload.reason,
-          participants: ['commander', 'staff', 'qa'],
+          participants,
           briefs: [],
           decision: '',
           status: 'open',
           createdAt: ctx.now,
           closedAt: null,
+          ...(recovery ? { kind: 'recovery' as const, phase: 'reports' as const, participantAgents: ctx.payload.participantAgents } : { kind: 'normal' as const }),
         }
         const events: import('../contracts/events.js').UnsequencedEvent[] = [
           { type: 'meeting.opened', payload: { meeting }, actor: ctx.actor },
         ]
-        for (const brief of this.generateBriefs(meeting, ctx.now)) {
-          events.push({ type: 'meeting.briefed', payload: { meetingId: meeting.id, brief }, actor: ctx.actor })
+        if (!recovery) {
+          for (const brief of this.generateBriefs(meeting, ctx.now)) {
+            events.push({ type: 'meeting.briefed', payload: { meetingId: meeting.id, brief }, actor: ctx.actor })
+          }
         }
-        return { data: meeting, events, after: async () => { this.env.hooks.notifyCommander?.(`会议 ${meeting.id} 已开启，议程：${meeting.agenda}。请在 2 分钟内调用 meeting.close 给出 decision。`) } }
+        return { data: meeting, events, ...(recovery ? {} : { after: async () => { this.env.hooks.notifyCommander?.(`会议 ${meeting.id} 已开启，议程：${meeting.agenda}。请在 2 分钟内调用 meeting.close 给出 decision。`) } }) }
       },
     })
 
     this.env.bus.register({
       op: 'meeting.brief',
-      capability: 'meeting.request',
+      capability: 'meeting.report',
       write: true,
       schema: BriefSchema,
       execute: async (ctx) => {
         const meeting = this.env.store.state.meetings.get(ctx.payload.meetingId)
         if (meeting === undefined) throw validation('会议不存在')
         if (meeting.status !== 'open') throw validation('会议已关闭')
-        if (meeting.briefs.some((candidate) => candidate.role === ctx.actor.kind)) {
-          throw validation('每个角色只能提交一条会议 brief')
+        if (ctx.payload.stage === 'solution' && ctx.actor.kind !== 'staff') throw validation('只有参谋可以提交会议解决方案')
+        if (ctx.payload.stage === 'report' && !['specialist', 'qa', 'commander'].includes(ctx.actor.kind)) throw validation('当前角色不能提交会议报告')
+        if (meeting.briefs.some((candidate) => candidate.stage === ctx.payload.stage && (candidate.agentId ?? candidate.role) === (ctx.actor.id ?? ctx.actor.kind))) {
+          throw validation('本阶段已提交过会议汇报')
         }
         const brief: MeetingBrief = {
           role: ctx.actor.kind,
           author: ctx.actor.name,
           text: ctx.payload.text,
           createdAt: ctx.now,
+          agentId: ctx.actor.id,
+          taskId: ctx.payload.taskId.length > 0 ? ctx.payload.taskId : null,
+          stage: ctx.payload.stage,
         }
         return {
           data: brief,
           events: [{ type: 'meeting.briefed', payload: { meetingId: meeting.id, brief }, actor: ctx.actor }],
+        }
+      },
+    })
+
+    this.env.bus.register({
+      op: 'meeting.phase',
+      capability: 'meeting.request',
+      write: true,
+      schema: PhaseSchema,
+      execute: async (ctx) => {
+        const meeting = this.env.store.state.meetings.get(ctx.payload.meetingId)
+        if (meeting === undefined) throw validation('会议不存在')
+        if (meeting.status !== 'open') throw validation('会议已关闭')
+        return {
+          data: { meetingId: meeting.id, phase: ctx.payload.phase },
+          events: [{ type: 'meeting.phase', payload: { meetingId: meeting.id, phase: ctx.payload.phase }, actor: ctx.actor }],
         }
       },
     })

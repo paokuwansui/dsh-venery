@@ -1,5 +1,6 @@
-/** The seven specialist roles exposed by the cockpit, shared by Host and UI. */
+import type { CapabilityRoleKey } from './capability-types.js'
 
+/** The seven specialist roles exposed by the cockpit, shared by Host and UI. */
 export const SPECIALIST_ROLE_KEYS = ['recon', 'vuln', 'exploit', 'reverse', 'privesc', 'lateral', 'report'] as const
 export type SpecialistRoleKey = typeof SPECIALIST_ROLE_KEYS[number]
 
@@ -16,6 +17,8 @@ const COMMON_TOOLS = [
   'venery_task_context', 'venery_finding_list', 'venery_graph_query',
   'venery_board_post',
   'venery_trace_record', 'venery_memory_search',
+  'venery_skill_search', 'venery_skill_load',
+  'venery_environment_get', 'venery_environment_probe', 'venery_environment_prepare', 'venery_environment_declare', 'venery_tool_register',
 ] as const
 
 const SUBMIT_TOOLS = ['venery_task_submit', 'venery_task_block', 'venery_handoff_write'] as const
@@ -117,6 +120,57 @@ export function specialistRoleDefinition(role: string): SpecialistRoleDefinition
 
 export function specialistToolsFor(role: string): readonly string[] | null {
   return specialistRoleDefinition(role)?.tools ?? null
+}
+
+/**
+ * Default skill packs used when the operator has not explicitly assigned
+ * skills to a role. Tool-oriented DSH redteam skills come first; attack
+ * playbooks are available through venery_skill_search/load.
+ */
+export const DEFAULT_ROLE_SKILLS: Record<CapabilityRoleKey, readonly string[]> = {
+  commander: [],
+  staff: [],
+  qa: [],
+  recon: [
+    'venery-core-environment', 'venery-core-recon', 'venery-core-web', 'venery-core-evidence',
+    'recon-pipeline', 'passive-recon', 'active-scan', 'web-fingerprint',
+    'fofa-recon', 'asset-correlation', 'recon-for-sec', 'subdomain-takeover',
+    'recon-and-methodology', 'dir-bruteforce', 'nuclei-scan', 'browser-automation',
+    'insecure-source-code-management',
+  ],
+  vuln: [
+    'venery-core-web', 'venery-core-vuln', 'venery-core-evidence',
+    'web-fingerprint', 'nuclei-scan', 'dir-bruteforce', 'api-recon-and-docs', 'api-sec',
+    'sqli-sql-injection', 'xss-cross-site-scripting', 'ssrf-server-side-request-forgery',
+    'file-access-vuln', 'open-redirect', 'cors-cross-origin-misconfiguration',
+    'csrf-cross-site-request-forgery', 'jwt-oauth-token-attacks', 'injection-checking', 'hack',
+  ],
+  exploit: [
+    'venery-core-vuln', 'venery-core-evidence',
+    'unauth-exploit', 'webshell-toolkit', 'shell-handler', 'nuclei-scan', 'fscan-intranet',
+    'credential-attack', 'reverse-shell-techniques', 'recon-pipeline',
+  ],
+  reverse: [
+    'venery-core-evidence',
+    'code-obfuscation-deobfuscation', 'deobfuscating-javascript-malware', 'traffic-analysis-pcap',
+    'webshell-toolkit', 'browser-automation', 'llm-prompt-injection',
+  ],
+  privesc: [
+    'venery-core-evidence', 'linux-privilege-escalation', 'windows-privilege-escalation', 'linux-security-bypass',
+    'windows-av-evasion', 'credential-attack', 'fscan-intranet',
+  ],
+  lateral: [
+    'venery-core-evidence', 'lateral-movement', 'linux-lateral-movement', 'windows-lateral-movement',
+    'tunneling-and-pivoting', 'chisel-tunnel', 'frp-tunnel', 'suo5-tunnel',
+    'network-protocol-attacks', 'credential-attack',
+  ],
+  report: ['venery-core-report', 'venery-core-evidence'],
+}
+
+export function defaultRoleSkills(role: string): readonly string[] {
+  if (role in DEFAULT_ROLE_SKILLS) return DEFAULT_ROLE_SKILLS[role as CapabilityRoleKey] ?? []
+  const canonical = canonicalSpecialistRole(role)
+  return canonical === null ? [] : DEFAULT_ROLE_SKILLS[canonical]
 }
 
 /** Prompt section appended to the specialist's system prompt. */

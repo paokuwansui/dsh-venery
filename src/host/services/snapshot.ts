@@ -55,6 +55,7 @@ export function buildSnapshot(input: {
     commands,
     memories,
     exploration: state.exploration,
+    environment: state.environment,
     meetings,
     capabilities: input.capabilities,
     counts: {

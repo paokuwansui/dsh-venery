@@ -4,6 +4,14 @@ import type { CapabilityRoleKey, ProgressiveSkillSettings, SkillSummary } from '
 
 export interface SkillCatalogEntry { name: string; description: string; whenToUse: string; score: number; reason: string; modelInvocable: boolean; bytes: number; loaded: boolean }
 
+export interface ExternalSkillSummary { name: string; description: string; whenToUse?: string; modelInvocable: boolean }
+
+/** Read-only access to DSH's own skill catalog (native redteam / kali tool skills). */
+export interface ExternalSkillSource {
+  list(): Promise<readonly ExternalSkillSummary[]>
+  load(name: string): Promise<{ name: string; content: string } | null>
+}
+
 function norm(text: string): string { return text.toLowerCase().replace(/[，。；：、/\\()[\]{}"'`~!@#$%^&*+=|<>?-]+/g, ' ').replace(/\s+/g, ' ').trim() }
 function has(text: string, keyword: string): boolean { return keyword.length > 0 && text.includes(keyword.toLowerCase()) }
 
@@ -38,32 +46,98 @@ export function routeSkills(input: {
 
 export class RunSkillRuntime {
   readonly catalog: SkillCatalogEntry[]
+  private readonly candidates: SkillSummary[]
   private readonly byName: Map<string, SkillSummary>
   private readonly allowed: Set<string>
   private readonly settings: ProgressiveSkillSettings
+  private readonly external: ExternalSkillSource | undefined
+  private externalCache: readonly ExternalSkillSummary[] | null = null
   readonly loaded = new Set<string>()
   loadedBytes = 0
-  constructor(candidates: SkillSummary[], catalog: SkillCatalogEntry[], allowed: Set<string>, settings: ProgressiveSkillSettings) {
+  constructor(candidates: SkillSummary[], catalog: SkillCatalogEntry[], allowed: Set<string>, settings: ProgressiveSkillSettings, external?: ExternalSkillSource) {
     this.catalog = catalog
+    this.candidates = candidates
     this.byName = new Map(candidates.map((skill) => [skill.name, skill]))
     this.allowed = allowed
     this.settings = settings
+    this.external = external
+  }
+
+  private async externalList(): Promise<readonly ExternalSkillSummary[]> {
+    if (this.external === undefined) return []
+    if (this.externalCache !== null) return this.externalCache
+    try {
+      const rows = await this.external.list()
+      this.externalCache = rows.filter((skill) => skill.modelInvocable)
+    } catch {
+      this.externalCache = []
+    }
+    return this.externalCache
+  }
+
+  private entryFromLocal(skill: SkillSummary, reason: string): SkillCatalogEntry {
+    return {
+      name: skill.name, description: skill.description, whenToUse: skill.whenToUse,
+      score: 0, reason, modelInvocable: skill.modelInvocable, bytes: skill.bytes, loaded: this.loaded.has(skill.name),
+    }
+  }
+
+  private entryFromExternal(skill: ExternalSkillSummary): SkillCatalogEntry {
+    return {
+      name: skill.name, description: skill.description, whenToUse: skill.whenToUse ?? '',
+      score: 0, reason: 'DSH 技能', modelInvocable: true, bytes: 0, loaded: this.loaded.has(skill.name),
+    }
   }
   async search(query: string, limit = 8): Promise<SkillCatalogEntry[]> {
     const text = norm(query)
-    return this.catalog.filter((entry) => text.length === 0 || has(norm(`${entry.name} ${entry.description} ${entry.whenToUse}`), text)).slice(0, Math.max(1, Math.min(limit, this.settings.catalogSize)))
+    const max = Math.max(1, Math.min(limit, 50))
+    const local = (text.length === 0
+      ? this.catalog
+      : this.candidates
+        .filter((skill) => skill.modelInvocable && (this.allowed.has(skill.name) || this.settings.autoIncludeUnassigned))
+        .filter((skill) => has(norm(`${skill.name} ${skill.description} ${skill.whenToUse}`), text))
+        .map((skill) => this.entryFromLocal(skill, '搜索'))
+        .sort((a, b) => a.name.localeCompare(b.name)))
+    const external = (await this.externalList())
+      .filter((skill) => text.length === 0 ? this.allowed.has(skill.name) : has(norm(`${skill.name} ${skill.description} ${skill.whenToUse ?? ''}`), text))
+      .map((skill) => this.entryFromExternal(skill))
+    const seen = new Set<string>()
+    return [...local, ...external].filter((entry) => {
+      if (seen.has(entry.name)) return false
+      seen.add(entry.name)
+      return true
+    }).slice(0, max)
   }
   async load(name: string): Promise<{ name: string; content: string; bytes: number } | null> {
-    if (!this.allowed.has(name) || !this.catalog.some((entry) => entry.name === name)) return null
     if (this.loaded.has(name)) return null
     if (this.loaded.size >= this.settings.maxLoadedSkillsPerRun) return null
+    if (this.loadedBytes >= this.settings.maxLoadedBytesPerRun) return null
+    let content: string | null = null
     const skill = this.byName.get(name)
-    if (skill === undefined) return null
-    const content = await readFile(skill.path, 'utf8')
+    if (skill !== undefined && (this.allowed.has(name) || this.settings.autoIncludeUnassigned)) {
+      content = await readFile(skill.path, 'utf8')
+    } else if (this.external !== undefined) {
+      const available = (await this.externalList()).some((skill) => skill.name === name)
+      if (available) content = (await this.external.load(name))?.content ?? null
+    }
+    if (content === null) return null
     const bytes = Buffer.byteLength(content, 'utf8')
     if (bytes > this.settings.maxSkillBytes || this.loadedBytes + bytes > this.settings.maxLoadedBytesPerRun) return null
     this.loaded.add(name)
     this.loadedBytes += bytes
     return { name, content: content.slice(0, this.settings.maxSkillBytes), bytes }
+  }
+
+  /** Prompt catalog: role-local routing plus explicitly allowed DSH native skills. */
+  async promptCatalog(): Promise<SkillCatalogEntry[]> {
+    const base = [...this.catalog]
+    const seen = new Set(base.map((entry) => entry.name))
+    const external = await this.externalList()
+    for (const skill of external) {
+      if (!this.allowed.has(skill.name) || seen.has(skill.name)) continue
+      seen.add(skill.name)
+      base.push(this.entryFromExternal(skill))
+    }
+    return base
   }
 }

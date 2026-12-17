@@ -6,7 +6,7 @@
 import type { ServiceEnv } from '../services/types.js'
 import { tasksOfMission } from '../domain/queries.js'
 import { asAppError } from '../contracts/errors.js'
-import { MEETING_TIMEOUT_MS } from '../domain/reducer.js'
+import { MEETING_TIMEOUT_MS, RECOVERY_MEETING_TIMEOUT_MS } from '../domain/reducer.js'
 
 export async function recoverSession(env: ServiceEnv): Promise<void> {
   const state = env.store.state
@@ -81,7 +81,7 @@ export async function recoverSession(env: ServiceEnv): Promise<void> {
   }
 
   const staleMeetings = [...env.store.state.meetings.values()].filter((meeting) =>
-    meeting.status === 'open' && now - meeting.createdAt >= MEETING_TIMEOUT_MS)
+    meeting.status === 'open' && now - meeting.createdAt >= (meeting.kind === 'recovery' ? RECOVERY_MEETING_TIMEOUT_MS : MEETING_TIMEOUT_MS))
   for (const meeting of staleMeetings) {
     try {
       await env.bus.dispatch('meeting.close', {
