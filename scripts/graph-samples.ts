@@ -3,7 +3,7 @@
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Exploration, ExplorationEdge, ExplorationNode, ExplorationNodeKind } from '../src/shared/entities.js'
-import { EXPLORATION_COLUMN_WIDTH, EXPLORATION_HALF_GAP, explorationLayout, type Point } from '../src/client/graph/layout.js'
+import { EXPLORATION_HALF_GAP, explorationLayout, type Point } from '../src/client/graph/layout.js'
 
 interface Sample {
   id: string
@@ -151,7 +151,7 @@ function samples(): Sample[] {
     out.push({
       id: 'deep',
       title: '04 · 深层资产树：产出根之后的已知关系继续展开',
-      description: '任务 1 只直接产出 domain；domain → ip → service → URL → endpoint → finding 通过已知关系继续向右。有分支的兄弟节点会把下一个兄弟推到更右侧，叶子兄弟向下堆叠；候选动作在父节点右侧。',
+      description: '任务 1 只直接产出 domain；domain → ip → service → URL → endpoint → finding 通过已知关系继续向右。同一父节点的子节点都在下一列垂直堆叠，父节点居中于子树；不会因为某个兄弟有子树而把另一个兄弟推到更远的列。候选动作在父节点右侧。',
       exploration: graph(
         [root, t1, t2, ...chain],
         [
@@ -344,15 +344,6 @@ function renderSvg(sample: Sample): string {
     const y1 = Math.max(...groupPoints.map((p) => p.y + CARD_H / 2)) + 25
     parts.push(`<rect x="${tx(x0)}" y="${ty(y0)}" width="${x1 - x0}" height="${y1 - y0}" rx="14" fill="#22d3ee" fill-opacity="0.026" stroke="#22d3ee" stroke-opacity="0.09" stroke-dasharray="6 8"/>`)
   }
-  // Depth rails.
-  const depths = [...new Set([...layout.depths.values()])].sort((a, b) => a - b)
-  const top = minY + margin
-  const bottom = maxY - margin
-  for (const depth of depths) {
-    const x = tx(depth * EXPLORATION_COLUMN_WIDTH - 320)
-    parts.push(`<line x1="${x}" y1="${ty(top)}" x2="${x}" y2="${ty(bottom)}" stroke="#38bdf8" stroke-opacity="0.11" stroke-dasharray="2 8"/>`)
-    parts.push(`<text x="${x}" y="${ty(minY + 40)}" fill="#7dd3fc" fill-opacity="0.65" font-size="11" text-anchor="middle" font-family="ui-monospace, monospace">层${Number.isInteger(depth) ? depth : depth.toFixed(1)}</text>`)
-  }
   // Edges.
   for (const edge of sample.exploration.edges) {
     const fromPoint = layout.positions.get(edge.from)
@@ -422,11 +413,11 @@ const html = `<!doctype html>
 <body>
 <main>
   <h1>Venery 探索图 · 任务行与产出子树布局样例</h1>
-  <p class="intro">这组图不是截图，而是用当前 <code>explorationLayout</code> 引擎直接生成的 SVG 示例。重点观察：任务节点始终保持一行向右延伸，不按数量换行；产出节点在任务右侧形成子树；有子树的兄弟会把下一个兄弟推到右侧；叶子兄弟向下堆叠；任务距离会伸到整块产出和候选动作之后。随机样例与真实布局使用同一个函数。</p>
+  <p class="intro">这组图不是截图，而是用当前 <code>explorationLayout</code> 引擎直接生成的 SVG 示例。重点观察：任务节点始终保持一行向右延伸，不按数量换行；所有产出节点都在任务带下方；产出节点按父节点逐列展开，父子节点始终相邻列，兄弟节点同列垂直堆叠；任务距离会伸到整块产出和候选动作之后。随机样例与真实布局使用同一个函数。</p>
   <div class="rules">
     <div class="rule"><strong>任务一行</strong>任务节点始终同行向右延伸，不按数量换行；只有产出子树向下展开。</div>
     <div class="rule"><strong>产出块在任务之间</strong>产出根从任务右侧 405px 开始；任务 2 会移动到整块产出之后。</div>
-    <div class="rule"><strong>兄弟规则</strong>A 有子树时，B 放在 A 整棵子树右侧；A 没有子树时，B 放在 A 正下方。</div>
+    <div class="rule"><strong>层级列规则</strong>父节点一列，所有直接子节点在下一列；兄弟节点同列垂直堆叠，父节点居中于其子树。</div>
     <div class="rule"><strong>候选动作</strong>落在父节点右侧半个列距处，并向下堆叠；任务距离会为它们留出空间。</div>
   </div>
   <div class="legend">

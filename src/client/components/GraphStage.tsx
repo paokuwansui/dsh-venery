@@ -29,6 +29,7 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<GraphCanvas | null>(null)
   const [labels, setLabels] = useState(() => store.getSnapshot().settings?.appearance?.labels ?? true)
+  const [showCandidates, setShowCandidates] = useState(false)
   const [legendPos, setLegendPos] = useState<{ x: number; y: number } | null>(() => {
     try {
       const raw = window.localStorage.getItem(`venery.legend.pos.v2.${store.getSnapshot().projectId ?? ''}`)
@@ -166,7 +167,7 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
       }, [])),
       findingCount: state.findings.size,
       unboundFindingCount: [...state.findings.values()].filter((finding) => finding.assetId.length === 0).length,
-      maxInlineCandidates: state.settings?.exploration.maxInlineCandidatesPerNode ?? 5,
+      maxInlineCandidates: showCandidates ? (state.settings?.exploration.maxInlineCandidatesPerNode ?? 5) : 0,
     })
     if (pendingSnapshotRef.current !== null && pendingSnapshotRef.current.mode === state.view) {
       if (renderer.restore(pendingSnapshotRef.current)) fittedRef.current = true
@@ -185,7 +186,13 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
       renderer.fit()
     }
     if (state.view === 'assets') lastAssetCountRef.current = state.assets.size
-  }, [state.view, visibleAssets, visibleEdges, state.exploration, state.filters.assetKind, state.filters.explorationStatus, state.filters.graphQuery, state.selected, state.seq, highlightKind, collapsed])
+  }, [state.view, visibleAssets, visibleEdges, state.exploration, state.filters.assetKind, state.filters.explorationStatus, state.filters.graphQuery, state.selected, state.seq, highlightKind, collapsed, showCandidates])
+
+  useEffect(() => {
+    const renderer = rendererRef.current
+    if (renderer === null || state.view !== 'exploration') return
+    renderer.fit()
+  }, [showCandidates, state.view])
 
   useEffect(() => {
     try {
@@ -326,7 +333,11 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
             value: state.filters.explorationStatus,
             title: t('graph.filterStatus'),
             'aria-label': t('graph.filterStatus'),
-            onChange: (event: { target: { value: string } }) => store.setFilters({ explorationStatus: event.target.value as typeof state.filters.explorationStatus }),
+            onChange: (event: { target: { value: string } }) => {
+            const value = event.target.value as typeof state.filters.explorationStatus
+            store.setFilters({ explorationStatus: value })
+            if (value !== 'all' && value !== 'known') setShowCandidates(true)
+          },
           }, EDGE_STATUSES.map((status) => h('option', { key: status, value: status }, status === 'all' ? '全部状态' : explorationStatusLabel(status)))),
       h('label', { className: 'v-chip', title: t('graph.labels') },
         h('input', {
@@ -336,6 +347,16 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
           onChange: (event: { target: { checked: boolean } }) => setLabels(event.target.checked),
         }),
         t('graph.labels')),
+      state.view === 'exploration'
+        ? h('label', { className: 'v-chip', title: '显示候选动作卡；关闭时仍可在前沿队列查看' },
+          h('input', {
+            type: 'checkbox',
+            checked: showCandidates,
+            'aria-label': '显示候选动作卡',
+            onChange: (event: { target: { checked: boolean } }) => setShowCandidates(event.target.checked),
+          }),
+          '候选动作')
+        : null,
       state.view === 'exploration'
         ? h(Button, {
             label: t('graph.dispatch'),

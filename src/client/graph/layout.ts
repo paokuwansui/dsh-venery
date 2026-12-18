@@ -44,6 +44,8 @@ const EXPLORATION_ROW_HEIGHT = 150
 const CANDIDATE_ROW_HEIGHT = 112
 const COLUMN_ORIGIN = -320
 const TASK_ROW_GAP = 160
+const PRODUCED_TOP = 230
+const TASK_CANDIDATE_ROW = 112
 
 export interface ExplorationLayout {
   positions: Map<string, Point>
@@ -61,10 +63,6 @@ interface ForestLayout {
   height: number
 }
 
-interface SiblingItem {
-  subtree: ForestLayout & { hasChildren: boolean }
-}
-
 function sortNodeIds(ids: readonly string[], nodeById: ReadonlyMap<string, import('../../shared/entities.js').ExplorationNode>): string[] {
   return [...ids].sort((a, b) => {
     const left = nodeById.get(a)
@@ -75,80 +73,72 @@ function sortNodeIds(ids: readonly string[], nodeById: ReadonlyMap<string, impor
 
 function buildForest(
   members: readonly string[],
-  memberDepth: ReadonlyMap<string, number>,
   edges: readonly import('../../shared/entities.js').ExplorationEdge[],
   nodeById: ReadonlyMap<string, import('../../shared/entities.js').ExplorationNode>,
 ): { roots: string[]; children: Map<string, string[]> } {
   const set = new Set(members)
-  const parent = new Map<string, string>()
+  const outgoing = new Map<string, string[]>()
+  const incoming = new Map<string, number>()
   for (const member of members) {
-    const depth = memberDepth.get(member) ?? 0
-    if (depth <= 0) continue
-    const incoming = edges
-      .filter((edge) => (edge.kind === 'known' || edge.kind === 'action') && edge.action !== 'produce' && edge.to === member && set.has(edge.from) && (memberDepth.get(edge.from) ?? 0) < depth)
-      .sort((a, b) => (memberDepth.get(b.from) ?? 0) - (memberDepth.get(a.from) ?? 0) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id))
-    const chosen = incoming[0]
-    if (chosen !== undefined) parent.set(member, chosen.from)
+    outgoing.set(member, [])
+    incoming.set(member, 0)
   }
+  for (const edge of edges) {
+    if ((edge.kind !== 'known' && edge.kind !== 'action') || edge.action === 'produce') continue
+    if (edge.from === edge.to || !set.has(edge.from) || !set.has(edge.to)) continue
+    outgoing.get(edge.from)?.push(edge.to)
+    incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1)
+  }
+  for (const [id, list] of outgoing) outgoing.set(id, sortNodeIds(list, nodeById))
+
   const children = new Map<string, string[]>()
   for (const member of members) children.set(member, [])
-  for (const [child, owner] of parent) {
-    const list = children.get(owner) ?? []
-    list.push(child)
-    children.set(owner, list)
-  }
-  for (const [owner, list] of children) children.set(owner, sortNodeIds(list, nodeById))
-  const roots = sortNodeIds(members.filter((member) => !parent.has(member)), nodeById)
-  return { roots, children }
-}
-
-function layoutSiblingItems(items: readonly SiblingItem[]): ForestLayout {
-  const positions = new Map<string, Point>()
-  let width = 0
-  let height = 0
-  let previous: { x: number; y: number; item: SiblingItem } | null = null
-  for (const item of items) {
-    let x = 0
-    let y = 0
-    if (previous !== null) {
-      if (previous.item.subtree.hasChildren) {
-        x = previous.x + previous.item.subtree.width
-        y = previous.y
-      } else {
-        x = previous.x
-        y = previous.y + previous.item.subtree.height
+  const roots: string[] = []
+  const visited = new Set<string>()
+  const visit = (root: string): void => {
+    roots.push(root)
+    visited.add(root)
+    const queue = [root]
+    while (queue.length > 0) {
+      const parent = queue.shift()
+      if (parent === undefined) continue
+      for (const child of outgoing.get(parent) ?? []) {
+        if (visited.has(child)) continue
+        visited.add(child)
+        children.get(parent)?.push(child)
+        queue.push(child)
       }
     }
-    for (const [id, point] of item.subtree.positions) positions.set(id, { x: x + point.x, y: y + point.y })
-    width = Math.max(width, x + item.subtree.width)
-    height = Math.max(height, y + item.subtree.height)
-    previous = { x, y, item }
   }
-  return { positions, width, height }
+  const sorted = sortNodeIds(members, nodeById)
+  for (const member of sorted) if ((incoming.get(member) ?? 0) === 0 && !visited.has(member)) visit(member)
+  // A pure cycle has no zero-incoming root. Pick a stable member to break it.
+  for (const member of sorted) if (!visited.has(member)) visit(member)
+  return { roots, children }
 }
 
 function layoutForest(
   roots: readonly string[],
   children: ReadonlyMap<string, string[]>,
 ): ForestLayout {
-  const layoutNode = (id: string): ForestLayout & { hasChildren: boolean } => {
+  const positions = new Map<string, Point>()
+  let leafCursor = 0
+  let width = 0
+  const place = (id: string, depth: number): number => {
     const childIds = children.get(id) ?? []
+    let y = leafCursor
     if (childIds.length === 0) {
-      return { positions: new Map([[id, { x: 0, y: 0 }]]), width: 1, height: 1, hasChildren: false }
+      leafCursor += 1
+    } else {
+      const childYs = childIds.map((childId) => place(childId, depth + 1))
+      y = ((childYs[0] ?? 0) + (childYs[childYs.length - 1] ?? 0)) / 2
     }
-    const childItems: SiblingItem[] = childIds.map((childId) => ({ subtree: layoutNode(childId) }))
-    const siblings = layoutSiblingItems(childItems)
-    const positions = new Map<string, Point>([[id, { x: 0, y: 0 }]])
-    for (const [childId, point] of siblings.positions) positions.set(childId, { x: 1 + point.x, y: point.y })
-    return {
-      positions,
-      width: 1 + siblings.width,
-      height: Math.max(1, siblings.height),
-      hasChildren: true,
-    }
+    positions.set(id, { x: depth, y })
+    width = Math.max(width, depth + 1)
+    return y
   }
-  const rootItems: SiblingItem[] = roots.map((rootId) => ({ subtree: layoutNode(rootId) }))
-  return layoutSiblingItems(rootItems)
+  for (const root of roots) place(root, 0)
+  return { positions, width, height: Math.max(1, leafCursor) }
 }
 
 function isCandidateActionEdge(
@@ -164,15 +154,24 @@ function isCandidateActionEdge(
 /**
  * Deterministic exploration layout:
  * - task nodes form one horizontal row and always extend to the right;
- * - a task's produced nodes occupy a subtree to its right, and the next task
+ * - a task's produced nodes occupy a subtree below it, and the next task
  *   starts after the whole subtree (including candidate cards);
- * - siblings with descendants push the next sibling right; leaf siblings stack
- *   below each other;
+ * - every produced node advances exactly one column from its primary parent;
+ *   siblings stay in the same column and stack vertically;
+ * - children are centered on their subtree's leaf span, so a child is never
+ *   pushed away by a sibling's descendants;
+ * - the parent forest is a cycle-safe BFS spanning forest, so self-loops and
+ *   circular links cannot inflate a node's depth or make its child a root;
  * - candidate cards sit half a layer after their parent and stack downward;
  * - all other connected nodes are packed as fallback components below.
  */
-export function explorationLayout(exploration: Exploration, existing: Map<string, Point>): ExplorationLayout {
+export function explorationLayout(
+  exploration: Exploration,
+  existing: Map<string, Point>,
+  options: { includeCandidates?: boolean } = {},
+): ExplorationLayout {
   void existing
+  const includeCandidates = options.includeCandidates !== false
   const positions = new Map<string, Point>()
   const candidatePositions = new Map<string, Point>()
   const depths = new Map<string, number>()
@@ -218,6 +217,7 @@ export function explorationLayout(exploration: Exploration, existing: Map<string
     if (!taskNodeIds.has(edge.from)) continue
     const target = nodeById.get(edge.to)
     if (target === undefined || target.kind === 'task' || target.kind === 'root') continue
+    if (groupOf.has(edge.to)) continue
     groupOf.set(edge.to, taskGroupId(edge.from))
   }
   let expanded = true
@@ -247,46 +247,18 @@ export function explorationLayout(exploration: Exploration, existing: Map<string
     if (group === undefined) continue
     groupMembers.set(group, [...(groupMembers.get(group) ?? []), node.id])
   }
-  const groupDepths = new Map<string, Map<string, number>>()
-  for (const [group, members] of groupMembers) {
-    const set = new Set(members)
-    const incoming = new Set<string>()
-    for (const edge of exploration.edges) {
-      if (edge.kind !== 'known' && edge.kind !== 'action') continue
-      if (edge.action === 'produce') continue
-      if (!set.has(edge.from) || !set.has(edge.to)) continue
-      incoming.add(edge.to)
-    }
-    const memberDepth = new Map<string, number>()
-    for (const member of members) memberDepth.set(member, incoming.has(member) ? 1 : 0)
-    for (let pass = 0; pass < members.length + 2; pass++) {
-      let changed = false
-      for (const edge of exploration.edges) {
-        if (edge.kind !== 'known' && edge.kind !== 'action') continue
-        if (edge.action === 'produce') continue
-        if (!set.has(edge.from) || !set.has(edge.to)) continue
-        const next = (memberDepth.get(edge.from) ?? 0) + 1
-        if (next > (memberDepth.get(edge.to) ?? 0)) {
-          memberDepth.set(edge.to, next)
-          changed = true
-        }
-      }
-      if (!changed) break
-    }
-    groupDepths.set(group, memberDepth)
-  }
-
   const candidateTotals = new Map<string, number>()
-  for (const edge of exploration.edges) {
-    if (!isCandidateActionEdge(edge, nodeById)) continue
-    candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1)
+  if (includeCandidates) {
+    for (const edge of exploration.edges) {
+      if (!isCandidateActionEdge(edge, nodeById)) continue
+      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1)
+    }
   }
 
   const groups = taskNodes.map((task) => {
     const taskId = taskGroupId(task.id)
     const members = groupMembers.get(taskId) ?? []
-    const memberDepth = groupDepths.get(taskId) ?? new Map<string, number>()
-    const forest = buildForest(members, memberDepth, exploration.edges, nodeById)
+    const forest = buildForest(members, exploration.edges, nodeById)
     const layout = layoutForest(forest.roots, forest.children)
     let width = 1
     let height = EXPLORATION_ROW_HEIGHT
@@ -326,13 +298,21 @@ export function explorationLayout(exploration: Exploration, existing: Map<string
     for (const [id, point] of group.layout.positions) {
       positions.set(id, {
         x: rowX + EXPLORATION_HALF_GAP + point.x * EXPLORATION_COLUMN_WIDTH,
-        y: rowY + point.y * EXPLORATION_ROW_HEIGHT,
+        y: rowY + PRODUCED_TOP + point.y * EXPLORATION_ROW_HEIGHT,
       })
     }
     rowX += group.width * EXPLORATION_COLUMN_WIDTH
-    rowHeight = Math.max(rowHeight, group.height)
+    rowHeight = Math.max(rowHeight, PRODUCED_TOP + group.height)
+  }
+  const taskBandBottom = groups.length > 0 ? rowHeight : 0
+  let belowBandCandidateHeight = 0
+  for (const [id, count] of candidateTotals) {
+    const kind = nodeById.get(id)?.kind
+    if (kind !== 'task' && kind !== 'root') continue
+    belowBandCandidateHeight = Math.max(belowBandCandidateHeight, (count - 1) * TASK_CANDIDATE_ROW + 92)
   }
   if (groups.length > 0) offsetY += rowHeight + TASK_ROW_GAP
+  if (belowBandCandidateHeight > 0) offsetY += belowBandCandidateHeight
 
   // 3. Fallback: every node with no task provenance stays in its own connected
   //    component below the task rows. The same sibling rule is used so branches
@@ -369,29 +349,7 @@ export function explorationLayout(exploration: Exploration, existing: Map<string
   components.sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))
   for (const component of components) {
     const set = new Set(component)
-    const incoming = new Set<string>()
-    for (const edge of exploration.edges) {
-      if (edge.kind !== 'known' && edge.kind !== 'action') continue
-      if (edge.action === 'produce') continue
-      if (set.has(edge.from) && set.has(edge.to)) incoming.add(edge.to)
-    }
-    const memberDepth = new Map<string, number>()
-    for (const member of component) memberDepth.set(member, incoming.has(member) ? 1 : 0)
-    for (let pass = 0; pass < component.length + 2; pass++) {
-      let changed = false
-      for (const edge of exploration.edges) {
-        if (edge.kind !== 'known' && edge.kind !== 'action') continue
-        if (edge.action === 'produce') continue
-        if (!set.has(edge.from) || !set.has(edge.to)) continue
-        const next = (memberDepth.get(edge.from) ?? 0) + 1
-        if (next > (memberDepth.get(edge.to) ?? 0)) {
-          memberDepth.set(edge.to, next)
-          changed = true
-        }
-      }
-      if (!changed) break
-    }
-    const forest = buildForest(component, memberDepth, exploration.edges, nodeById)
+    const forest = buildForest(component, exploration.edges, nodeById)
     const layout = layoutForest(forest.roots, forest.children)
     let height = EXPLORATION_ROW_HEIGHT
     for (const [id, point] of layout.positions) {
@@ -411,26 +369,32 @@ export function explorationLayout(exploration: Exploration, existing: Map<string
   // 4. Candidate cards: one half-column right of the parent and stacked
   //    downward so they never cover the known subtree between two tasks.
   const candidateRows = new Map<string, number>()
-  for (const edge of exploration.edges) {
-    if (!isCandidateActionEdge(edge, nodeById)) continue
-    const parent = positions.get(edge.from)
-    if (parent === undefined) continue
-    const row = candidateRows.get(edge.from) ?? 0
-    candidateRows.set(edge.from, row + 1)
-    const key = `${edge.from}|${edge.action}`
-    candidatePositions.set(key, {
-      x: parent.x + EXPLORATION_HALF_GAP,
-      y: parent.y + row * CANDIDATE_ROW_HEIGHT,
-    })
+  if (includeCandidates) {
+    for (const edge of exploration.edges) {
+      if (!isCandidateActionEdge(edge, nodeById)) continue
+      const parent = positions.get(edge.from)
+      if (parent === undefined) continue
+      const row = candidateRows.get(edge.from) ?? 0
+      candidateRows.set(edge.from, row + 1)
+      const key = `${edge.from}|${edge.action}`
+      const parentKind = nodeById.get(edge.from)?.kind
+      const baseY = parentKind === 'task' || parentKind === 'root' ? taskBandBottom : parent.y
+      candidatePositions.set(key, {
+        x: parent.x + EXPLORATION_HALF_GAP,
+        y: baseY + row * CANDIDATE_ROW_HEIGHT,
+      })
+    }
   }
 
   for (const [id, point] of positions) depths.set(id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH)
-  for (const edge of exploration.edges) {
-    if (!isCandidateActionEdge(edge, nodeById)) continue
-    const parent = positions.get(edge.from)
-    const point = candidatePositions.get(`${edge.from}|${edge.action}`)
-    if (parent === undefined || point === undefined) continue
-    depths.set(edge.id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH)
+  if (includeCandidates) {
+    for (const edge of exploration.edges) {
+      if (!isCandidateActionEdge(edge, nodeById)) continue
+      const parent = positions.get(edge.from)
+      const point = candidatePositions.get(`${edge.from}|${edge.action}`)
+      if (parent === undefined || point === undefined) continue
+      depths.set(edge.id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH)
+    }
   }
   return { positions, candidatePositions, depths }
 }

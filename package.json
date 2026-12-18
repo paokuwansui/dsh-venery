@@ -1,6 +1,6 @@
 {
   "name": "dsh-venery",
-  "version": "1.76.0",
+  "version": "1.79.0",
   "private": true,
   "type": "module",
   "description": "DSH 红队探索驾驶舱：事件溯源任务系统、资产/探索图、证据链与多智能体验收",

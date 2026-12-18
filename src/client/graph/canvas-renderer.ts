@@ -313,7 +313,7 @@ export class GraphCanvas {
       this.emitStats()
       return
     }
-    const layout = explorationLayout(exploration, this.explorationPositions)
+    const layout = explorationLayout(exploration, this.explorationPositions, { includeCandidates: this.data.maxInlineCandidates > 0 })
     this.explorationPositions = layout.positions
     this.candidatePositions = layout.candidatePositions
     this.explorationDepths = layout.depths
@@ -389,8 +389,24 @@ export class GraphCanvas {
       ? all
       : all.filter((node) => `${node.label}\n${node.sublabel}`.toLowerCase().includes(search))
     const visible = new Set(this.explorationNodes.map((node) => node.id))
+    const explorationById = new Map(exploration.nodes.map((node) => [node.id, node]))
+    const descendantProduceTargets = new Set<string>()
+    for (const edge of exploration.edges) {
+      if (edge.action === 'produce' || (edge.kind !== 'known' && edge.kind !== 'action')) continue
+      const from = explorationById.get(edge.from)
+      const to = explorationById.get(edge.to)
+      if (from?.producedByTaskId !== undefined && from.producedByTaskId === to?.producedByTaskId) descendantProduceTargets.add(edge.to)
+    }
     this.explorationEdges = exploration.edges
-      .filter((edge) => visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id)))
+      .filter((edge) => {
+        if (edge.from === edge.to) return false
+        if (edge.action !== 'produce') return visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id))
+        const target = explorationById.get(edge.to)
+        if (target?.producedByTaskId === undefined) return visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id))
+        if (`n_task_${target.producedByTaskId}` !== edge.from) return false
+        if (descendantProduceTargets.has(edge.to)) return false
+        return visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id))
+      })
       .map((edge) => ({
         from: edge.from,
         to: edge.id.startsWith('x_') && !exploration.nodes.some((node) => node.id === edge.to) ? edge.id : edge.to,
@@ -981,28 +997,6 @@ export class GraphCanvas {
     const edgeHot = (fromId: string, toId: string): boolean =>
       kind === null && selected !== null && hotNodes.has(fromId) && hotNodes.has(toId)
     const dimOthers = kind !== null || selected !== null
-    const depths = [...new Set(this.explorationNodes.map((node) => node.depth))].sort((a, b) => a - b)
-    const ys = this.explorationNodes.map((node) => node.y)
-    const minY = Math.min(...ys) - 70
-    const maxY = Math.max(...ys) + 70
-    // Depth rails: the search frontier reads left-to-right like a holographic lattice.
-    for (const depth of depths) {
-      const x = depth * EXPLORATION_COLUMN_WIDTH - 320
-      context.save()
-      context.strokeStyle = 'rgba(56,189,248,0.16)'
-      context.lineWidth = 1 / Math.max(this.scale, 0.4)
-      context.setLineDash([2, 8])
-      context.beginPath()
-      context.moveTo(x, minY)
-      context.lineTo(x, maxY)
-      context.stroke()
-      context.setLineDash([])
-      context.fillStyle = 'rgba(125,211,252,0.7)'
-      context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace'
-      context.textAlign = 'center'
-      context.fillText(`层${Number.isInteger(depth) ? depth : depth.toFixed(1)}`, x, minY + 12)
-      context.restore()
-    }
     const phase = performance.now()
     for (const edge of this.explorationEdges) {
       const from = nodeById.get(edge.from)
@@ -1203,7 +1197,7 @@ export class GraphCanvas {
     context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace'
     const meta = node.candidate
       ? `效用 ${node.utility.toFixed(2)} · 风险 ${node.risk} · 成本 ${node.cost}`
-      : `层 ${node.depth} · 置信 ${(node.confidence * 100).toFixed(0)}% · ${node.depth === 0 ? '根节点' : '已连接上游'}`
+      : `置信 ${(node.confidence * 100).toFixed(0)}% · ${node.depth === 0 ? '根节点' : '已连接上游'}`
     context.fillText(meta, -w / 2 + 12, -h / 2 + (node.candidate ? 55 : 62))
     // Candidate utility bar.
     if (node.candidate) {

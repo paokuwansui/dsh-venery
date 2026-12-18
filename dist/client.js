@@ -4411,6 +4411,8 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
   var CANDIDATE_ROW_HEIGHT = 112;
   var COLUMN_ORIGIN = -320;
   var TASK_ROW_GAP = 160;
+  var PRODUCED_TOP = 230;
+  var TASK_CANDIDATE_ROW = 112;
   function taskGroupId(nodeId) {
     return nodeId.startsWith("n_task_") ? nodeId.slice("n_task_".length) : nodeId;
   }
@@ -4421,70 +4423,64 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       return (left?.createdAt ?? 0) - (right?.createdAt ?? 0) || a.localeCompare(b);
     });
   }
-  function buildForest(members, memberDepth, edges, nodeById) {
+  function buildForest(members, edges, nodeById) {
     const set = new Set(members);
-    const parent = /* @__PURE__ */ new Map();
+    const outgoing = /* @__PURE__ */ new Map();
+    const incoming = /* @__PURE__ */ new Map();
     for (const member of members) {
-      const depth = memberDepth.get(member) ?? 0;
-      if (depth <= 0) continue;
-      const incoming = edges.filter((edge) => (edge.kind === "known" || edge.kind === "action") && edge.action !== "produce" && edge.to === member && set.has(edge.from) && (memberDepth.get(edge.from) ?? 0) < depth).sort((a, b) => (memberDepth.get(b.from) ?? 0) - (memberDepth.get(a.from) ?? 0) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
-      const chosen = incoming[0];
-      if (chosen !== void 0) parent.set(member, chosen.from);
+      outgoing.set(member, []);
+      incoming.set(member, 0);
     }
+    for (const edge of edges) {
+      if (edge.kind !== "known" && edge.kind !== "action" || edge.action === "produce") continue;
+      if (edge.from === edge.to || !set.has(edge.from) || !set.has(edge.to)) continue;
+      outgoing.get(edge.from)?.push(edge.to);
+      incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
+    }
+    for (const [id, list] of outgoing) outgoing.set(id, sortNodeIds(list, nodeById));
     const children = /* @__PURE__ */ new Map();
     for (const member of members) children.set(member, []);
-    for (const [child, owner] of parent) {
-      const list = children.get(owner) ?? [];
-      list.push(child);
-      children.set(owner, list);
-    }
-    for (const [owner, list] of children) children.set(owner, sortNodeIds(list, nodeById));
-    const roots = sortNodeIds(members.filter((member) => !parent.has(member)), nodeById);
-    return { roots, children };
-  }
-  function layoutSiblingItems(items) {
-    const positions = /* @__PURE__ */ new Map();
-    let width = 0;
-    let height = 0;
-    let previous = null;
-    for (const item of items) {
-      let x = 0;
-      let y = 0;
-      if (previous !== null) {
-        if (previous.item.subtree.hasChildren) {
-          x = previous.x + previous.item.subtree.width;
-          y = previous.y;
-        } else {
-          x = previous.x;
-          y = previous.y + previous.item.subtree.height;
+    const roots = [];
+    const visited = /* @__PURE__ */ new Set();
+    const visit = (root) => {
+      roots.push(root);
+      visited.add(root);
+      const queue = [root];
+      while (queue.length > 0) {
+        const parent = queue.shift();
+        if (parent === void 0) continue;
+        for (const child of outgoing.get(parent) ?? []) {
+          if (visited.has(child)) continue;
+          visited.add(child);
+          children.get(parent)?.push(child);
+          queue.push(child);
         }
       }
-      for (const [id, point] of item.subtree.positions) positions.set(id, { x: x + point.x, y: y + point.y });
-      width = Math.max(width, x + item.subtree.width);
-      height = Math.max(height, y + item.subtree.height);
-      previous = { x, y, item };
-    }
-    return { positions, width, height };
+    };
+    const sorted = sortNodeIds(members, nodeById);
+    for (const member of sorted) if ((incoming.get(member) ?? 0) === 0 && !visited.has(member)) visit(member);
+    for (const member of sorted) if (!visited.has(member)) visit(member);
+    return { roots, children };
   }
   function layoutForest(roots, children) {
-    const layoutNode = (id) => {
+    const positions = /* @__PURE__ */ new Map();
+    let leafCursor = 0;
+    let width = 0;
+    const place = (id, depth) => {
       const childIds = children.get(id) ?? [];
+      let y = leafCursor;
       if (childIds.length === 0) {
-        return { positions: /* @__PURE__ */ new Map([[id, { x: 0, y: 0 }]]), width: 1, height: 1, hasChildren: false };
+        leafCursor += 1;
+      } else {
+        const childYs = childIds.map((childId) => place(childId, depth + 1));
+        y = ((childYs[0] ?? 0) + (childYs[childYs.length - 1] ?? 0)) / 2;
       }
-      const childItems = childIds.map((childId) => ({ subtree: layoutNode(childId) }));
-      const siblings = layoutSiblingItems(childItems);
-      const positions = /* @__PURE__ */ new Map([[id, { x: 0, y: 0 }]]);
-      for (const [childId, point] of siblings.positions) positions.set(childId, { x: 1 + point.x, y: point.y });
-      return {
-        positions,
-        width: 1 + siblings.width,
-        height: Math.max(1, siblings.height),
-        hasChildren: true
-      };
+      positions.set(id, { x: depth, y });
+      width = Math.max(width, depth + 1);
+      return y;
     };
-    const rootItems = roots.map((rootId) => ({ subtree: layoutNode(rootId) }));
-    return layoutSiblingItems(rootItems);
+    for (const root of roots) place(root, 0);
+    return { positions, width, height: Math.max(1, leafCursor) };
   }
   function isCandidateActionEdge(edge, nodeById) {
     if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") return false;
@@ -4492,7 +4488,8 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     if (edge.note === "plan task") return false;
     return nodeById.get(edge.to)?.kind !== "task";
   }
-  function explorationLayout(exploration, existing) {
+  function explorationLayout(exploration, existing, options = {}) {
+    const includeCandidates = options.includeCandidates !== false;
     const positions = /* @__PURE__ */ new Map();
     const candidatePositions = /* @__PURE__ */ new Map();
     const depths = /* @__PURE__ */ new Map();
@@ -4528,6 +4525,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       if (!taskNodeIds.has(edge.from)) continue;
       const target = nodeById.get(edge.to);
       if (target === void 0 || target.kind === "task" || target.kind === "root") continue;
+      if (groupOf.has(edge.to)) continue;
       groupOf.set(edge.to, taskGroupId(edge.from));
     }
     let expanded = true;
@@ -4556,44 +4554,17 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       if (group === void 0) continue;
       groupMembers.set(group, [...groupMembers.get(group) ?? [], node.id]);
     }
-    const groupDepths = /* @__PURE__ */ new Map();
-    for (const [group, members] of groupMembers) {
-      const set = new Set(members);
-      const incoming = /* @__PURE__ */ new Set();
-      for (const edge of exploration.edges) {
-        if (edge.kind !== "known" && edge.kind !== "action") continue;
-        if (edge.action === "produce") continue;
-        if (!set.has(edge.from) || !set.has(edge.to)) continue;
-        incoming.add(edge.to);
-      }
-      const memberDepth = /* @__PURE__ */ new Map();
-      for (const member of members) memberDepth.set(member, incoming.has(member) ? 1 : 0);
-      for (let pass = 0; pass < members.length + 2; pass++) {
-        let changed = false;
-        for (const edge of exploration.edges) {
-          if (edge.kind !== "known" && edge.kind !== "action") continue;
-          if (edge.action === "produce") continue;
-          if (!set.has(edge.from) || !set.has(edge.to)) continue;
-          const next = (memberDepth.get(edge.from) ?? 0) + 1;
-          if (next > (memberDepth.get(edge.to) ?? 0)) {
-            memberDepth.set(edge.to, next);
-            changed = true;
-          }
-        }
-        if (!changed) break;
-      }
-      groupDepths.set(group, memberDepth);
-    }
     const candidateTotals = /* @__PURE__ */ new Map();
-    for (const edge of exploration.edges) {
-      if (!isCandidateActionEdge(edge, nodeById)) continue;
-      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+    if (includeCandidates) {
+      for (const edge of exploration.edges) {
+        if (!isCandidateActionEdge(edge, nodeById)) continue;
+        candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+      }
     }
     const groups = taskNodes.map((task) => {
       const taskId = taskGroupId(task.id);
       const members = groupMembers.get(taskId) ?? [];
-      const memberDepth = groupDepths.get(taskId) ?? /* @__PURE__ */ new Map();
-      const forest = buildForest(members, memberDepth, exploration.edges, nodeById);
+      const forest = buildForest(members, exploration.edges, nodeById);
       const layout = layoutForest(forest.roots, forest.children);
       let width = 1;
       let height = EXPLORATION_ROW_HEIGHT;
@@ -4631,13 +4602,21 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       for (const [id, point] of group.layout.positions) {
         positions.set(id, {
           x: rowX + EXPLORATION_HALF_GAP + point.x * EXPLORATION_COLUMN_WIDTH,
-          y: rowY + point.y * EXPLORATION_ROW_HEIGHT
+          y: rowY + PRODUCED_TOP + point.y * EXPLORATION_ROW_HEIGHT
         });
       }
       rowX += group.width * EXPLORATION_COLUMN_WIDTH;
-      rowHeight = Math.max(rowHeight, group.height);
+      rowHeight = Math.max(rowHeight, PRODUCED_TOP + group.height);
+    }
+    const taskBandBottom = groups.length > 0 ? rowHeight : 0;
+    let belowBandCandidateHeight = 0;
+    for (const [id, count] of candidateTotals) {
+      const kind = nodeById.get(id)?.kind;
+      if (kind !== "task" && kind !== "root") continue;
+      belowBandCandidateHeight = Math.max(belowBandCandidateHeight, (count - 1) * TASK_CANDIDATE_ROW + 92);
     }
     if (groups.length > 0) offsetY += rowHeight + TASK_ROW_GAP;
+    if (belowBandCandidateHeight > 0) offsetY += belowBandCandidateHeight;
     const unassigned = exploration.nodes.filter((node) => node.kind !== "task" && node.kind !== "root" && !groupOf.has(node.id));
     const unassignedIds = new Set(unassigned.map((node) => node.id));
     const neighbors = /* @__PURE__ */ new Map();
@@ -4669,29 +4648,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     components.sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""));
     for (const component of components) {
       const set = new Set(component);
-      const incoming = /* @__PURE__ */ new Set();
-      for (const edge of exploration.edges) {
-        if (edge.kind !== "known" && edge.kind !== "action") continue;
-        if (edge.action === "produce") continue;
-        if (set.has(edge.from) && set.has(edge.to)) incoming.add(edge.to);
-      }
-      const memberDepth = /* @__PURE__ */ new Map();
-      for (const member of component) memberDepth.set(member, incoming.has(member) ? 1 : 0);
-      for (let pass = 0; pass < component.length + 2; pass++) {
-        let changed = false;
-        for (const edge of exploration.edges) {
-          if (edge.kind !== "known" && edge.kind !== "action") continue;
-          if (edge.action === "produce") continue;
-          if (!set.has(edge.from) || !set.has(edge.to)) continue;
-          const next = (memberDepth.get(edge.from) ?? 0) + 1;
-          if (next > (memberDepth.get(edge.to) ?? 0)) {
-            memberDepth.set(edge.to, next);
-            changed = true;
-          }
-        }
-        if (!changed) break;
-      }
-      const forest = buildForest(component, memberDepth, exploration.edges, nodeById);
+      const forest = buildForest(component, exploration.edges, nodeById);
       const layout = layoutForest(forest.roots, forest.children);
       let height = EXPLORATION_ROW_HEIGHT;
       for (const [id, point] of layout.positions) {
@@ -4708,25 +4665,31 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       offsetY += height + TASK_ROW_GAP;
     }
     const candidateRows = /* @__PURE__ */ new Map();
-    for (const edge of exploration.edges) {
-      if (!isCandidateActionEdge(edge, nodeById)) continue;
-      const parent = positions.get(edge.from);
-      if (parent === void 0) continue;
-      const row = candidateRows.get(edge.from) ?? 0;
-      candidateRows.set(edge.from, row + 1);
-      const key = `${edge.from}|${edge.action}`;
-      candidatePositions.set(key, {
-        x: parent.x + EXPLORATION_HALF_GAP,
-        y: parent.y + row * CANDIDATE_ROW_HEIGHT
-      });
+    if (includeCandidates) {
+      for (const edge of exploration.edges) {
+        if (!isCandidateActionEdge(edge, nodeById)) continue;
+        const parent = positions.get(edge.from);
+        if (parent === void 0) continue;
+        const row = candidateRows.get(edge.from) ?? 0;
+        candidateRows.set(edge.from, row + 1);
+        const key = `${edge.from}|${edge.action}`;
+        const parentKind = nodeById.get(edge.from)?.kind;
+        const baseY = parentKind === "task" || parentKind === "root" ? taskBandBottom : parent.y;
+        candidatePositions.set(key, {
+          x: parent.x + EXPLORATION_HALF_GAP,
+          y: baseY + row * CANDIDATE_ROW_HEIGHT
+        });
+      }
     }
     for (const [id, point] of positions) depths.set(id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH);
-    for (const edge of exploration.edges) {
-      if (!isCandidateActionEdge(edge, nodeById)) continue;
-      const parent = positions.get(edge.from);
-      const point = candidatePositions.get(`${edge.from}|${edge.action}`);
-      if (parent === void 0 || point === void 0) continue;
-      depths.set(edge.id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH);
+    if (includeCandidates) {
+      for (const edge of exploration.edges) {
+        if (!isCandidateActionEdge(edge, nodeById)) continue;
+        const parent = positions.get(edge.from);
+        const point = candidatePositions.get(`${edge.from}|${edge.action}`);
+        if (parent === void 0 || point === void 0) continue;
+        depths.set(edge.id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH);
+      }
     }
     return { positions, candidatePositions, depths };
   }
@@ -4938,7 +4901,7 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
         this.emitStats();
         return;
       }
-      const layout = explorationLayout(exploration, this.explorationPositions);
+      const layout = explorationLayout(exploration, this.explorationPositions, { includeCandidates: this.data.maxInlineCandidates > 0 });
       this.explorationPositions = layout.positions;
       this.candidatePositions = layout.candidatePositions;
       this.explorationDepths = layout.depths;
@@ -5007,7 +4970,23 @@ ${asset.label}`.toLowerCase().includes(search)).map((asset) => {
       this.explorationNodes = search.length === 0 ? all : all.filter((node) => `${node.label}
 ${node.sublabel}`.toLowerCase().includes(search));
       const visible = new Set(this.explorationNodes.map((node) => node.id));
-      this.explorationEdges = exploration.edges.filter((edge) => visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id))).map((edge) => ({
+      const explorationById = new Map(exploration.nodes.map((node) => [node.id, node]));
+      const descendantProduceTargets = /* @__PURE__ */ new Set();
+      for (const edge of exploration.edges) {
+        if (edge.action === "produce" || edge.kind !== "known" && edge.kind !== "action") continue;
+        const from = explorationById.get(edge.from);
+        const to = explorationById.get(edge.to);
+        if (from?.producedByTaskId !== void 0 && from.producedByTaskId === to?.producedByTaskId) descendantProduceTargets.add(edge.to);
+      }
+      this.explorationEdges = exploration.edges.filter((edge) => {
+        if (edge.from === edge.to) return false;
+        if (edge.action !== "produce") return visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id));
+        const target = explorationById.get(edge.to);
+        if (target?.producedByTaskId === void 0) return visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id));
+        if (`n_task_${target.producedByTaskId}` !== edge.from) return false;
+        if (descendantProduceTargets.has(edge.to)) return false;
+        return visible.has(edge.from) && (visible.has(edge.to) || visible.has(edge.id));
+      }).map((edge) => ({
         from: edge.from,
         to: edge.id.startsWith("x_") && !exploration.nodes.some((node) => node.id === edge.to) ? edge.id : edge.to,
         id: edge.id,
@@ -5543,27 +5522,6 @@ ${node.sublabel}`.toLowerCase().includes(search));
       const nodeHot = (node) => kind !== null ? node.kind === kind : hotNodes.has(node.id);
       const edgeHot = (fromId, toId) => kind === null && selected !== null && hotNodes.has(fromId) && hotNodes.has(toId);
       const dimOthers = kind !== null || selected !== null;
-      const depths = [...new Set(this.explorationNodes.map((node) => node.depth))].sort((a, b) => a - b);
-      const ys = this.explorationNodes.map((node) => node.y);
-      const minY = Math.min(...ys) - 70;
-      const maxY = Math.max(...ys) + 70;
-      for (const depth of depths) {
-        const x = depth * EXPLORATION_COLUMN_WIDTH - 320;
-        context.save();
-        context.strokeStyle = "rgba(56,189,248,0.16)";
-        context.lineWidth = 1 / Math.max(this.scale, 0.4);
-        context.setLineDash([2, 8]);
-        context.beginPath();
-        context.moveTo(x, minY);
-        context.lineTo(x, maxY);
-        context.stroke();
-        context.setLineDash([]);
-        context.fillStyle = "rgba(125,211,252,0.7)";
-        context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace';
-        context.textAlign = "center";
-        context.fillText(`\u5C42${Number.isInteger(depth) ? depth : depth.toFixed(1)}`, x, minY + 12);
-        context.restore();
-      }
       const phase = performance.now();
       for (const edge of this.explorationEdges) {
         const from = nodeById.get(edge.from);
@@ -5752,7 +5710,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       context.fillText(this.fitText(context, node.label, w - 24), -w / 2 + 12, -h2 / 2 + 45);
       context.fillStyle = "rgba(150, 185, 210, 0.82)";
       context.font = '10px "Fira Code", "JetBrains Mono", ui-monospace, monospace';
-      const meta = node.candidate ? `\u6548\u7528 ${node.utility.toFixed(2)} \xB7 \u98CE\u9669 ${node.risk} \xB7 \u6210\u672C ${node.cost}` : `\u5C42 ${node.depth} \xB7 \u7F6E\u4FE1 ${(node.confidence * 100).toFixed(0)}% \xB7 ${node.depth === 0 ? "\u6839\u8282\u70B9" : "\u5DF2\u8FDE\u63A5\u4E0A\u6E38"}`;
+      const meta = node.candidate ? `\u6548\u7528 ${node.utility.toFixed(2)} \xB7 \u98CE\u9669 ${node.risk} \xB7 \u6210\u672C ${node.cost}` : `\u7F6E\u4FE1 ${(node.confidence * 100).toFixed(0)}% \xB7 ${node.depth === 0 ? "\u6839\u8282\u70B9" : "\u5DF2\u8FDE\u63A5\u4E0A\u6E38"}`;
       context.fillText(meta, -w / 2 + 12, -h2 / 2 + (node.candidate ? 55 : 62));
       if (node.candidate) {
         const barWidth = w - 24;
@@ -6483,6 +6441,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const canvasRef = useRef(null);
     const rendererRef = useRef(null);
     const [labels, setLabels] = useState(() => store.getSnapshot().settings?.appearance?.labels ?? true);
+    const [showCandidates, setShowCandidates] = useState(false);
     const [legendPos, setLegendPos] = useState(() => {
       try {
         const raw = window.localStorage.getItem(`venery.legend.pos.v2.${store.getSnapshot().projectId ?? ""}`);
@@ -6629,7 +6588,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         }, [])),
         findingCount: state.findings.size,
         unboundFindingCount: [...state.findings.values()].filter((finding) => finding.assetId.length === 0).length,
-        maxInlineCandidates: state.settings?.exploration.maxInlineCandidatesPerNode ?? 5
+        maxInlineCandidates: showCandidates ? state.settings?.exploration.maxInlineCandidatesPerNode ?? 5 : 0
       });
       if (pendingSnapshotRef.current !== null && pendingSnapshotRef.current.mode === state.view) {
         if (renderer.restore(pendingSnapshotRef.current)) fittedRef.current = true;
@@ -6647,7 +6606,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
         renderer.fit();
       }
       if (state.view === "assets") lastAssetCountRef.current = state.assets.size;
-    }, [state.view, visibleAssets, visibleEdges, state.exploration, state.filters.assetKind, state.filters.explorationStatus, state.filters.graphQuery, state.selected, state.seq, highlightKind, collapsed]);
+    }, [state.view, visibleAssets, visibleEdges, state.exploration, state.filters.assetKind, state.filters.explorationStatus, state.filters.graphQuery, state.selected, state.seq, highlightKind, collapsed, showCandidates]);
+    useEffect(() => {
+      const renderer = rendererRef.current;
+      if (renderer === null || state.view !== "exploration") return;
+      renderer.fit();
+    }, [showCandidates, state.view]);
     useEffect(() => {
       try {
         const raw = window.localStorage.getItem(`venery.legend.pos.v2.${state.projectId ?? ""}`);
@@ -6772,7 +6736,11 @@ ${node.sublabel}`.toLowerCase().includes(search));
           value: state.filters.explorationStatus,
           title: t("graph.filterStatus"),
           "aria-label": t("graph.filterStatus"),
-          onChange: (event) => store.setFilters({ explorationStatus: event.target.value })
+          onChange: (event) => {
+            const value = event.target.value;
+            store.setFilters({ explorationStatus: value });
+            if (value !== "all" && value !== "known") setShowCandidates(true);
+          }
         }, EDGE_STATUSES.map((status) => h("option", { key: status, value: status }, status === "all" ? "\u5168\u90E8\u72B6\u6001" : explorationStatusLabel(status)))),
         h(
           "label",
@@ -6785,6 +6753,17 @@ ${node.sublabel}`.toLowerCase().includes(search));
           }),
           t("graph.labels")
         ),
+        state.view === "exploration" ? h(
+          "label",
+          { className: "v-chip", title: "\u663E\u793A\u5019\u9009\u52A8\u4F5C\u5361\uFF1B\u5173\u95ED\u65F6\u4ECD\u53EF\u5728\u524D\u6CBF\u961F\u5217\u67E5\u770B" },
+          h("input", {
+            type: "checkbox",
+            checked: showCandidates,
+            "aria-label": "\u663E\u793A\u5019\u9009\u52A8\u4F5C\u5361",
+            onChange: (event) => setShowCandidates(event.target.checked)
+          }),
+          "\u5019\u9009\u52A8\u4F5C"
+        ) : null,
         state.view === "exploration" ? h(Button, {
           label: t("graph.dispatch"),
           title: exploration?.frontier.length === 0 ? "\u5F53\u524D\u6CA1\u6709\u53EF\u6267\u884C\u7684\u63A2\u7D22\u52A8\u4F5C\uFF0C\u8BF7\u5148\u53D1\u73B0\u65B0\u8D44\u4EA7\u6216\u6279\u51C6\u8BA1\u5212\u3002" : `${exploration?.frontier.length ?? 0} \u6761\u53EF\u6267\u884C\u63A2\u7D22\u52A8\u4F5C`,

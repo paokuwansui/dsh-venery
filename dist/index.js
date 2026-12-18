@@ -14389,7 +14389,7 @@ function capabilityGaps(capabilities) {
 
 // src/host/constants.ts
 var PLUGIN_NAME = "dsh-venery";
-var PLUGIN_VERSION = false ? "0.0.0-dev" : "1.76.0";
+var PLUGIN_VERSION = false ? "0.0.0-dev" : "1.79.0";
 var DEFAULT_PROJECT_GOAL = {
   text: "\u53D6\u5F97 QA \u901A\u8FC7\u7684\u9AD8\u5371/\u4E25\u91CD\u6F0F\u6D1E\u8BC1\u636E",
   condition: "verified-finding:high"
