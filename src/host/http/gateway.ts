@@ -261,6 +261,18 @@ export class HttpGateway {
         return { ok: true, data: deleted, requestId }
       })
     }
+    if (op === 'config.get' && projectId === undefined) {
+      return { ok: true, data: await this.options.manager.readConfig(), requestId }
+    }
+    if (op === 'config.set' && projectId === undefined) {
+      const key = typeof envelope.idempotencyKey === 'string' ? envelope.idempotencyKey : undefined
+      if (key === undefined) throw new VeneryError('VALIDATION', 'config.set 必须提供 idempotencyKey')
+      return this.idempotentRun(`config-global:${key}`, async () => {
+        const data = await this.options.manager.updateConfig(envelope.payload)
+        this.options.log('info', 'global config updated without project', { requestId })
+        return { ok: true, data, requestId }
+      })
+    }
     if (projectId === undefined) throw new VeneryError('VALIDATION', `${op} 需要 projectId`)
     this.assertSelected(projectId)
     const session = await this.options.manager.sessionFor(projectId)

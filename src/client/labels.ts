@@ -35,6 +35,11 @@ export const BOARD_KIND_LABEL: Record<string, string> = {
   blocker: '阻塞', handoff: '交接', question: '问题', answer: '回答', meeting: '会议', note: '备注',
 }
 
+export const TERMINATION_LABEL: Record<string, string> = {
+  goal_reached: '目标达成', frontier_empty: '前沿为空', budget_exhausted: '预算耗尽',
+  deadline: '到达截止时间', authorization_blocked: '授权阻断', risk_blocked: '风险上限', human_stop: '人类停止',
+}
+
 export const AUTOMATION_EVENT_LABEL: Record<string, string> = {
   'node.created': '资产新增', 'node.updated': '资产更新', 'vuln.created': '漏洞新增',
   'command.finished': '命令完成', 'interval.tick': '定时触发',

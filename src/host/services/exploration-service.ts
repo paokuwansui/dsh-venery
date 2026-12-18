@@ -159,6 +159,16 @@ export function refreshExploration(input: {
   const edges = generated.length === 0 ? exploration.edges : [...exploration.edges, ...generated]
   const activeIds = new Set(edges.filter((edge) => edge.status === 'active').map((edge) => edge.id))
   const frontier = rebuildFrontier(edges, activeIds, input.limit, input.maxRisk ?? 5)
+  if (exploration.termination === 'frontier_empty' && (frontier.length > 0 || activeIds.size > 0)) {
+    return {
+      ...exploration,
+      edges,
+      frontier,
+      termination: null,
+      goal: { ...exploration.goal, status: exploration.goal.status === 'blocked' ? 'open' : exploration.goal.status },
+      updatedAt: input.now,
+    }
+  }
   return { ...exploration, edges, frontier, updatedAt: input.now }
 }
 
@@ -499,6 +509,25 @@ export class ExplorationService {
     })
 
     this.env.bus.register({
+      op: 'exploration.resume',
+      capability: 'exploration.mark',
+      write: true,
+      schema: obj({ reason: str({ max: 1000 }).default('') }),
+      execute: async (ctx) => {
+        const exploration = this.env.store.state.exploration
+        if (exploration === null) throw validation('探索图不存在')
+        if (exploration.termination !== 'frontier_empty') throw conflict('探索没有处于前沿为空状态')
+        const updated: Exploration = {
+          ...exploration,
+          termination: null,
+          goal: { ...exploration.goal, status: exploration.goal.status === 'blocked' ? 'open' : exploration.goal.status },
+          updatedAt: ctx.now,
+        }
+        return { data: updated, events: [this.explorationEvent(updated, ctx.actor)] }
+      },
+    })
+
+    this.env.bus.register({
       op: 'exploration.reopen',
       capability: 'exploration.mark',
       write: true,
@@ -510,6 +539,13 @@ export class ExplorationService {
         if (edge === undefined) throw validation('探索边不存在')
         if (edge.status !== 'dead' && edge.status !== 'blocked') throw conflict('只有 dead/blocked 边可以 reopen')
         let updated = markEdge(exploration, edge.id, 'active', ctx.now, { note: 'task reopened' })
+        if (updated.termination === 'frontier_empty') {
+          updated = {
+            ...updated,
+            termination: null,
+            goal: { ...updated.goal, status: updated.goal.status === 'blocked' ? 'open' : updated.goal.status },
+          }
+        }
         const activeIds = new Set(updated.edges.filter((candidate) => candidate.status === 'active').map((candidate) => candidate.id))
         updated = { ...updated, frontier: rebuildFrontier(updated.edges, activeIds, this.env.settings.get().exploration.frontierLimit, this.env.settings.get().exploration.riskCeiling), updatedAt: ctx.now }
         return { data: { edgeId: edge.id, status: 'active' }, events: [this.explorationEvent(updated, ctx.actor)] }
@@ -526,8 +562,13 @@ export class ExplorationService {
         if (exploration === null) throw validation('探索图不存在')
         const system = ctx.actor.kind === 'system'
         if (ctx.payload.reason === 'goal_reached' && !system) throw conflict('goal_reached 只能由 QA 证据驱动')
+        if (ctx.payload.reason === 'frontier_empty') {
+          const activeEdge = exploration.edges.some((edge) => edge.status === 'active')
+          const openTask = [...this.env.store.state.tasks.values()].some((task) => ['proposed', 'approved', 'ready', 'running', 'review'].includes(task.status))
+          if (activeEdge || openTask) throw conflict('仍有未结束的任务或探索边，不能标记前沿为空')
+        }
         const goalStatus = system
-          ? (ctx.payload.goalStatus ?? (ctx.payload.reason === 'goal_reached' ? 'reached' : 'blocked'))
+          ? (ctx.payload.goalStatus ?? (ctx.payload.reason === 'goal_reached' ? 'reached' : ctx.payload.reason === 'frontier_empty' ? 'open' : 'blocked'))
           : 'blocked'
         const updated: Exploration = {
           ...exploration,
@@ -580,6 +621,19 @@ export class ExplorationService {
         maxCommands: 2000,
         maxTokens: this.env.settings.get().exploration.unlimitedTokens ? 0 : this.env.settings.get().exploration.tokenBudget,
       },
+    })
+  }
+
+  async reopenFrontier(actor: import('../../shared/entities.js').Actor, reason: string): Promise<void> {
+    if (this.env.store.state.exploration?.termination !== 'frontier_empty') return
+    await this.env.bus.dispatch('exploration.resume', {
+      actor,
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+      payload: { reason },
+      idempotencyKey: `sys:exploration:resume:${this.env.store.state.seq}`,
+    }).catch((error: unknown) => {
+      this.env.log('warn', 'exploration resume failed', { error: String(error) })
     })
   }
 

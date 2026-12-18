@@ -507,8 +507,19 @@ export class RuntimeKernel {
     const settings = this.env.settings.get()
     if (!settings.exploration.autoExpand) return 0
     const state = this.env.store.state
+    const mission = state.mission
+    if (mission === null || mission.status !== 'running') return 0
     const exploration = state.exploration
-    if (exploration === null || exploration.termination !== null) return 0
+    if (exploration === null) return 0
+    if (exploration.termination === 'frontier_empty') {
+      const activeEdge = exploration.edges.some((edge) => edge.status === 'active')
+      const runnableTask = [...state.tasks.values()].some((task) => ['proposed', 'approved', 'ready', 'running', 'review'].includes(task.status))
+      if (activeEdge || runnableTask) {
+        await this.services.exploration.reopenFrontier(this.systemActor(), '探索仍有未结束的任务或探索边，恢复探索目标')
+        return 1
+      }
+    }
+    if (exploration.termination !== null) return 0
     if (exploration.goal.status === 'reached') return 0
     const tasks = tasksOfMission(state)
     const limit = Math.max(1, Math.min(this.env.config.maxConcurrentSpecialists, settings.agents.maxConcurrentSpecialists))
@@ -518,7 +529,7 @@ export class RuntimeKernel {
       if (exploration.edges.some((edge) => edge.status === 'active')) return 0
       if (tasks.some((task) => ['proposed', 'approved', 'ready', 'running', 'review'].includes(task.status))) return 0
       if (this.env.hooks.candidateReviewPending?.() === true) return 0
-      await this.services.exploration.finish('frontier_empty', 'blocked', this.systemActor(), 'frontier 为空，没有可执行前沿')
+      await this.services.exploration.finish('frontier_empty', 'open', this.systemActor(), 'frontier 为空，没有可执行前沿')
       return 1
     }
     let actions = 0
@@ -548,7 +559,7 @@ export class RuntimeKernel {
           const openTasks = tasksOfMission(current).some((task) => ['proposed', 'approved', 'ready', 'running', 'review'].includes(task.status))
           const openEdges = current.exploration?.edges.some((edge) => edge.status === 'active') ?? false
           const reviewing = this.env.hooks.candidateReviewPending?.() === true
-          if (!openTasks && !openEdges && !reviewing) await this.services.exploration.finish(reason as 'budget_exhausted' | 'frontier_empty', 'blocked', this.systemActor(), reason)
+          if (!openTasks && !openEdges && !reviewing) await this.services.exploration.finish(reason as 'budget_exhausted' | 'frontier_empty', reason === 'frontier_empty' ? 'open' : 'blocked', this.systemActor(), reason)
         }
         break
       }
@@ -573,9 +584,11 @@ export class RuntimeKernel {
       const taskEdge = edge?.action.startsWith('task:') === true
         || this.env.store.state.exploration?.nodes.some((node) => node.id === edge?.to && node.kind === 'task') === true
       const targetId = task.evidence.nodeIds[0] ?? task.evidence.vulnIds[0]
+      const unobtainable = task.lastAcceptanceOutcome === 'unobtainable'
       try {
         await this.services.exploration.markOutcome(
-          task.explorationEdgeId, 'known', system, `QA passed ${task.id}`, task.evidence.commandIds,
+          task.explorationEdgeId, unobtainable ? 'dead' : 'known', system,
+          `${unobtainable ? 'QA accepted unobtainable' : 'QA passed'} ${task.id}`, task.evidence.commandIds,
           taskEdge || targetId === undefined ? undefined : `n_${targetId}`, task.evidence.sourceTaskIds ?? [], task.evidence.paths,
         )
       } catch (error) {
@@ -639,6 +652,7 @@ export class RuntimeKernel {
       `环境清单 v${environment.version}：后端 ${environment.backend}；沙箱 ${sandbox}；能力 ${available}/${environment.capabilities.length}；缺口 ${gaps}；安装策略 allowToolInstall=${String(policy.allowToolInstall)} allowToolAuthoring=${String(policy.allowToolAuthoring)} allowHostInstall=${String(policy.allowHostInstall)}。`,
       `引用：memoryId=${environment.memoryId ?? '无'}；taskId=${task.id}。`,
       '必须先调用 venery_environment_get 读取完整环境清单；随后必须调用 venery_memory_add 写一条总指挥署名的“环境初始化结论”记忆，简短说明后端、关键能力、缺口和对后续计划的影响，并引用上面的 memoryId，不要复制整份清单。最后向人类回报一条环境结果摘要。',
+      '环境交接完成后，如果当前还没有参谋计划，调用 venery_request_plan 让参谋出计划；这是环境任务之后的下一步，不要重复创建环境任务。',
     ].join('\n')
   }
 
@@ -772,10 +786,7 @@ export class RuntimeKernel {
     const recovery = recoveryState(state)
     if (recovery.marker !== 1 || recovery.phase !== 'idle') return false
     if (state.exploration?.goal.status === 'reached') return false
-    if (this.runner.activeRuns().length > 0) return false
-    if ([...state.commands.values()].some((command) => command.status === 'running')) return false
-    if ([...state.meetings.values()].some((meeting) => meeting.status === 'open')) return false
-    return true
+    return this.recoveryAgentsStopped()
   }
 
   private clearRecoveryTimer(): void {
@@ -806,6 +817,15 @@ export class RuntimeKernel {
     return [...this.env.store.state.agents.values()].find((agent) => agent.role === role && agent.core)
   }
 
+  /** True only when no agent, command, or meeting is still executing. */
+  private recoveryAgentsStopped(): boolean {
+    const state = this.env.store.state
+    if (this.runner.activeRuns().length > 0) return false
+    if ([...state.commands.values()].some((command) => command.status === 'running')) return false
+    if ([...state.meetings.values()].some((meeting) => meeting.status === 'open')) return false
+    return true
+  }
+
   private async maybeTriggerFailureStormRecovery(): Promise<void> {
     if (this.disposed) return
     const settings = this.env.settings.get().exploration
@@ -816,6 +836,10 @@ export class RuntimeKernel {
     if (recovery.marker !== 1 || recovery.phase !== 'idle') return
     if (state.mission?.status !== 'running' || state.runtime.status !== 'running') return
     if (this.recoveryCheckRunId !== null) return
+    // A failure storm may reach the threshold while other specialists are
+    // still working. Do not interrupt them with a commander "is it over?"
+    // check; keep the streak and wait until every run has stopped.
+    if (!this.recoveryAgentsStopped()) return
     this.recoveryFailureStreak = 0
     await this.startCommanderCheck('failure_storm')
   }
@@ -895,7 +919,7 @@ export class RuntimeKernel {
 
   private commanderCheckInstruction(now: number, reason: 'idle' | 'failure_storm'): string {
     const trigger = reason === 'failure_storm'
-      ? `系统检测到连续 ${this.env.settings.get().exploration.stallFailureThreshold} 个专员 Agent 执行失败（可能仍有任务在运行），已达到失败阈值。通常是模型端点、工具接口或运行环境故障；失败不等于动作没有产出，不要把 Agent 失败当成探索边的证据否定。`
+      ? `系统检测到连续 ${this.env.settings.get().exploration.stallFailureThreshold} 个专员 Agent 执行失败，当前已无其他运行中的 Agent，已达到失败阈值。通常是模型端点、工具接口或运行环境故障；失败不等于动作没有产出，不要把 Agent 失败当成探索边的证据否定。`
       : '系统检测到执行标记已启动，但当前没有任何 Agent/命令在运行。已连续无活动等待到检查点。'
     return `## 系统恢复检查\n${trigger}检查时间：${now}。\n\n${this.recoveryBrief()}\n\n请重新检查当前卡壳点，并调用一次 venery_recovery_answer 给出结论：\n- finished：仅当 Mission 目标已经达成且全部交付链已验收时使用；否则会被拒绝。\n- not_finished：说明卡壳点和下一步。如果是模型/工具/超时等暂时性失败，先用 venery_task_reopen 重开受影响的 Task；如果必须多角色协作，设置 allHandsRequested=true；否则继续创建/批准/重开任务或请求计划。\n- waiting_human：如果确实在等待人类授权、审批或输入，或运行环境（模型端点等）需要人类修复。\n\n这是系统检查，不是新的人类授权；不要向人类重复询问授权。不要只输出文字，必须调用 venery_recovery_answer。如果目标已达成且全部交付链已验收，可在回答后调用 venery_mission_close 收尾；若仍有未验收 Task，请改选 waiting_human，由人类决定是否强制收尾。`
   }

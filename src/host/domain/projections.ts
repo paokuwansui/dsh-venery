@@ -244,6 +244,7 @@ export function projectEvent(state: VeneryState, event: AnyEvent): ProjectionMes
     }
     case 'timer.due':
     case 'automation.task_created':
+    case 'automation.seat_triggered':
     case 'memory.added':
     case 'memory.updated':
     case 'memory.removed':

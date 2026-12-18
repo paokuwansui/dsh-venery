@@ -73,8 +73,8 @@ export interface EventPayloads {
   'task.exploration_bound': { taskId: TaskId; edgeId: EdgeId }
   'task.failed': { taskId: TaskId; reason: string }
   'task.assigned': TaskAssignedPayload
-  'task.submitted': { taskId: TaskId; evidence: TaskEvidence; summary: string }
-  'task.accepted': { taskId: TaskId; by: string; note: string; acceptedAt: EpochMs }
+  'task.submitted': { taskId: TaskId; evidence: TaskEvidence; summary: string; outcome?: 'completed' | 'unobtainable' }
+  'task.accepted': { taskId: TaskId; by: string; note: string; acceptedAt: EpochMs; outcome?: 'completed' | 'unobtainable' }
   'task.rejected': { taskId: TaskId; by: string; reason: string; reworkTaskId: TaskId | null; requiredEvidence?: string[]; suggestedRole?: string | null; recoverableBySameRole?: boolean; escalated?: boolean }
   'task.blocked': { taskId: TaskId; reason: string; pausedFromStatus: TaskStatus | null }
   'task.reopened': { taskId: TaskId; by: string; reason: string }
@@ -124,6 +124,15 @@ export interface EventPayloads {
     ruleId: string
     eventId: EventId
     taskId: string
+    depth: number
+    dedupeKey: string
+    cooldownKey: string
+    firedAt: EpochMs
+  }
+  'automation.seat_triggered': {
+    ruleId: string
+    eventId: EventId
+    role: 'commander' | 'staff'
     depth: number
     dedupeKey: string
     cooldownKey: string

@@ -166,6 +166,7 @@ export class GraphCanvas {
   private pointerDown: { x: number; y: number } | null = null
   private hoverId: string | null = null
   private labels = true
+  private edgeFlowDots = true
   private disposed = false
   private frame: number | null = null
   private lastStatsAt = 0
@@ -478,6 +479,11 @@ export class GraphCanvas {
 
   setLabels(labels: boolean): void {
     this.labels = labels
+    this.schedule()
+  }
+
+  setEdgeFlowDots(enabled: boolean): void {
+    this.edgeFlowDots = enabled
     this.schedule()
   }
 
@@ -806,7 +812,7 @@ export class GraphCanvas {
       context.fill()
       context.restore()
       const environmentDots = this.animationMode === 'full' && this.assetNodes.length <= 250
-      if (showFlowDots && animate && !dim && (hot || environmentDots)) {
+      if (this.edgeFlowDots && showFlowDots && animate && !dim && (hot || environmentDots)) {
         for (const offset of hot ? [0, 0.5] : [0]) {
           const dotPhase = (flowPhase + offset) % 1
           const px = from.x + (to.x - from.x) * dotPhase
@@ -1037,7 +1043,7 @@ export class GraphCanvas {
       context.lineTo(endX - Math.cos(angle + 0.42) * arrow, endY - Math.sin(angle + 0.42) * arrow)
       context.closePath()
       context.fill()
-      const explorationDots = this.shouldAnimate() && !dim && (this.animationMode === 'full' || edge.status === 'active' || edge.best)
+      const explorationDots = this.edgeFlowDots && this.shouldAnimate() && !dim && (this.animationMode === 'full' || edge.status === 'active' || edge.best)
       if (explorationDots) {
         const dotPhase = (phase / 5400) % 1
         for (const offset of [0, 0.5]) {

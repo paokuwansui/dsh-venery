@@ -128,6 +128,12 @@ const SPECS: ToolSpec[] = [
     run: async (api) => api.environmentDeclare(),
   },
   {
+    name: 'venery_environment_task_start',
+    description: '在人类确认目标/方案后，把环境检查作为项目第一个任务创建并派发（仅总指挥）。环境任务通过后，再调用 venery_request_plan 让参谋出计划。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    run: async (api) => commander(api).environmentTaskStart(),
+  },
+  {
     name: 'venery_task_context',
     description: '读取当前 Task、验收标准、已有证据、相关看板/轨迹/记忆与 scope。执行前先调用。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
@@ -289,12 +295,13 @@ const SPECS: ToolSpec[] = [
   },
   {
     name: 'venery_task_submit',
-    description: '提交 Task 证据进入 QA。至少一种证据：commandId/nodeId/vulnId/path。无证据提交会被拒绝。',
+    description: '提交 Task 证据进入 QA。至少一种证据：commandId/nodeId/vulnId/path。目标不可达/实在无法完成时，用 outcome=unobtainable 并附上尝试证据和原因，由 QA 判断是否通过；不要用 block 卡住串行链。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
         summary: str('结论摘要'), commandIds: strArray('命令 ID'), sourceTaskIds: strArray('引用的上游 Task ID（报告 Task 使用）'), nodeIds: strArray('资产 ID'),
         vulnIds: strArray('漏洞 ID'), paths: strArray('blob 相对路径（commands/…、browser/…、artifacts/…）'),
+        outcome: { type: 'string', enum: ['completed', 'unobtainable'], description: 'completed=正常完成；unobtainable=有证据证明目标不可达/实在无法执行，交 QA 判定是否通过' },
       },
       required: ['summary'],
     },
@@ -308,12 +315,13 @@ const SPECS: ToolSpec[] = [
         nodeIds: stringList(args, 'nodeIds'),
         vulnIds: stringList(args, 'vulnIds'),
         paths,
+        ...((optionalString(args, 'outcome') === 'unobtainable') ? { outcome: 'unobtainable' as const } : {}),
       })
     },
   },
   {
     name: 'venery_task_block',
-    description: '阻塞当前 Task 并说明原因（越界、工具缺失、服务端拒绝、证据不可得等）；不要以等待授权为理由。',
+    description: '阻塞当前 Task 用于真正的技术/环境/权限故障；不要以等待授权为理由。若目标不可达、任务实在无法完成，应改用 venery_task_submit 的 outcome=unobtainable 并附尝试证据交 QA 判定，避免卡住串行依赖。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: { reason: str('阻塞原因') }, required: ['reason'],
@@ -698,6 +706,14 @@ const SPECS: ToolSpec[] = [
     run: async (api, args) => commander(api).requestPlan({ goal: requireString(args, 'goal') }),
   },
   {
+    name: 'venery_request_staff_review',
+    description: '请求参谋检查并优化当前任务流程（异步；只读分析，可补充 proposed 任务/候选动作，不直接派发、不执行扫描）。用于定期巡检或流程优化。',
+    parameters: { type: 'object', additionalProperties: false, properties: { instruction: optionalStr('附加检查重点') } },
+    run: async (api, args) => commander(api).requestStaffReview({
+      ...(optionalString(args, 'instruction') === undefined ? {} : { instruction: optionalString(args, 'instruction') as string }),
+    }),
+  },
+  {
     name: 'venery_evidence_read',
     description: '只读读取当前 Task 的证据、命令、资产、漏洞、轨迹与验收标准（QA/逆向/报告可用）。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
@@ -705,22 +721,23 @@ const SPECS: ToolSpec[] = [
   },
   {
     name: 'venery_qa_accept',
-    description: 'QA 通过验收（必须有有效证据）。',
+    description: 'QA 通过验收（必须有有效证据）。若专员已用证据证明目标不可达/实在无法完成，可设置 outcome=unobtainable 并在 note 说明依据；任务仍会按通过处理以解除串行依赖。',
     parameters: {
       type: 'object', additionalProperties: false,
-      properties: { taskId: optionalStr('Task ID（默认当前 Task）'), note: optionalStr('结论说明') },
+      properties: { taskId: optionalStr('Task ID（默认当前 Task）'), note: optionalStr('结论说明'), outcome: { type: 'string', enum: ['completed', 'unobtainable'], description: 'completed=正常通过；unobtainable=证据证明目标不可达/无法执行，按通过处理并解除串行依赖' } },
     },
     run: async (api, args) => qa(api).qaAccept({
       ...(optionalString(args, 'taskId') === undefined ? {} : { taskId: optionalString(args, 'taskId') as string }),
       note: optionalString(args, 'note') ?? '',
+      ...((optionalString(args, 'outcome') === 'unobtainable') ? { outcome: 'unobtainable' as const } : {}),
     }),
   },
   {
     name: 'venery_qa_reject',
-    description: 'QA 驳回并给出缺口；系统生成返工 Task（最多两层）。',
+    description: 'QA 驳回并生成返工 Task（最多两层）。必须指出具体错误/疏漏（reason），并给出至少 1 条成功条件（requiredEvidence）；给不出成功条件时，不要返工，改用 qa_accept 的 outcome=unobtainable 通过。',
     parameters: {
       type: 'object', additionalProperties: false,
-      properties: { taskId: optionalStr('Task ID（默认当前 Task）'), reason: str('缺口原因'), requiredEvidence: strArray('本次必须补的最小证据'), suggestedRole: optionalStr('建议由哪个角色补证据'), recoverableBySameRole: { type: 'boolean', description: '当前角色能否自行补足' } },
+      properties: { taskId: optionalStr('Task ID（默认当前 Task）'), reason: str('缺口原因'), requiredEvidence: strArray('成功条件/本次必须补充的最小证据（返工至少 1 条）'), suggestedRole: optionalStr('建议由哪个角色补证据'), recoverableBySameRole: { type: 'boolean', description: '当前角色能否自行补足' } },
       required: ['reason'],
     },
     run: async (api, args) => qa(api).qaReject({

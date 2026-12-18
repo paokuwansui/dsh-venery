@@ -69,6 +69,7 @@ export interface TextInputProps {
   onKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void
   autoFocus?: boolean
   type?: string
+  disabled?: boolean
 }
 
 export function TextInput(props: TextInputProps): ReactNode {
@@ -81,6 +82,7 @@ export function TextInput(props: TextInputProps): ReactNode {
     className: 'v-input',
     type: props.type ?? 'text',
     value: props.value,
+    disabled: props.disabled === true,
     placeholder: props.placeholder ?? '',
     'aria-label': props.ariaLabel ?? props.placeholder ?? 'input',
     onChange: (event: ChangeEvent<HTMLInputElement>) => props.onChange(event.target.value),

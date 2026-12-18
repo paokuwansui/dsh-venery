@@ -159,7 +159,7 @@ export class CapabilityService {
     })
     this.env.bus.register({
       op: 'mcp.service.apply', capability: 'config.write', write: false, schema: ApplySchema,
-      execute: async () => ({ data: applyMcpRegistry(this.env.ctx, this.env.settings), events: [], suppressTrace: true }),
+      execute: async () => ({ data: await applyMcpRegistry(this.env.ctx, this.env.settings, this.env.secrets), events: [], suppressTrace: true }),
     })
     this.env.bus.register({
       op: 'mcp.service.probe', capability: 'config.write', write: false, schema: NameSchema,

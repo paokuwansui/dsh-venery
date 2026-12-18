@@ -68,6 +68,7 @@ const BASE: Record<string, CommandTraceText> = {
   'chat.stop': { kind: 'exception', title: '停止总指挥' },
   'chat.clear': { kind: 'decision', title: '清空对话' },
   'automation.fire': { kind: 'decision', title: '自动化创建 Task' },
+  'automation.seat': { kind: 'decision', title: '自动化唤醒核心席位' },
   'command.run': { kind: 'execution', title: '执行命令' },
   'config.set': { kind: 'decision', title: '修改设置' },
   'automation.upsert': { kind: 'decision', title: '保存自动化规则' },

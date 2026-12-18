@@ -2,16 +2,129 @@
 
 import type { Actor, Trace } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
-import { obj, openObject, str } from '../validation/v.js'
+import type { SettingsStore } from '../storage/settings-store.js'
+import type { PluginConfig } from '../contracts/config.js'
+import type { DshContext } from '../contracts/dsh.js'
+import type { Clock } from '../contracts/ids.js'
+import { obj, oneOf, openObject, str } from '../validation/v.js'
 import { SettingsPatchSchema } from './schemas.js'
 import { buildCommandTrace } from './trace-text.js'
 import { basePromptFor, SECURITY_PROTOCOL } from '../agent/roles.js'
 import { SPECIALIST_ROLES } from '../../shared/specialist-roles.js'
 import { defaultCapabilitySettings, DEFAULT_EXCLUDED_DIRS } from '../../shared/capability-types.js'
 import { DEFAULT_PROMPTS } from '../../shared/prompt-defaults.js'
+import { listModels, testModel } from './model-probe.js'
 
 const GetSchema = obj({ keys: str({ max: 500 }).default('') })
+const ModelProbeSchema = obj({
+  baseURL: str({ min: 1, max: 500 }),
+  protocol: oneOf(['openai-completions', 'openai-responses', 'anthropic-messages'] as const),
+  apiKey: str({ max: 4096 }).default(''),
+  keyRef: str({ max: 200 }).default(''),
+})
+const ModelTestSchema = obj({
+  baseURL: str({ min: 1, max: 500 }),
+  protocol: oneOf(['openai-completions', 'openai-responses', 'anthropic-messages'] as const),
+  apiKey: str({ max: 4096 }).default(''),
+  keyRef: str({ max: 200 }).default(''),
+  model: str({ min: 1, max: 200 }),
+})
 const SetSchema = SettingsPatchSchema
+
+export interface ConfigEnv {
+  settings: SettingsStore
+  config: PluginConfig
+  ctx?: DshContext
+  clock: Clock
+}
+
+export type SettingsPatchInput = ReturnType<typeof SettingsPatchSchema.parse>
+
+export async function readConfigView(env: ConfigEnv): Promise<Record<string, unknown>> {
+  const settings = env.settings.get()
+  const customModels = await Promise.all(settings.customModels.map(async (row) => ({
+    ...row,
+    hasKey: await keyConfigured(env, row.keyRef),
+  })))
+  return {
+    schemaVersion: settings.schemaVersion,
+    revision: settings.revision,
+    updatedAt: settings.updatedAt,
+    modelTiers: settings.modelTiers,
+    roleTiers: settings.roleTiers,
+    customModels,
+    rolePrompts: settings.rolePrompts,
+    commonPrompt: settings.commonPrompt,
+    prompts: settings.prompts,
+    promptDefaults: defaultPromptSettings(settings),
+    board: settings.board,
+    operator: settings.operator,
+    agents: settings.agents,
+    security: settings.security,
+    exploration: settings.exploration,
+    environment: settings.environment,
+    memory: settings.memory,
+    report: settings.report,
+    appearance: settings.appearance,
+    agentDefaults: settings.agentDefaults,
+    capability: settings.capability,
+    wechat: settings.wechat,
+    automation: { rules: settings.automation.rules },
+    plugin: {
+      maxConcurrentSpecialists: env.config.maxConcurrentSpecialists,
+      commandTimeoutMs: env.config.commandTimeoutMs,
+      taskLeaseMs: env.config.taskLeaseMs,
+      frontierLimit: env.config.frontierLimit,
+      boardLimit: env.config.boardLimit,
+      memoryMaxEntries: env.config.memoryMaxEntries,
+      memoryMaxChars: env.config.memoryMaxChars,
+    },
+    credentials: [],
+  }
+}
+
+export async function applySettingsPatch(env: ConfigEnv, payload: SettingsPatchInput): Promise<number> {
+  if (payload.expectedRevision !== undefined && payload.expectedRevision !== env.settings.get().revision) {
+    throw new (await import('../contracts/errors.js')).VeneryError('CONFLICT', '设置已被其他请求修改，请刷新后重试', {
+      currentRevision: env.settings.get().revision,
+      expectedRevision: payload.expectedRevision,
+    })
+  }
+  let nextModels = env.settings.get().customModels
+  if (payload.customModels !== undefined) {
+    nextModels = await applyCustomModels(env, payload.customModels)
+  }
+  await env.settings.update((current) => {
+    const replaceRoutes = payload.replaceModelRoutes === true
+    if (payload.modelTiers !== undefined) {
+      current.modelTiers = replaceRoutes ? asTiers(payload.modelTiers) : { ...current.modelTiers, ...asTiers(payload.modelTiers) }
+    }
+    current.customModels = nextModels
+    const refs = new Set(nextModels.map((row) => row.id))
+    for (const [key, tier] of Object.entries(current.modelTiers)) {
+      if (tier.modelRef.length > 0 && !refs.has(tier.modelRef)) {
+        current.modelTiers[key] = { ...tier, modelRef: '', provider: '', model: '' }
+      }
+    }
+    if (payload.roleTiers !== undefined) current.roleTiers = replaceRoutes ? asRoleTiers(payload.roleTiers) : { ...current.roleTiers, ...asRoleTiers(payload.roleTiers) }
+    if (payload.rolePrompts !== undefined) current.rolePrompts = { ...current.rolePrompts, ...asStrings(payload.rolePrompts) }
+    if (typeof payload.commonPrompt === 'string') current.commonPrompt = payload.commonPrompt.slice(0, 8000)
+    if (payload.prompts !== undefined) current.prompts = asPrompts(payload.prompts)
+    if (payload.appearance !== undefined) current.appearance = { ...current.appearance, ...asAppearance(payload.appearance) }
+    if (payload.operator !== undefined) current.operator = { ...current.operator, ...asOperator(payload.operator) }
+    if (payload.agents !== undefined) current.agents = asAgents(payload.agents, current.agents)
+    if (payload.security !== undefined) current.security = { ...current.security, ...asSecurity(payload.security) }
+    if (payload.exploration !== undefined) current.exploration = { ...current.exploration, ...asExploration(payload.exploration) }
+    if (payload.environment !== undefined) current.environment = { ...current.environment, ...asEnvironment(payload.environment) }
+    if (payload.memory !== undefined) current.memory = { ...current.memory, ...asMemory(payload.memory) }
+    if (payload.report !== undefined) current.report = { ...current.report, ...asReport(payload.report) }
+    if (payload.agentDefaults !== undefined) current.agentDefaults = { ...current.agentDefaults, ...asAgentDefaults(payload.agentDefaults) }
+    if (payload.board !== undefined) current.board = { limit: payload.board.limit }
+    if (payload.capability !== undefined) current.capability = asCapability(payload.capability)
+    if (payload.wechat !== undefined) current.wechat = { ...current.wechat, ...asWechat(payload.wechat) }
+  }, payload.expectedRevision)
+  return env.settings.get().revision
+}
 
 let customModelsSynced = false
 
@@ -29,49 +142,7 @@ export class ConfigService {
       write: false,
       schema: GetSchema,
       execute: async () => {
-        const settings = this.env.settings.get()
-        const customModels = await Promise.all(settings.customModels.map(async (row) => ({
-          ...row,
-          hasKey: await keyConfigured(this.env, row.keyRef),
-        })))
-        return {
-          data: {
-            schemaVersion: settings.schemaVersion,
-            revision: settings.revision,
-            updatedAt: settings.updatedAt,
-            modelTiers: settings.modelTiers,
-            roleTiers: settings.roleTiers,
-            customModels,
-            rolePrompts: settings.rolePrompts,
-            commonPrompt: settings.commonPrompt,
-            prompts: settings.prompts,
-            promptDefaults: defaultPromptSettings(settings),
-            board: settings.board,
-            operator: settings.operator,
-            agents: settings.agents,
-            security: settings.security,
-            exploration: settings.exploration,
-            environment: settings.environment,
-            memory: settings.memory,
-            report: settings.report,
-            appearance: settings.appearance,
-            agentDefaults: settings.agentDefaults,
-            capability: settings.capability,
-            wechat: settings.wechat,
-            automation: { rules: settings.automation.rules },
-            plugin: {
-              maxConcurrentSpecialists: this.env.config.maxConcurrentSpecialists,
-              commandTimeoutMs: this.env.config.commandTimeoutMs,
-              taskLeaseMs: this.env.config.taskLeaseMs,
-              frontierLimit: this.env.config.frontierLimit,
-              boardLimit: this.env.config.boardLimit,
-              memoryMaxEntries: this.env.config.memoryMaxEntries,
-              memoryMaxChars: this.env.config.memoryMaxChars,
-            },
-            credentials: [],
-          },
-          events: [],
-        }
+        return { data: await readConfigView(this.env), events: [] }
       },
     })
 
@@ -81,12 +152,6 @@ export class ConfigService {
       write: true,
       schema: SetSchema,
       execute: async (ctx) => {
-        if (ctx.payload.expectedRevision !== undefined && ctx.payload.expectedRevision !== this.env.settings.get().revision) {
-          throw new (await import('../contracts/errors.js')).VeneryError('CONFLICT', '设置已被其他请求修改，请刷新后重试', {
-            currentRevision: this.env.settings.get().revision,
-            expectedRevision: ctx.payload.expectedRevision,
-          })
-        }
         const patch = {
           modelTiers: ctx.payload.modelTiers,
           roleTiers: ctx.payload.roleTiers,
@@ -105,42 +170,9 @@ export class ConfigService {
           agentDefaults: ctx.payload.agentDefaults,
           board: ctx.payload.board,
         }
-        const previousModels = this.env.settings.get().customModels
-        let nextModels = previousModels
-        if (ctx.payload.customModels !== undefined) {
-          nextModels = await applyCustomModels(this.env, ctx.payload.customModels)
-        }
-        await this.env.settings.update((current) => {
-          const replaceRoutes = ctx.payload.replaceModelRoutes === true
-          if (ctx.payload.modelTiers !== undefined) {
-            current.modelTiers = replaceRoutes ? asTiers(ctx.payload.modelTiers) : { ...current.modelTiers, ...asTiers(ctx.payload.modelTiers) }
-          }
-          current.customModels = nextModels
-          const refs = new Set(nextModels.map((row) => row.id))
-          for (const [key, tier] of Object.entries(current.modelTiers)) {
-            if (tier.modelRef.length > 0 && !refs.has(tier.modelRef)) {
-              current.modelTiers[key] = { ...tier, modelRef: '', provider: '', model: '' }
-            }
-          }
-          if (ctx.payload.roleTiers !== undefined) current.roleTiers = replaceRoutes ? asRoleTiers(ctx.payload.roleTiers) : { ...current.roleTiers, ...asRoleTiers(ctx.payload.roleTiers) }
-          if (ctx.payload.rolePrompts !== undefined) current.rolePrompts = { ...current.rolePrompts, ...asStrings(ctx.payload.rolePrompts) }
-          if (typeof ctx.payload.commonPrompt === 'string') current.commonPrompt = ctx.payload.commonPrompt.slice(0, 8000)
-          if (ctx.payload.prompts !== undefined) current.prompts = asPrompts(ctx.payload.prompts)
-          if (ctx.payload.appearance !== undefined) current.appearance = { ...current.appearance, ...asAppearance(ctx.payload.appearance) }
-          if (ctx.payload.operator !== undefined) current.operator = { ...current.operator, ...asOperator(ctx.payload.operator) }
-          if (ctx.payload.agents !== undefined) current.agents = asAgents(ctx.payload.agents, current.agents)
-          if (ctx.payload.security !== undefined) current.security = { ...current.security, ...asSecurity(ctx.payload.security) }
-          if (ctx.payload.exploration !== undefined) current.exploration = { ...current.exploration, ...asExploration(ctx.payload.exploration) }
-          if (ctx.payload.environment !== undefined) current.environment = { ...current.environment, ...asEnvironment(ctx.payload.environment) }
-          if (ctx.payload.memory !== undefined) current.memory = { ...current.memory, ...asMemory(ctx.payload.memory) }
-          if (ctx.payload.report !== undefined) current.report = { ...current.report, ...asReport(ctx.payload.report) }
-          if (ctx.payload.agentDefaults !== undefined) current.agentDefaults = { ...current.agentDefaults, ...asAgentDefaults(ctx.payload.agentDefaults) }
-          if (ctx.payload.board !== undefined) current.board = { limit: ctx.payload.board.limit }
-          if (ctx.payload.capability !== undefined) current.capability = asCapability(ctx.payload.capability)
-          if (ctx.payload.wechat !== undefined) current.wechat = { ...current.wechat, ...asWechat(ctx.payload.wechat) }
-        }, ctx.payload.expectedRevision)
+        const revision = await applySettingsPatch(this.env, ctx.payload)
         return {
-          data: { revision: this.env.settings.get().revision },
+          data: { revision },
           suppressTrace: true,
           events: [this.traceEvent(ctx.actor, ctx.now, 'config.set', summarizePatch(patch))],
         }
@@ -182,6 +214,31 @@ export class ConfigService {
         await this.env.wechat.logout()
         return { data: { ok: true }, events: [] }
       },
+    })
+    this.env.bus.register({
+      op: 'model.discover', capability: 'config.write', write: false, schema: ModelProbeSchema,
+      execute: async (ctx) => ({
+        data: await listModels(this.env, {
+          baseURL: ctx.payload.baseURL,
+          protocol: ctx.payload.protocol,
+          apiKey: ctx.payload.apiKey,
+          keyRef: ctx.payload.keyRef,
+        }),
+        events: [],
+      }),
+    })
+    this.env.bus.register({
+      op: 'model.test', capability: 'config.write', write: false, schema: ModelTestSchema,
+      execute: async (ctx) => ({
+        data: await testModel(this.env, {
+          baseURL: ctx.payload.baseURL,
+          protocol: ctx.payload.protocol,
+          apiKey: ctx.payload.apiKey,
+          keyRef: ctx.payload.keyRef,
+          model: ctx.payload.model,
+        }),
+        events: [],
+      }),
     })
     this.syncSavedModels()
   }
@@ -385,6 +442,14 @@ function asAppearance(input: Record<string, unknown>): Partial<import('../contra
   if (input.accent !== undefined) { const accent = stringOr(input.accent, ''); if (/^#[0-9a-fA-F]{6}$/.test(accent)) output.accent = accent }
   if (input.accent2 !== undefined) { const accent2 = stringOr(input.accent2, ''); if (/^#[0-9a-fA-F]{6}$/.test(accent2)) output.accent2 = accent2 }
   if (input.scanlines !== undefined) output.scanlines = boolOr(input.scanlines, true)
+  if (input.radarScanline !== undefined) output.radarScanline = boolOr(input.radarScanline, true)
+  if (input.verticalScanline !== undefined) output.verticalScanline = boolOr(input.verticalScanline, true)
+  if (input.edgeFlowDots !== undefined) output.edgeFlowDots = boolOr(input.edgeFlowDots, true)
+  if (input.radarScanline === undefined && input.verticalScanline === undefined && input.scanlines !== undefined) {
+    const on = boolOr(input.scanlines, true)
+    output.radarScanline = on
+    output.verticalScanline = on
+  }
   if (input.grid !== undefined) output.grid = boolOr(input.grid, true)
   if (input.minimap !== undefined) output.minimap = boolOr(input.minimap, true)
   if (input.labels !== undefined) output.labels = boolOr(input.labels, true)
@@ -445,7 +510,7 @@ function modelIdOf(seed: number): string {
 }
 
 /** Register custom models into DSH: credentials + llm-pi-ai provider routes. */
-export async function applyCustomModels(env: import('./types.js').ServiceEnv, incoming: Array<Record<string, unknown>>): Promise<import('../contracts/config.js').CustomModelSetting[]> {
+export async function applyCustomModels(env: ConfigEnv, incoming: Array<Record<string, unknown>>): Promise<import('../contracts/config.js').CustomModelSetting[]> {
   const ctx = env.ctx
   if (ctx === undefined) {
     if (incoming.length > 0) throw new (await import('../contracts/errors.js')).VeneryError('FORBIDDEN', '当前环境没有 DSH ctx，无法注册自定义模型')
@@ -527,7 +592,7 @@ export async function applyCustomModels(env: import('./types.js').ServiceEnv, in
 }
 
 
-async function keyConfigured(env: import('./types.js').ServiceEnv, ref: string): Promise<boolean> {
+async function keyConfigured(env: ConfigEnv, ref: string): Promise<boolean> {
   try {
     const credentials = env.ctx?.get('credentials') as unknown as DshCredentialsLike | undefined
     if (credentials?.describe === undefined) return false

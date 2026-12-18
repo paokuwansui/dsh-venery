@@ -6,6 +6,7 @@
  */
 
 import type { Agent, TokenUsageTotals } from '../../shared/entities.js'
+import type { AssistantStreamEvent } from '../../shared/streaming.js'
 import type { ServiceEnv } from '../services/types.js'
 import type { DshAgent, DshAgentContext, DshAgents, DshAgentStatusPayload, DshContext, DshSessionEvent, DshSessionLike, DshSkills, DshTools } from '../contracts/dsh.js'
 import { RunTranscriptCollector } from './transcript.js'
@@ -26,6 +27,11 @@ import { canonicalSpecialistRole } from '../../shared/specialist-roles.js'
 
 
 const MAX_RUN_TEXT = 200_000
+const MAX_RUN_REASONING = 200_000
+
+export interface AssistantStreamSink {
+  publishTransient(event: string, data: unknown): void
+}
 
 export interface RunInput {
   binding: RunBinding
@@ -47,6 +53,7 @@ export interface RunOutcome {
   agentId: string
   status: 'completed' | 'failed' | 'timeout'
   text: string
+  reasoning?: string
   usage: TokenUsageTotals
   error?: string
 }
@@ -71,6 +78,7 @@ interface ActiveRun {
   done: boolean
   abortedReason: string | null
   text: string
+  reasoning: string
   usage: TokenUsageTotals
   resolve: (outcome: RunOutcome) => void
   handle?: { agent: DshAgent; dispose(): Promise<void> }
@@ -87,18 +95,23 @@ export class DshAgentRunner implements AgentRunner {
   private readonly services: RunServices
   private readonly runs = new Map<string, ActiveRun>()
   private readonly bySession = new Map<string, string>()
+  private readonly streamSink: AssistantStreamSink | undefined
   private disposed = false
   private generation = 0
 
-  constructor(ctx: DshContext, env: ServiceEnv, services: RunServices) {
+  constructor(ctx: DshContext, env: ServiceEnv, services: RunServices, streamSink?: AssistantStreamSink) {
     this.ctx = ctx
     this.env = env
     this.services = services
+    this.streamSink = streamSink
   }
 
   install(): () => void {
     const offSession = this.ctx.on('session/event', ((session: DshSessionLike, event: DshSessionEvent) => {
       this.onSessionEvent(session, event)
+    }) as never)
+    const offStream = this.ctx.on('agent/assistant-stream', ((payload: unknown) => {
+      this.onAssistantStream(payload)
     }) as never)
     const offStatus = this.ctx.on('agent/status', ((payload: DshAgentStatusPayload) => {
       this.onAgentStatus(payload)
@@ -108,6 +121,7 @@ export class DshAgentRunner implements AgentRunner {
     }) as never)
     return () => {
       offSession()
+      offStream()
       offStatus()
       offError()
       this.abortAll('adapter_disposed')
@@ -151,6 +165,7 @@ export class DshAgentRunner implements AgentRunner {
         done: false,
         abortedReason: null,
         text: '',
+        reasoning: '',
         usage,
         resolve,
         timeoutMs,
@@ -364,6 +379,10 @@ export class DshAgentRunner implements AgentRunner {
       if (text.length > 0) {
         active.text = (active.text + text).slice(-MAX_RUN_TEXT)
       }
+      const reasoning = extractAssistantReasoning(event)
+      if (reasoning.length > 0) {
+        active.reasoning = (active.reasoning + reasoning).slice(-MAX_RUN_REASONING)
+      }
       const usage = extractUsage(event)
       if (usage !== null) {
         active.usage.input += usage.input
@@ -387,6 +406,61 @@ export class DshAgentRunner implements AgentRunner {
       } else {
         this.finish(active, 'completed')
       }
+    }
+  }
+
+  private onAssistantStream(payload: unknown): void {
+    if (this.streamSink === undefined) return
+    const root = recordOf(payload)
+    const agent = recordOf(root?.agent)
+    const frame = recordOf(root?.frame)
+    const agentRef = typeof agent?.id === 'string' ? agent.id : undefined
+    const frameType = typeof frame?.type === 'string' ? frame.type : undefined
+    if (agentRef === undefined || frame === null || frameType === undefined) return
+    const runId = this.bySession.get(agentRef) ?? [...this.runs.values()].find((run) => run.agentId === agentRef)?.runId
+    if (runId === undefined) return
+    const active = this.runs.get(runId)
+    if (active === undefined || active.done || active.role !== 'commander') return
+    const attemptId = typeof frame.attemptId === 'string' ? frame.attemptId : undefined
+    const revision = typeof frame.revision === 'number' ? frame.revision : undefined
+    const publish = (event: Omit<AssistantStreamEvent, 'runId' | 'agentId' | 'role'>): void => {
+      this.streamSink?.publishTransient('assistant-stream', {
+        ...event,
+        runId: active.runId,
+        agentId: active.agentId,
+        role: active.role,
+      })
+    }
+    if (frameType === 'start') {
+      publish({
+        type: 'start',
+        baseContent: active.text,
+        baseReasoning: active.reasoning,
+        ...(attemptId === undefined ? {} : { attemptId }),
+        ...(revision === undefined ? {} : { revision }),
+      })
+      return
+    }
+    if (frameType === 'chunk') {
+      const chunk = recordOf(frame.chunk)
+      const chunkType = typeof chunk?.type === 'string' ? chunk.type : undefined
+      const text = typeof chunk?.text === 'string' ? chunk.text : ''
+      if (text.length === 0) return
+      if (chunkType === 'text-delta') {
+        publish({ type: 'text', delta: text, ...(attemptId === undefined ? {} : { attemptId }), ...(revision === undefined ? {} : { revision }) })
+      } else if (chunkType === 'reasoning-delta') {
+        publish({ type: 'reasoning', delta: text, ...(attemptId === undefined ? {} : { attemptId }), ...(revision === undefined ? {} : { revision }) })
+      }
+      return
+    }
+    if (frameType === 'end') {
+      const outcome = recordOf(frame.outcome)
+      publish({
+        type: 'end',
+        outcome: outcome?.kind === 'committed' ? 'committed' : 'abandoned',
+        ...(attemptId === undefined ? {} : { attemptId }),
+        ...(revision === undefined ? {} : { revision }),
+      })
     }
   }
 
@@ -472,6 +546,7 @@ export class DshAgentRunner implements AgentRunner {
       agentId: active.agentId,
       status,
       text: active.text,
+      ...(active.reasoning.length === 0 ? {} : { reasoning: active.reasoning }),
       usage: active.usage,
     }
     if (error !== undefined) outcome.error = error
@@ -545,6 +620,21 @@ export function extractAssistantText(event: DshSessionEvent): string {
   const delta = data?.delta
   if (typeof delta === 'string') return delta
   return ''
+}
+
+export function extractAssistantReasoning(event: DshSessionEvent): string {
+  const data = recordOf(event.data)
+  const message = data?.message ?? event.message
+  if (typeof message !== 'object' || message === null) return ''
+  const content = (message as Record<string, unknown>).content
+  if (!Array.isArray(content)) return ''
+  let text = ''
+  for (const block of content) {
+    if (typeof block !== 'object' || block === null) continue
+    const record = block as Record<string, unknown>
+    if ((record.type === 'reasoning' || record.type === 'thinking') && typeof record.text === 'string') text += record.text
+  }
+  return text
 }
 
 export function extractUsage(event: DshSessionEvent): TokenUsageTotals | null {
@@ -623,7 +713,7 @@ export class FakeAgentRunner implements AgentRunner {
   }
 
   /** Complete a pending run by id; when omitted, the oldest pending run. */
-  complete(runId?: string, text = 'fake run completed'): boolean {
+  complete(runId?: string, text = 'fake run completed', reasoning?: string): boolean {
     const entry = this.take(runId)
     if (entry === undefined) return false
     entry.resolve({
@@ -631,6 +721,7 @@ export class FakeAgentRunner implements AgentRunner {
       agentId: entry.input.binding.agent.id,
       status: 'completed',
       text,
+      ...(reasoning === undefined ? {} : { reasoning }),
       usage: emptyUsage(),
     })
     return true

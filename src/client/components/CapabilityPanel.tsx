@@ -234,7 +234,7 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
           h('span', { className: 'v-capability-meta' }, entry.reason)))) : null)
       : null,
     tab === 'mcp' ? h('div', null,
-      h('p', { className: 'v-muted' }, 'MCP 服务由 DSH 全局管理。本页只读取状态、探测/重启，并决定哪些 Agent 可以使用。'),
+      h('p', { className: 'v-muted' }, 'MCP 服务由 DSH 全局管理。本页只读取状态、探测/重启，并决定哪些 Agent 可以使用。环境变量/请求头中可用 ${secret:FOFA_KEY} 引用“设置 → 密钥与令牌”保存的值；这些值不会写进 MCP 配置本身。'),
       h('div', { className: 'v-inline', style: { marginBottom: '10px' } },
         h(Button, { label: '添加 MCP 服务', size: 'sm', onClick: () => { setEditingServer(null); setServerDraft({ name: '', transport: 'streamable-http', command: '', args: '', env: '', url: '', headers: '', startupTimeoutMs: 30000 }); setAddingServer(true) } }),
         h(Button, { label: '刷新状态', size: 'sm', variant: 'ghost', onClick: () => { void load() } })),
@@ -300,7 +300,7 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
           const parseMap = (value: unknown): Record<string, string> => Object.fromEntries(String(value ?? '').split('\n').map((line) => line.split('=')).filter((parts) => parts.length >= 2).map(([key, ...rest]) => [key!.trim(), rest.join('=').trim()]))
           const envMap = parseMap(serverDraft.env)
           const headerMap = parseMap(serverDraft.headers)
-          const secretLike = Object.entries({ ...envMap, ...headerMap }).some(([key, value]) => !value.includes('${credential:') && (/authorization|cookie|token|secret|password|api[-_]?key/i.test(key) || /^(bearer\s+)?[A-Za-z0-9_\-]{24,}$/.test(value)))
+          const secretLike = Object.entries({ ...envMap, ...headerMap }).some(([key, value]) => !value.includes('${credential:') && !value.includes('${secret:') && (/authorization|cookie|token|secret|password|api[-_]?key/i.test(key) || /^(bearer\s+)?[A-Za-z0-9_\-]{24,}$/.test(value)))
           if (secretLike) store.notify('info', '检测到疑似明文凭据：将按当前个人本地插件策略明文保存，请注意 settings.json 本机可见。')
           const nextServer: CapabilitySettings['mcp']['servers'][number] = { name, enabled: true, transport, command: String(serverDraft.command ?? ''), args: String(serverDraft.args ?? '').split(/\s+/).filter(Boolean), env: envMap, cwd: '', url: String(serverDraft.url ?? ''), headers: headerMap, startupTimeoutMs: Number(serverDraft.startupTimeoutMs) || 30000 }
           setServers(editingServer === null ? [...servers, nextServer] : servers.map((row) => row.name === editingServer ? { ...nextServer, enabled: row.enabled !== false } : row))
@@ -317,9 +317,9 @@ export function CapabilityPanel({ config, store, t, initialTab = 'skills' }: { c
       String(serverDraft.transport) === 'stdio' ? h(Fragment, null,
         h(Field, { label: '命令' }, h(TextInput, { value: String(serverDraft.command ?? ''), onChange: (value) => setServerDraft({ ...serverDraft, command: value }), ariaLabel: 'MCP 命令' })),
         h(Field, { label: '参数（空格分隔）' }, h(TextInput, { value: String(serverDraft.args ?? ''), onChange: (value) => setServerDraft({ ...serverDraft, args: value }), ariaLabel: 'MCP 参数' })),
-        h(Field, { label: '环境变量（每行 key=value）' }, h(TextArea, { value: String(serverDraft.env ?? ''), onChange: (value: string) => setServerDraft({ ...serverDraft, env: value }), rows: 3, ariaLabel: 'MCP 环境变量' }))) : h(Fragment, null,
+        h(Field, { label: '环境变量（每行 key=value；可用 ${secret:KEY}）' }, h(TextArea, { value: String(serverDraft.env ?? ''), onChange: (value: string) => setServerDraft({ ...serverDraft, env: value }), rows: 3, ariaLabel: 'MCP 环境变量' }))) : h(Fragment, null,
         h(Field, { label: 'MCP URL' }, h(TextInput, { value: String(serverDraft.url ?? ''), onChange: (value) => setServerDraft({ ...serverDraft, url: value }), ariaLabel: 'MCP URL', placeholder: 'https://host/mcp' })),
-        h(Field, { label: '请求头（每行 key=value）' }, h(TextArea, { value: String(serverDraft.headers ?? ''), onChange: (value: string) => setServerDraft({ ...serverDraft, headers: value }), rows: 3, ariaLabel: 'MCP 请求头' }))),
+        h(Field, { label: '请求头（每行 key=value；可用 ${secret:KEY}）' }, h(TextArea, { value: String(serverDraft.headers ?? ''), onChange: (value: string) => setServerDraft({ ...serverDraft, headers: value }), rows: 3, ariaLabel: 'MCP 请求头' }))),
       h(Field, { label: '启动超时（毫秒）' }, h(TextInput, { value: String(serverDraft.startupTimeoutMs ?? 30000), onChange: (value) => setServerDraft({ ...serverDraft, startupTimeoutMs: value }), ariaLabel: 'MCP 启动超时' })))) : null,
     viewSkill === null ? null : h(Modal, {
       title: `技能指令：${viewSkill.name}`,

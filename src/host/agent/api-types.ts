@@ -132,6 +132,7 @@ export interface BrowserResult {
 
 export interface TaskSubmitInput {
   summary: string
+  outcome?: 'completed' | 'unobtainable'
   commandIds?: string[]
   sourceTaskIds?: string[]
   nodeIds?: string[]
@@ -313,11 +314,13 @@ export interface CommanderApi extends RoleApiBase {
   missionClose(input: { report: string; force?: boolean }): Promise<unknown>
   agentStop(input: { agentId: string; reason: string }): Promise<unknown>
   requestPlan(input: { goal: string }): Promise<{ requested: boolean }>
+  requestStaffReview(input: { instruction?: string }): Promise<{ requested: boolean }>
+  environmentTaskStart(): Promise<{ taskId: string; title: string; status: 'ready' }>
   recoveryAnswer(input: RecoveryAnswerInput): Promise<unknown>
 }
 
 export interface QaApi extends RoleApiBase {
-  qaAccept(input: { taskId?: string; note?: string }): Promise<{ task: Task; verifiedFindingIds: string[] }>
+  qaAccept(input: { taskId?: string; note?: string; outcome?: 'completed' | 'unobtainable' }): Promise<{ task: Task; verifiedFindingIds: string[] }>
   qaReject(input: { taskId?: string; reason: string; requiredEvidence?: string[]; suggestedRole?: string; recoverableBySameRole?: boolean }): Promise<{ task: Task; rework: Task | null }>
 }
 

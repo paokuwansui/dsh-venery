@@ -327,6 +327,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
         owner: null,
         evidence: payload.evidence,
         lastSubmissionSummary: payload.summary,
+        lastSubmissionOutcome: payload.outcome ?? 'completed',
         qaAttempts: 0,
         updatedAt: at,
       }))
@@ -337,7 +338,7 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       const task = requireTask(next, payload.taskId)
       assertTaskStatus(task, ['review'], '通过验收')
       releaseAgent(next, task, at)
-      next.tasks.set(task.id, freezeEntity({ ...task, status: 'passed', owner: null, lastAcceptanceNote: payload.note ?? null, updatedAt: at }))
+      next.tasks.set(task.id, freezeEntity({ ...task, status: 'passed', owner: null, lastAcceptanceNote: payload.note ?? null, lastAcceptanceOutcome: payload.outcome ?? 'completed', updatedAt: at }))
       break
     }
     case 'task.rejected': {
@@ -746,8 +747,9 @@ export function reduceEvent(state: VeneryState, event: AnyEvent): VeneryState {
       next.environment = freezeEntity({ ...payload.environment, updatedAt: payload.environment.updatedAt || at })
       break
     }
-    case 'automation.task_created': {
-      const payload = event.payload as EventPayloads['automation.task_created']
+    case 'automation.task_created':
+    case 'automation.seat_triggered': {
+      const payload = event.payload as EventPayloads['automation.task_created'] | EventPayloads['automation.seat_triggered']
       next.automationFired.set(payload.dedupeKey, payload.firedAt)
       if (payload.cooldownKey.length > 0) next.automationFired.set(payload.cooldownKey, payload.firedAt)
       break

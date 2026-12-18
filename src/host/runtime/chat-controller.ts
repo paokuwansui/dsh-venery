@@ -119,7 +119,7 @@ export class ChatController {
     this.current = null
     if (outcome.status === 'completed') {
       const text = outcome.text.trim().length > 0 ? outcome.text.trim() : '（总指挥没有产出文本；请查看轨迹与任务状态）'
-      await this.chat.appendCommanderMessage(text, outcome.runId)
+      await this.chat.appendCommanderMessage(text, outcome.runId, undefined, outcome.reasoning)
     } else {
       await this.chat.appendCommanderMessage(
         outcome.status === 'timeout' ? '总指挥本轮超时，已停止。' : `总指挥本轮失败：${outcome.error ?? 'unknown'}`,

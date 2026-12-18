@@ -148,10 +148,12 @@ function TaskDetail({ state, store, id }: { state: UiState; store: UiStore; id: 
     h('section', { className: 'v-detail-section' }, h('h4', null, '目标'), h('p', { className: 'v-detail-para' }, task.goal || '暂无目标')),
     h('section', { className: 'v-detail-section' }, h('h4', null, '验收标准'), h('p', { className: 'v-detail-para' }, task.acceptance || '暂无验收标准')),
     task.blockedReason === null ? null : h('section', { className: 'v-detail-section' }, h('h4', null, '阻塞原因'), h('p', { className: 'v-danger-text' }, task.blockedReason)),
+    task.lastSubmissionOutcome === 'unobtainable' ? h('section', { className: 'v-detail-section' }, h('h4', null, '提交结论'), h('p', { className: 'v-detail-para' }, '专员已提交目标不可达/实在无法完成的结论，等待 QA 判断是否按通过处理。')) : null,
     task.lastSubmissionSummary === undefined || task.lastSubmissionSummary.trim().length === 0
       ? null
       : h('section', { className: 'v-detail-section' }, h('h4', null, '提交摘要'),
         h('p', { className: 'v-detail-para', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, task.lastSubmissionSummary)),
+    task.lastAcceptanceOutcome === 'unobtainable' ? h('section', { className: 'v-detail-section' }, h('h4', null, 'QA 验收结论'), h('p', { className: 'v-detail-para' }, '目标不可达/无法完成，QA 已按通过处理，下游串行任务可以继续。')) : null,
     task.lastAcceptanceNote === undefined || task.lastAcceptanceNote === null || task.lastAcceptanceNote.trim().length === 0
       ? null
       : h('section', { className: 'v-detail-section' }, h('h4', null, 'QA 验收说明'),

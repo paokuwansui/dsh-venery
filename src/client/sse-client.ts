@@ -1,10 +1,12 @@
 /** SSE client with bounded reconnect, gap detection, and reset handling. */
 
 import type { ProjectionMessage } from '../shared/entities.js'
+import type { AssistantStreamEvent } from '../shared/streaming.js'
 import { ROUTES } from '../shared/protocol.js'
 
 export interface SseHandlers {
   onProjection(message: ProjectionMessage): void
+  onAssistantStream(event: AssistantStreamEvent): void
   onReset(reason: string): void
   onState(state: 'connecting' | 'open' | 'closed'): void
 }
@@ -58,6 +60,15 @@ export class SseClient {
         this.handlers.onProjection(data)
       } catch {
         // Malformed frames are ignored; the next gap triggers a snapshot.
+      }
+    })
+    source.addEventListener('assistant-stream', (event) => {
+      try {
+        const data = JSON.parse((event as MessageEvent).data as string) as AssistantStreamEvent
+        this.armWatchdog()
+        this.handlers.onAssistantStream(data)
+      } catch {
+        // Transient frames are best-effort; durable chat messages remain authoritative.
       }
     })
     source.addEventListener('heartbeat', () => {

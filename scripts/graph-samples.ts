@@ -69,7 +69,7 @@ function samples(): Sample[] {
     out.push({
       id: 'chain',
       title: '01 · 单链任务与三条产出分支',
-      description: '任务 1 产出两个域名，任务 2 产出服务与 URL，任务 3 产出 finding。任务 1/2 之间是半程，任务 2 的第 1 个产出根也落在任务 2/3 的半程。',
+      description: '任务节点保持同一行；任务 1 的产出与候选动作占据任务 1/2 之间的空间，任务 2 会在整块产出之后出现。',
       exploration: graph(
         [root, t1, t2, t3, www, api, svc, url, finding],
         [
@@ -91,7 +91,7 @@ function samples(): Sample[] {
     out.push({
       id: 'many-roots',
       title: '02 · 旧图最痛的多根场景：一个任务产出 5 个根',
-      description: '5 个原本互不连接的域名节点全部通过“产出”边挂到任务 1，并在同一个任务带内纵向错开；不再散落成 5 个根。',
+      description: '5 个原产出根全部挂在任务 1 的产出块内；叶子产出按上下堆叠，不散落成 5 个根。',
       exploration: graph(
         [root, t1, t2, ...domains],
         [
@@ -116,7 +116,7 @@ function samples(): Sample[] {
     out.push({
       id: 'branch',
       title: '03 · 分支任务与跨任务子树',
-      description: '任务 1 产出 domain；任务 2/3 从它分叉，分别产出 finding 与 JS URL；任务 4 再产出影响证明。任务带按深度排序，产出节点始终在各自任务与下一任务的半程。',
+      description: '任务 1 产出 domain；任务 2/3 从它分叉，分别产出 finding 与 JS URL；任务 4 再产出影响证明。任务始终一行向右排列，产出子树夹在相邻任务之间。',
       exploration: graph(
         [root, t1, t2, t3, t4, domain, finding, url, impact],
         [
@@ -151,7 +151,7 @@ function samples(): Sample[] {
     out.push({
       id: 'deep',
       title: '04 · 深层资产树：产出根之后的已知关系继续展开',
-      description: '任务 1 只直接产出 domain；domain → ip → service → URL → endpoint → finding 通过已知关系继续向右。布局按“产出根 + 已知关系深度”分层，候选动作在每一段的半程。',
+      description: '任务 1 只直接产出 domain；domain → ip → service → URL → endpoint → finding 通过已知关系继续向右。有分支的兄弟节点会把下一个兄弟推到更右侧，叶子兄弟向下堆叠；候选动作在父节点右侧。',
       exploration: graph(
         [root, t1, t2, ...chain],
         [
@@ -176,7 +176,7 @@ function samples(): Sample[] {
     }
     out.push({
       id: 'candidates',
-      title: '05 · 多候选动作：在父任务与下一层之间的半程展开',
+      title: '05 · 多候选动作：在父节点右侧向下堆叠',
       description: '三个服务节点各自带 3 个候选动作；候选卡片固定在父节点右侧 405px，纵向展开。它与下一层节点保持一半距离，不再贴着父节点，也不等于下一层。',
       exploration: graph(
         [root, t1, t2, ...services],
@@ -193,7 +193,7 @@ function samples(): Sample[] {
     out.push({
       id: 'mixed',
       title: '06 · 历史未归属节点：回退到独立连通分量',
-      description: '任务 1 的产出正常挂接；两个没有任务证据、没有产出边的历史节点无法自动归属，仍作为独立分量排在任务带之后。新数据会通过 task evidence / command→task 自动补上“产出”边。',
+      description: '任务 1 的产出正常挂接；两个没有任务证据、没有产出边的历史节点无法自动归属，仍作为独立分量排在任务行之后。新数据会通过 task evidence / command→task 自动补上“产出”边。',
       exploration: graph(
         [root, t1, produced, legacyA, legacyB],
         [
@@ -245,7 +245,7 @@ function randomSample(seed: number): Sample {
   return {
     id: `random-${seed}`,
     title: `R${seed} · 随机任务图`,
-    description: '由固定种子生成的随机任务树；任务带、产出边和候选位置与真实布局引擎一致。',
+    description: '由固定种子生成的随机任务树；任务行、产出子树、候选位置与真实布局引擎一致。',
     exploration: graph(nodes, edges),
   }
 }
@@ -421,13 +421,13 @@ const html = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>Venery 探索图 · 任务分组布局样例</h1>
-  <p class="intro">这组图不是截图，而是用当前 <code>explorationLayout</code> 引擎直接生成的 SVG 示例。重点观察：任务节点形成骨架、产出节点自动挂到任务、连接线上有“产出”标记、任务层间距放大到 1.5 倍、产出根落在任务与下一任务的半程、候选动作位于父节点与下一层的半程。随机样例与真实布局使用同一个函数。</p>
+  <h1>Venery 探索图 · 任务行与产出子树布局样例</h1>
+  <p class="intro">这组图不是截图，而是用当前 <code>explorationLayout</code> 引擎直接生成的 SVG 示例。重点观察：任务节点始终保持一行向右延伸，不按数量换行；产出节点在任务右侧形成子树；有子树的兄弟会把下一个兄弟推到右侧；叶子兄弟向下堆叠；任务距离会伸到整块产出和候选动作之后。随机样例与真实布局使用同一个函数。</p>
   <div class="rules">
-    <div class="rule"><strong>任务层间距 × 1.5</strong>列间距 540 → 810px；任务骨架保持从左到右。</div>
-    <div class="rule"><strong>产出根在半程</strong>任务 1 的产出根 x = 任务 1 + 405px，落在任务 1 / 任务 2 中间。</div>
-    <div class="rule"><strong>产出边</strong>任务 → 产出节点都带“产出”边；同一任务的产出节点纵向排成任务带。</div>
-    <div class="rule"><strong>候选动作</strong>固定落在父节点与下一层的 50% 处，避免贴住父节点，也避免贴住下一层。</div>
+    <div class="rule"><strong>任务一行</strong>任务节点始终同行向右延伸，不按数量换行；只有产出子树向下展开。</div>
+    <div class="rule"><strong>产出块在任务之间</strong>产出根从任务右侧 405px 开始；任务 2 会移动到整块产出之后。</div>
+    <div class="rule"><strong>兄弟规则</strong>A 有子树时，B 放在 A 整棵子树右侧；A 没有子树时，B 放在 A 正下方。</div>
+    <div class="rule"><strong>候选动作</strong>落在父节点右侧半个列距处，并向下堆叠；任务距离会为它们留出空间。</div>
   </div>
   <div class="legend">
     <span><i style="background:#22d3ee"></i>root</span>

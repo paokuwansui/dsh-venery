@@ -2,7 +2,7 @@
 
 import type { Finding, Task, TaskEvidence } from '../../shared/entities.js'
 import type { ServiceEnv } from './types.js'
-import { arr, bool, obj, str } from '../validation/v.js'
+import { arr, bool, obj, oneOf, str } from '../validation/v.js'
 import { assertEvidenceReferences, assertTaskStatus, requireTask } from '../domain/queries.js'
 import { conflict, validation } from '../contracts/errors.js'
 import type { UnsequencedEvent } from '../contracts/events.js'
@@ -11,6 +11,7 @@ import type { TaskService } from './task-service.js'
 const AcceptSchema = obj({
   taskId: str({ min: 1 }),
   note: str({ max: 2000 }).default(''),
+  outcome: oneOf(['completed', 'unobtainable'] as const).default('completed'),
 })
 
 const RejectSchema = obj({
@@ -56,6 +57,9 @@ export class QaService {
         assertTaskStatus(task, ['review'], '通过验收')
         if (ctx.actor.kind !== 'qa') throw validation('只有 QA 可以通过验收')
         if (ctx.actor.taskId !== task.id) throw conflict('QA 只能验收当前绑定的 Task')
+        if (ctx.payload.outcome === 'unobtainable' && ctx.payload.note.trim().length === 0) {
+          throw validation('以“无法完成/目标不可达”通过时，必须在 note 中写明证据依据和不可达原因')
+        }
         assertEvidenceReferences(state, task.evidence)
         const findings: Finding[] = task.evidence.vulnIds
           .map((id) => state.findings.get(id))
@@ -74,12 +78,12 @@ export class QaService {
         }
         const events: UnsequencedEvent[] = [{
           type: 'task.accepted',
-          payload: { taskId: task.id, by: ctx.actor.name, note: ctx.payload.note, acceptedAt: ctx.now },
+          payload: { taskId: task.id, by: ctx.actor.name, note: ctx.payload.note, acceptedAt: ctx.now, outcome: ctx.payload.outcome },
           actor: ctx.actor,
         }]
         const edge = task.explorationEdgeId === null ? undefined : state.exploration?.edges.find((candidate) => candidate.id === task.explorationEdgeId)
         const action = edge?.action ?? ''
-        const canPromote = task.role === 'exploit' || (!['cve_lookup', 'js_audit', 'evidence_report'].includes(action) && !['recon', 'report', 'reverse'].includes(task.role))
+        const canPromote = ctx.payload.outcome === 'completed' && (task.role === 'exploit' || (!['cve_lookup', 'js_audit', 'evidence_report'].includes(action) && !['recon', 'report', 'reverse'].includes(task.role)))
         for (const finding of findings) {
           if (!canPromote) continue
           events.push({
@@ -110,6 +114,9 @@ export class QaService {
         const sameEvidence = parent !== undefined && JSON.stringify(parent.evidence) === JSON.stringify(task.evidence)
         const noProgress = sameRejection && sameEvidence
         const notRecoverable = ctx.payload.recoverableBySameRole === false
+        if (!notRecoverable && task.reworkDepth < maxRework && !noProgress && ctx.payload.requiredEvidence.length === 0) {
+          throw validation('返工必须指出具体错误/疏漏，并至少列出 1 条成功条件（requiredEvidence）；无法给出成功条件时，请改为无法完成通过')
+        }
         if (task.reworkDepth >= maxRework || noProgress || notRecoverable) {
           const escalationReason = task.reworkDepth >= maxRework
             ? `返工超过 ${maxRework} 层：Task ${task.id}`

@@ -105,12 +105,13 @@ export class ChatService {
     })
   }
 
-  async appendCommanderMessage(content: string, runId: string, notice?: 'error' | 'stopped'): Promise<ChatMessage | null> {
+  async appendCommanderMessage(content: string, runId: string, notice?: 'error' | 'stopped', reasoning?: string): Promise<ChatMessage | null> {
     const message: ChatMessage = {
       id: this.env.ids.next('msg'),
       missionId: this.env.store.missionId,
       role: 'commander',
       content,
+      ...(reasoning === undefined || reasoning.trim().length === 0 ? {} : { reasoning: reasoning.slice(-200_000) }),
       createdAt: this.env.clock.now(),
       runId,
     }

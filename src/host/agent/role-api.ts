@@ -382,6 +382,7 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
         paths,
       },
       summary: input.summary,
+      ...(input.outcome === undefined ? {} : { outcome: input.outcome }),
     })
   }
 
@@ -434,6 +435,10 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
 
   async environmentPrepare(): Promise<import('../../shared/environment.js').EnvironmentManifest> {
     return this.dispatch<import('../../shared/environment.js').EnvironmentManifest>('environment.prepare', {})
+  }
+
+  async environmentTaskStart(): Promise<{ taskId: string; title: string; status: 'ready' }> {
+    return this.dispatch<{ taskId: string; title: string; status: 'ready' }>('environment.taskStart', {})
   }
 
   async toolRegister(input: { name: string; kind: 'installed' | 'generated'; capabilityIds: string[]; path: string; version: string; notes: string }): Promise<import('../../shared/environment.js').EnvironmentManifest> {
@@ -578,12 +583,21 @@ export class RoleApi implements RoleApiBase, SpecialistApi, StaffApi, CommanderA
     return { requested: true }
   }
 
+  async requestStaffReview(input: { instruction?: string }): Promise<{ requested: boolean }> {
+    const requested = this.env.hooks.requestStaffReview?.(input.instruction ?? '') ?? false
+    return { requested }
+  }
+
   /* ------------------------------------------------------------ qa */
 
-  async qaAccept(input: { taskId?: string; note?: string }): Promise<{ task: Task; verifiedFindingIds: string[] }> {
+  async qaAccept(input: { taskId?: string; note?: string; outcome?: 'completed' | 'unobtainable' }): Promise<{ task: Task; verifiedFindingIds: string[] }> {
     const taskId = input.taskId ?? this.binding.taskId
     if (taskId === null) throw validation('QA 运行没有绑定 Task')
-    return this.dispatch<{ task: Task; verifiedFindingIds: string[] }>('task.qaAccept', { taskId, note: input.note ?? '' })
+    return this.dispatch<{ task: Task; verifiedFindingIds: string[] }>('task.qaAccept', {
+      taskId,
+      note: input.note ?? '',
+      ...(input.outcome === undefined ? {} : { outcome: input.outcome }),
+    })
   }
 
   async qaReject(input: { taskId?: string; reason: string; requiredEvidence?: string[]; suggestedRole?: string; recoverableBySameRole?: boolean }): Promise<{ task: Task; rework: Task | null }> {

@@ -6,7 +6,7 @@ import type { Translator } from '../locales.js'
 import { GraphCanvas, type GraphSnapshot, type GraphStats } from '../graph/canvas-renderer.js'
 import { Button, Empty, TextInput } from './ui.js'
 import { actionText, resolveEntity } from '../display.js'
-import { ASSET_ICON, ASSET_KIND_COLOR, EXPLORATION_STATUS_COLOR, SEVERITY_LABEL, TASK_STATUS_LABEL, assetKindLabel, explorationStatusLabel, roleLabel } from '../labels.js'
+import { ASSET_ICON, ASSET_KIND_COLOR, EXPLORATION_STATUS_COLOR, SEVERITY_LABEL, TASK_STATUS_LABEL, TERMINATION_LABEL, assetKindLabel, explorationStatusLabel, roleLabel } from '../labels.js'
 
 export interface GraphStageProps {
   state: UiState
@@ -252,6 +252,7 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
     setLabels(appearance.labels)
     rendererRef.current?.setMinimap(appearance.minimap)
     rendererRef.current?.setAnimationMode(appearance.graphAnimation ?? 'full')
+    rendererRef.current?.setEdgeFlowDots(appearance.edgeFlowDots ?? true)
   }, [state.settings?.appearance])
 
   useEffect(() => {
@@ -273,7 +274,7 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
   const exploration = state.exploration
   const activeTasks = state.view === 'exploration'
     ? [...state.tasks.values()]
-      .filter((task) => ['approved', 'ready', 'running', 'review', 'blocked'].includes(task.status))
+      .filter((task) => ['approved', 'ready', 'running', 'review'].includes(task.status))
       .sort((a, b) => a.createdAt - b.createdAt)
       .slice(0, 4)
     : []
@@ -380,7 +381,7 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
               h('span', null, exploration?.goal.text || '尚未设置探索目标'),
               exploration?.goal.status === 'reached' ? h('em', { className: 'v-marquee-state', 'data-tone': 'success' }, '已达成') : null,
               exploration?.goal.status === 'blocked' ? h('em', { className: 'v-marquee-state', 'data-tone': 'danger' }, '已阻断') : null,
-              exploration?.termination !== null && exploration?.termination !== undefined ? h('span', { className: 'v-marquee-muted' }, `终止：${exploration.termination}`) : null,
+              exploration?.termination !== null && exploration?.termination !== undefined ? h('span', { className: 'v-marquee-muted' }, `状态：${TERMINATION_LABEL[exploration.termination] ?? exploration.termination}`) : null,
               h('i', { className: 'v-marquee-sep' }),
               h('span', { className: 'v-marquee-label' }, '当前任务'),
               activeTasks.length === 0
@@ -392,7 +393,7 @@ export function GraphStage({ state, store, t }: GraphStageProps): ReactNode {
               h('span', null, exploration?.goal.text || '尚未设置探索目标'),
               exploration?.goal.status === 'reached' ? h('em', { className: 'v-marquee-state', 'data-tone': 'success' }, '已达成') : null,
               exploration?.goal.status === 'blocked' ? h('em', { className: 'v-marquee-state', 'data-tone': 'danger' }, '已阻断') : null,
-              exploration?.termination !== null && exploration?.termination !== undefined ? h('span', { className: 'v-marquee-muted' }, `终止：${exploration.termination}`) : null,
+              exploration?.termination !== null && exploration?.termination !== undefined ? h('span', { className: 'v-marquee-muted' }, `状态：${TERMINATION_LABEL[exploration.termination] ?? exploration.termination}`) : null,
               h('i', { className: 'v-marquee-sep' }),
               h('span', { className: 'v-marquee-label' }, '当前任务'),
               activeTasks.length === 0

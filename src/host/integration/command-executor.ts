@@ -92,6 +92,7 @@ export class CommandExecutor {
     if (runtimeEnvironment?.backend === 'docker' && task.createdBy !== 'environment' && !useDocker) {
       throw conflict('Docker 后端尚未准备任务沙箱：请先完成环境初始化并创建沙箱')
     }
+    const secretEnv = this.env.secrets.env()
     const sandboxMode = security.commandMode === 'sandbox' && !useDocker
     const hostPackageInstall = /(^|[;&|]\s*|\s)(sudo\s+)?(apt(-get)?|yum|dnf|pacman|zypper|apk|brew|snap)\s+(install|add|upgrade|-S)\b/i.test(input.command)
     const dockerScoped = /^\s*(?:sudo\s+)?docker\s+(?:exec|run|compose\s+exec)\b/i.test(input.command)
@@ -150,7 +151,7 @@ export class CommandExecutor {
       ? 'docker'
       : plan === null ? (isWin ? 'cmd.exe' : (existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh')) : plan.argv[0]
     const args = useDocker
-      ? ['exec', '-i', '-e', 'DSH_HOME=/work/.dsh', '-w', `/work/${task.id}`, runtimeEnvironment?.sandbox?.containerId ?? '', 'bash', '-lc', input.command]
+      ? ['exec', '-i', '-e', 'DSH_HOME=/work/.dsh', ...Object.keys(secretEnv).flatMap((key) => ['-e', key]), '-w', `/work/${task.id}`, runtimeEnvironment?.sandbox?.containerId ?? '', 'bash', '-lc', input.command]
       : plan === null
         ? (isWin ? ['/d', '/s', '/c', input.command] : ['-lc', input.command])
         : plan.argv.slice(1)
@@ -162,6 +163,7 @@ export class CommandExecutor {
         detached: !isWin,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: buildSafeEnv({
+          ...secretEnv,
           VENERY_TASK_ID: task.id,
           VENERY_MISSION_ID: mission.id,
           DSH_HOME: process.env.DSH_HOME ?? dirname(dirname(this.env.config.root)),

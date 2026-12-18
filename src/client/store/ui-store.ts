@@ -22,6 +22,7 @@ import type {
 } from '../../shared/entities.js'
 import type { ProjectionMessage } from '../../shared/entities.js'
 import type { BootstrapData } from '../../shared/protocol.js'
+import { applyAssistantStream, type AssistantStreamEvent, type StreamingAssistantMessage } from '../../shared/streaming.js'
 import { ApiClient, ApiError, newId } from '../api-client.js'
 import type { AgentAuditResponse, AgentRunTranscriptResponse, ArtifactReadResponse } from '../../shared/audit-types.js'
 import { SseClient } from '../sse-client.js'
@@ -29,7 +30,7 @@ import { SseClient } from '../sse-client.js'
 export type ConnectionState = 'loading' | 'ready' | 'empty' | 'offline' | 'reconnecting' | 'error'
 export type ViewMode = 'assets' | 'exploration'
 export type DockTab = 'chat' | 'tasks' | 'team'
-export type SettingsTab = 'operator' | 'custom' | 'models' | 'roles' | 'prompts' | 'agents' | 'capability' | 'wechat' | 'security' | 'exploration' | 'environment' | 'memory' | 'report' | 'skills' | 'mcp' | 'automation' | 'board' | 'appearance'
+export type SettingsTab = 'operator' | 'custom' | 'models' | 'roles' | 'prompts' | 'agents' | 'capability' | 'wechat' | 'security' | 'secrets' | 'exploration' | 'environment' | 'memory' | 'report' | 'skills' | 'mcp' | 'automation' | 'board' | 'appearance'
 
 export interface ViewFilters {
   traceKind: 'all' | 'decision' | 'execution' | 'discovery' | 'qa' | 'exception'
@@ -109,6 +110,9 @@ export interface ConfigView {
     accent: string
     accent2: string
     scanlines: boolean
+    radarScanline: boolean
+    verticalScanline: boolean
+    edgeFlowDots: boolean
     grid: boolean
     minimap: boolean
     labels: boolean
@@ -160,6 +164,7 @@ export interface UiState {
   dockTab: DockTab
   dockCollapsed: boolean
   chat: ChatMessage[]
+  streaming: StreamingAssistantMessage | null
   needsSnapshot: boolean
 }
 
@@ -215,6 +220,7 @@ export function createEmptyUiState(): UiState {
     dockTab: 'chat',
     dockCollapsed: false,
     chat: [],
+    streaming: null,
     needsSnapshot: false,
   }
 }
@@ -235,7 +241,8 @@ export class UiStore {
   constructor() {
     this.sse = new SseClient({
       onProjection: (message) => this.applyProjection(message),
-      onReset: () => { void this.reloadSnapshot() },
+      onAssistantStream: (event) => this.handleAssistantStream(event),
+      onReset: () => { this.set({ streaming: null }); void this.reloadSnapshot() },
       onState: (state) => {
         if (state === 'open') this.set({ connection: 'ready' })
         else if (state === 'connecting') this.set({ connection: 'reconnecting' })
@@ -327,7 +334,7 @@ export class UiStore {
     const previousId = this.state.projectId
     const previousConnection = this.state.connection
     this.sse.close()
-    this.set({ connection: 'loading' })
+    this.set({ connection: 'loading', streaming: null })
     try {
       const snapshot = await this.api.selectProject(projectId)
       if (generation !== this.selectionGeneration) return
@@ -435,6 +442,11 @@ export class UiStore {
   }
 
   /* ---------------------------------------------------------------- projections */
+
+  private handleAssistantStream(event: AssistantStreamEvent): void {
+    const next = applyAssistantStream(this.state.streaming, event)
+    if (next !== this.state.streaming) this.set({ streaming: next })
+  }
 
   private applyProjection(message: ProjectionMessage): void {
     if (this.disposed) return
@@ -581,13 +593,13 @@ export class UiStore {
     if (result !== null) this.toast('success', 'Task 已派发')
   }
 
-  async qaAccept(taskId: string, note: string): Promise<void> {
-    const result = await this.run('task.qaAccept', { taskId, note })
-    if (result !== null) this.toast('success', '已通过验收')
+  async qaAccept(taskId: string, note: string, outcome: 'completed' | 'unobtainable' = 'completed'): Promise<void> {
+    const result = await this.run('task.qaAccept', { taskId, note, outcome })
+    if (result !== null) this.toast('success', outcome === 'unobtainable' ? '已按无法完成通过，下游已解锁' : '已通过验收')
   }
 
-  async qaReject(taskId: string, reason: string): Promise<void> {
-    const result = await this.run('task.qaReject', { taskId, reason })
+  async qaReject(taskId: string, reason: string, requiredEvidence: string[]): Promise<void> {
+    const result = await this.run('task.qaReject', { taskId, reason, requiredEvidence })
     if (result !== null) this.toast('info', '已驳回并生成返工')
   }
 
@@ -798,6 +810,32 @@ export class UiStore {
     return this.run('ai.capability.recommend', input)
   }
 
+  async discoverModels(input: { baseURL: string; protocol: string; apiKey: string; keyRef: string }): Promise<{ models: string[]; error: string | null } | null> {
+    return this.run('model.discover', input)
+  }
+
+  async testModel(input: { baseURL: string; protocol: string; apiKey: string; keyRef: string; model: string }): Promise<{ ok: boolean; reply: string; error: string | null; elapsedMs: number } | null> {
+    return this.run('model.test', input)
+  }
+
+  async listSecrets(): Promise<{ secrets: Array<{ name: string; description: string; masked: string; updatedAt: number }> } | null> {
+    return this.run('secret.list', {})
+  }
+
+  async saveSecret(input: { name: string; value?: string; description?: string }): Promise<boolean> {
+    const result = await this.run<{ name: string; saved: boolean }>('secret.set', input)
+    if (result === null) return false
+    this.toast('success', `密钥已保存：${result.name}`)
+    return true
+  }
+
+  async removeSecret(name: string): Promise<boolean> {
+    const result = await this.run('secret.remove', { name })
+    if (result === null) return false
+    this.toast('info', `密钥已移除：${name}`)
+    return true
+  }
+
   async saveConfig(patch: Record<string, unknown>): Promise<boolean> {
     const result = await this.run('config.set', {
       ...patch,
@@ -887,8 +925,12 @@ export function applyProjection(state: UiState, message: ProjectionMessage): UiS
   if (payload.exploration !== undefined) next.exploration = payload.exploration
   if (payload.chat !== undefined) {
     next.chat = [...state.chat.filter((entry) => entry.id !== payload.chat?.id), payload.chat]
+    if (state.streaming !== null && payload.chat?.runId === state.streaming.runId) next.streaming = null
   }
-  if (payload.cleared !== undefined) next.chat = []
+  if (payload.cleared !== undefined) {
+    next.chat = []
+    next.streaming = null
+  }
   const changes = payload.changes
   if (changes !== undefined) {
     if (changes.tasks !== undefined || changes.removedTaskIds !== undefined) {

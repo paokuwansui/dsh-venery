@@ -1,6 +1,6 @@
 import { h, useEffect, useRef, useState } from '../react.js'
 import type { ReactNode } from 'react'
-import type { AgentSpecView, Task } from '../../shared/entities.js'
+import type { AgentSpecView, ChatMessage, Task } from '../../shared/entities.js'
 import type { UiState, UiStore } from '../store/ui-store.js'
 import type { Translator } from '../locales.js'
 import {
@@ -64,14 +64,34 @@ export function BottomDock({ state, store, t, height }: DockProps): ReactNode {
             : h(TeamPanel, { state, store, t })))
 }
 
+function ReasoningBlock({ reasoning, live }: { reasoning: string; live: boolean }): ReactNode {
+  if (live) {
+    return h('div', { className: 'v-msg-reasoning', 'data-live': 'true' },
+      h('div', { className: 'v-msg-reasoning-title' }, '思考过程'),
+      h('div', { className: 'v-msg-reasoning-body' }, reasoning))
+  }
+  return h('details', { className: 'v-msg-reasoning', open: true },
+    h('summary', null, '思考过程'),
+    h('div', { className: 'v-msg-reasoning-body' }, reasoning))
+}
+
+function MessageBody({ message }: { message: ChatMessage }): ReactNode {
+  return h('div', { className: 'v-msg-body' },
+    message.reasoning !== undefined && message.reasoning.length > 0
+      ? h(ReasoningBlock, { reasoning: message.reasoning, live: false })
+      : null,
+    h('div', { className: 'v-msg-content' }, message.content))
+}
+
 function ChatPanel({ state, store, t }: DockProps): ReactNode {
   const [text, setText] = useState('')
   const [chatTier, setChatTier] = useState('')
   const logRef = useRef<HTMLDivElement>(null)
+  const streaming = state.streaming
   useEffect(() => {
     const element = logRef.current
     if (element !== null) element.scrollTop = element.scrollHeight
-  }, [state.chat.length])
+  }, [state.chat.length, streaming?.content.length, streaming?.reasoning.length])
   const send = (): void => {
     if (text.trim().length === 0) return
     void store.sendChat(text, chatTier).then((ok) => { if (ok) setText('') })
@@ -81,14 +101,32 @@ function ChatPanel({ state, store, t }: DockProps): ReactNode {
   const chatRoute = state.settings === null ? null : previewRoute(state.settings, 'commander', chatTier)
   return h('div', { className: 'v-chat' },
     h('div', { className: 'v-chat-log', ref: logRef, role: 'log', 'aria-label': t('dock.chat') },
-      state.chat.length === 0
+      state.chat.length === 0 && streaming === null
         ? h(Empty, { text: t('chat.empty') })
         : state.chat.map((message) => h('div', {
           key: message.id,
           className: 'v-msg',
           'data-role': message.role,
           'data-notice': message.notice,
-        }, message.content))),
+        }, h(MessageBody, { message }))),
+      streaming !== null
+        ? h('div', {
+          key: `stream:${streaming.runId}`,
+          className: 'v-msg v-msg-streaming',
+          'data-role': 'commander',
+          'data-streaming': 'true',
+          'aria-live': 'polite',
+        },
+        h('div', { className: 'v-msg-streaming-head' }, streaming.status === 'done' ? '总指挥已输出，等待写入对话…' : '总指挥正在回复…'),
+        streaming.reasoning.length > 0
+          ? h(ReasoningBlock, { reasoning: streaming.reasoning, live: true })
+          : null,
+        streaming.content.length > 0
+          ? h('div', { className: 'v-msg-content' }, streaming.content, streaming.status === 'streaming' ? h('span', { className: 'v-stream-caret', 'aria-hidden': 'true' }) : null)
+          : streaming.status === 'streaming'
+            ? h('div', { className: 'v-msg-streaming-wait' }, streaming.reasoning.length > 0 ? '正在生成回复…' : '正在思考…')
+            : null)
+        : null),
     h('div', { className: 'v-composer' },
       h('div', { className: 'v-chat-tier' },
         h('span', { className: 'v-label' }, '模型档位'),
@@ -292,7 +330,30 @@ function TaskCard({ state, store, t, task }: DockProps & { task: Task }): ReactN
         ? h(Button, { label: t('tasks.qaAccept'), variant: 'primary', onClick: () => { void store.qaAccept(task.id, 'UI 验收') }, state: { ...selectQaAccept(task, state, t), visible: state.capabilities.includes('task.qaAccept') } })
         : null,
       task.status === 'review'
-        ? h(Button, { label: t('tasks.qaReject'), variant: 'danger', onClick: () => { void store.qaReject(task.id, 'UI 驳回：证据不足') }, state: { ...selectQaReject(task, state, t), visible: state.capabilities.includes('task.qaReject') } })
+        ? h(Button, {
+          label: t('tasks.qaReject'), variant: 'danger',
+          onClick: () => {
+            const reason = window.prompt('请指出具体哪块有错误/疏漏（必填）：', '')
+            if (reason === null || reason.trim().length === 0) return
+            const raw = window.prompt('请列出至少一条成功条件/必须补充的证据（每行一条）：', '')
+            if (raw === null) return
+            const required = raw.split(/\r?\n/).map((item) => item.trim()).filter((item) => item.length > 0)
+            if (required.length === 0) return
+            void store.qaReject(task.id, reason.trim(), required)
+          },
+          state: { ...selectQaReject(task, state, t), visible: state.capabilities.includes('task.qaReject') },
+        })
+        : null,
+      task.status === 'review' && task.lastSubmissionOutcome === 'unobtainable'
+        ? h(Button, {
+          label: '无法完成通过', variant: 'ghost',
+          onClick: () => {
+            const note = window.prompt('请写明依据：专员提交的哪些证据证明目标不可达/实在无法完成？', '')
+            if (note === null || note.trim().length === 0) return
+            void store.qaAccept(task.id, note.trim(), 'unobtainable')
+          },
+          state: { ...selectQaAccept(task, state, t), visible: state.capabilities.includes('task.qaAccept') },
+        })
         : null,
       (task.status === 'proposed' || task.status === 'ready') && !state.capabilities.includes('task.assign')
         ? h(Button, {

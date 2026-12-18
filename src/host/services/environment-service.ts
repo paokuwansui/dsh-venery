@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { platform, arch, release, networkInterfaces } from 'node:os'
 import { promisify } from 'node:util'
-import type { Actor, Memory } from '../../shared/entities.js'
+import type { Actor, Memory, Task } from '../../shared/entities.js'
 import type { DshSkillSummary, DshSkills } from '../contracts/dsh.js'
 import { redactSecrets } from '../integration/redact.js'
 import { scanSkills } from '../skills/skill-catalog.js'
@@ -16,7 +16,12 @@ import type {
 import type { ServiceEnv } from './types.js'
 import { obj, oneOf, str, stringArray } from '../validation/v.js'
 import { PLUGIN_VERSION } from '../constants.js'
-import { conflict } from '../contracts/errors.js'
+import { conflict, forbidden } from '../contracts/errors.js'
+import { isEnvironmentBootstrapTask, requireMission } from '../domain/queries.js'
+import { makeTask } from './task-factory.js'
+import {
+  ENVIRONMENT_TASK_ACCEPTANCE, ENVIRONMENT_TASK_GOAL, ENVIRONMENT_TASK_PROMPT, ENVIRONMENT_TASK_TITLE,
+} from '../domain/environment-task.js'
 
 const runFile = promisify(execFile)
 
@@ -353,6 +358,52 @@ export class EnvironmentService {
   }
 
   register(): void {
+    this.env.bus.register({
+      op: 'environment.taskStart', capability: 'environment.write', write: true, schema: obj({}),
+      execute: async (ctx) => {
+        if (ctx.actor.kind !== 'commander') throw forbidden('只有总指挥可以在人类确认后启动环境初始化任务')
+        const state = this.env.store.state
+        const mission = requireMission(state)
+        if (mission.status !== 'bootstrapping') throw conflict('当前 Mission 已不在环境初始化阶段')
+        const existing = [...state.tasks.values()]
+          .find((task) => isEnvironmentBootstrapTask(state, task) && task.status !== 'canceled' && task.status !== 'failed')
+        if (existing !== undefined) throw conflict('环境初始化任务已存在', { taskId: existing.id })
+        const task: Task = makeTask({
+          id: this.env.ids.task(),
+          missionId: mission.id,
+          planId: null,
+          title: ENVIRONMENT_TASK_TITLE,
+          goal: ENVIRONMENT_TASK_GOAL,
+          acceptance: ENVIRONMENT_TASK_ACCEPTANCE,
+          role: 'recon',
+          dependsOn: [],
+          assetIds: [],
+          status: 'approved',
+          explorationEdgeId: null,
+          agent: { name: '环境专员', prompt: ENVIRONMENT_TASK_PROMPT, skills: ['venery-core-environment'], mcp: [], tier: '', systemRole: 'environment' },
+          priority: 100,
+          budget: {
+            maxSteps: this.env.settings.get().agents.maxStepsPerSpecialist,
+            maxMinutes: this.env.settings.get().agents.maxMinutesPerSpecialist,
+            maxCommands: this.env.settings.get().agents.maxCommandsPerSpecialist,
+            maxTokens: this.env.settings.get().agents.maxTokensPerSpecialist,
+          },
+          createdBy: 'environment',
+          reworkOf: null,
+          reworkDepth: 0,
+          automationDepth: 0,
+          ruleId: null,
+          now: ctx.now,
+        })
+        return {
+          data: { taskId: task.id, title: task.title, status: 'ready' as const },
+          events: [
+            { type: 'task.created', payload: { task }, actor: ctx.actor },
+            { type: 'task.ready', payload: { taskId: task.id }, actor: ctx.actor },
+          ],
+        }
+      },
+    })
     this.env.bus.register({
       op: 'environment.probe', capability: 'environment.write', write: true, schema: obj({}),
       execute: async (ctx) => {

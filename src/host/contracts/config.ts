@@ -188,6 +188,9 @@ export interface AppearanceSettings {
   accent: string
   accent2: string
   scanlines: boolean
+  radarScanline: boolean
+  verticalScanline: boolean
+  edgeFlowDots: boolean
   grid: boolean
   minimap: boolean
   labels: boolean
@@ -279,7 +282,7 @@ export interface VenerySettings {
 export function defaultSettings(): VenerySettings {
   return {
     schemaVersion: 2,
-    defaultsVersion: 8,
+    defaultsVersion: 11,
     revision: 0,
     updatedAt: 0,
     modelTiers: {
@@ -313,7 +316,7 @@ export function defaultSettings(): VenerySettings {
     memory: { maxEntries: 20, maxChars: 4000 },
     report: { titlePrefix: '红队评估报告', footer: '', language: 'zh', includeEvidence: true },
     appearance: {
-      accent: '#22d3ee', accent2: '#e879f9', scanlines: true, grid: true,
+      accent: '#22d3ee', accent2: '#e879f9', scanlines: true, radarScanline: true, verticalScanline: true, edgeFlowDots: true, grid: true,
       minimap: true, labels: true, density: 'normal', traceLimit: 500, followTheme: false, graphAnimation: 'full',
     },
     agentDefaults: {},

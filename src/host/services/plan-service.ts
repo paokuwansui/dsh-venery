@@ -268,12 +268,17 @@ export class PlanService {
     })
     const edges = [...exploration.edges, ...newEdges]
     const activeIds = new Set(edges.filter((edge) => edge.status === 'active').map((edge) => edge.id))
+    const reopened = exploration.termination === 'frontier_empty' && newEdges.some((edge) => edge.status === 'active')
     return {
       exploration: {
         ...exploration,
         nodes: [...exploration.nodes, ...newNodes],
         edges,
         frontier: rebuildFrontier(edges, activeIds, this.env.settings.get().exploration.frontierLimit, this.env.settings.get().exploration.riskCeiling),
+        ...(reopened ? {
+          termination: null,
+          goal: { ...exploration.goal, status: exploration.goal.status === 'blocked' ? 'open' : exploration.goal.status },
+        } : {}),
         updatedAt: now,
       },
       edgeByTask,

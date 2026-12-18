@@ -30,6 +30,17 @@ const FireSchema = obj({
   agentSpec: AgentSpecSchema.optional(),
 })
 
+const SeatSchema = obj({
+  ruleId: str({ min: 1, max: 120 }),
+  dedupeKey: str({ min: 1, max: 200 }),
+  cooldownKey: str({ max: 200 }).default(''),
+  depth: int({ min: 0, max: 10 }),
+  role: oneOf(['commander', 'staff'] as const),
+  title: str({ min: 1, max: 160 }),
+  instruction: str({ min: 1, max: 8000 }),
+  sourceEventId: str({ min: 1, max: 120 }),
+})
+
 const SEVERITY_RANK: Record<string, number> = { info: 1, low: 2, medium: 3, high: 4, critical: 5 }
 
 export class AutomationService {
@@ -77,24 +88,15 @@ export class AutomationService {
       const cooldownKey = `cd:${hashId(`${rule.id}|${rule.id}|interval.tick`)}`
       const previous = this.env.store.state.automationFired.get(cooldownKey)
       if (previous !== undefined && now - previous < rule.cooldownMs) continue
-      const requiresApproval = rule.requiresApproval || rule.riskLevel >= 2
-      const agentSpec = rule.agentSpec ?? (((rule.modelTier ?? '').length > 0 || rule.skills.length > 0 || rule.mcp.length > 0)
-        ? { name: '', prompt: '', skills: rule.skills, mcp: rule.mcp, tier: rule.modelTier ?? '' }
-        : undefined)
-      const system: Actor = { kind: 'system', id: 'system', name: '自动化', projectId: this.env.store.projectId, missionId: this.env.store.missionId }
-      await this.env.bus.dispatch('automation.fire', {
-        actor: system, projectId: this.env.store.projectId, missionId: this.env.store.missionId,
-        payload: {
-          ruleId: rule.id, dedupeKey, cooldownKey, depth: 1,
-          status: requiresApproval ? 'proposed' : 'approved',
-          title: render(rule.taskTemplate.titleTemplate, entity),
-          goal: render(rule.taskTemplate.goalTemplate, entity),
-          acceptance: render(rule.taskTemplate.acceptanceTemplate, entity),
-          role: rule.role, sourceEventId: `interval:${rule.id}:${Math.floor(now / intervalMs)}`,
-          ...(agentSpec === undefined ? {} : { agentSpec }),
-        },
-        idempotencyKey: `sys:automation:${dedupeKey}`,
-      }).catch((error: unknown) => { this.env.log('warn', 'automation interval fire failed', { error: String(error), ruleId: rule.id }) })
+      await this.fireRule(rule, entity, {
+        dedupeKey,
+        cooldownKey,
+        depth: 1,
+        sourceEventId: `interval:${rule.id}:${Math.floor(now / intervalMs)}`,
+        title: render(rule.taskTemplate.titleTemplate, entity),
+        goal: render(rule.taskTemplate.goalTemplate, entity),
+        acceptance: render(rule.taskTemplate.acceptanceTemplate, entity),
+      })
     }
   }
 
@@ -121,8 +123,8 @@ export class AutomationService {
           id: ctx.payload.rule.id.length > 0 ? ctx.payload.rule.id : `rule_${hashId(ctx.payload.rule.eventType + ctx.payload.rule.taskTemplate.titleTemplate)}`,
           ...(agentSpec === undefined ? {} : { agentSpec }),
         }
-        if (rule.role === 'commander' || rule.role === 'staff' || rule.role === 'qa') {
-          throw validation('自动化不能创建核心席位 Task')
+        if (rule.role === 'qa') {
+          throw validation('自动化核心席位仅支持总指挥或参谋')
         }
         if (rule.riskLevel >= 2) rule.requiresApproval = true
         await this.env.settings.update((current) => {
@@ -180,6 +182,40 @@ export class AutomationService {
     })
 
     this.env.bus.register({
+      op: 'automation.seat',
+      capability: 'agent.write',
+      write: true,
+      schema: SeatSchema,
+      execute: async (ctx) => {
+        if (ctx.actor.kind !== 'system') throw forbidden('automation.seat 仅限系统内部调用')
+        const payload = ctx.payload
+        return {
+          data: { ruleId: payload.ruleId, role: payload.role, title: payload.title, queued: true },
+          events: [{
+            type: 'automation.seat_triggered',
+            payload: {
+              ruleId: payload.ruleId,
+              eventId: payload.sourceEventId as import('../../shared/entities.js').EventId,
+              role: payload.role,
+              depth: payload.depth,
+              dedupeKey: payload.dedupeKey,
+              cooldownKey: payload.cooldownKey,
+              firedAt: ctx.now,
+            },
+            actor: ctx.actor,
+          }],
+          after: async () => {
+            this.env.hooks.requestCoreAutomation?.(payload.role, payload.instruction, {
+              ruleId: payload.ruleId,
+              title: payload.title,
+              dedupeKey: payload.dedupeKey,
+            })
+          },
+        }
+      },
+    })
+
+    this.env.bus.register({
       op: 'automation.fire',
       capability: 'task.create',
       write: true,
@@ -226,39 +262,84 @@ export class AutomationService {
         await this.postBlocker(rule, event, depth)
         continue
       }
-      const requiresApproval = rule.requiresApproval || rule.riskLevel >= 2
-      const agentSpec = rule.agentSpec ?? (((rule.modelTier ?? '').length > 0 || rule.skills.length > 0 || rule.mcp.length > 0)
-        ? { name: '', prompt: '', skills: rule.skills, mcp: rule.mcp, tier: rule.modelTier ?? '' }
-        : undefined)
-      const system: Actor = {
-        kind: 'system',
-        id: 'system',
-        name: '自动化',
-        projectId: this.env.store.projectId,
-        missionId: this.env.store.missionId,
-      }
-      await this.env.bus.dispatch('automation.fire', {
+      await this.fireRule(rule, entity, {
+        dedupeKey,
+        cooldownKey,
+        depth,
+        sourceEventId: event.eventId,
+        title: render(rule.taskTemplate.titleTemplate, entity),
+        goal: render(rule.taskTemplate.goalTemplate, entity),
+        acceptance: render(rule.taskTemplate.acceptanceTemplate, entity),
+      })
+    }
+  }
+
+  private async fireRule(
+    rule: AutomationRule,
+    _entity: EntityView,
+    input: {
+      dedupeKey: string
+      cooldownKey: string
+      depth: number
+      sourceEventId: string
+      title: string
+      goal: string
+      acceptance: string
+    },
+  ): Promise<void> {
+    const system: Actor = {
+      kind: 'system',
+      id: 'system',
+      name: '自动化',
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+    }
+    if (rule.role === 'commander' || rule.role === 'staff') {
+      await this.env.bus.dispatch('automation.seat', {
         actor: system,
         projectId: this.env.store.projectId,
         missionId: this.env.store.missionId,
         payload: {
           ruleId: rule.id,
-          dedupeKey,
-          cooldownKey,
-          depth,
-          status: requiresApproval ? 'proposed' : 'approved',
-          title: render(rule.taskTemplate.titleTemplate, entity),
-          goal: render(rule.taskTemplate.goalTemplate, entity),
-          acceptance: render(rule.taskTemplate.acceptanceTemplate, entity),
+          dedupeKey: input.dedupeKey,
+          cooldownKey: input.cooldownKey,
+          depth: input.depth,
           role: rule.role,
-          sourceEventId: event.eventId,
-          ...(agentSpec === undefined ? {} : { agentSpec }),
+          title: input.title,
+          instruction: input.goal,
+          sourceEventId: input.sourceEventId,
         },
-        idempotencyKey: `sys:automation:${dedupeKey}`,
+        idempotencyKey: `sys:automation:seat:${input.dedupeKey}`,
       }).catch((error: unknown) => {
-        this.env.log('warn', 'automation fire failed', { error: String(error), ruleId: rule.id })
+        this.env.log('warn', 'automation core seat wake failed', { error: String(error), ruleId: rule.id, role: rule.role })
       })
+      return
     }
+    const requiresApproval = rule.requiresApproval || rule.riskLevel >= 2
+    const agentSpec = rule.agentSpec ?? (((rule.modelTier ?? '').length > 0 || rule.skills.length > 0 || rule.mcp.length > 0)
+      ? { name: '', prompt: '', skills: rule.skills, mcp: rule.mcp, tier: rule.modelTier ?? '' }
+      : undefined)
+    await this.env.bus.dispatch('automation.fire', {
+      actor: system,
+      projectId: this.env.store.projectId,
+      missionId: this.env.store.missionId,
+      payload: {
+        ruleId: rule.id,
+        dedupeKey: input.dedupeKey,
+        cooldownKey: input.cooldownKey,
+        depth: input.depth,
+        status: requiresApproval ? 'proposed' : 'approved',
+        title: input.title,
+        goal: input.goal,
+        acceptance: input.acceptance,
+        role: rule.role,
+        sourceEventId: input.sourceEventId,
+        ...(agentSpec === undefined ? {} : { agentSpec }),
+      },
+      idempotencyKey: `sys:automation:${input.dedupeKey}`,
+    }).catch((error: unknown) => {
+      this.env.log('warn', 'automation fire failed', { error: String(error), ruleId: rule.id })
+    })
   }
 
   private matches(rule: AutomationRule, event: AnyEvent, entity: EntityView): boolean {

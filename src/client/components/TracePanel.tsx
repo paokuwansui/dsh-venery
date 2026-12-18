@@ -8,7 +8,7 @@ import { Empty } from './ui.js'
 import { resolveEntity } from '../display.js'
 import { TRACE_KIND_LABEL } from '../labels.js'
 import { ROLE_COLORS } from '../theme.js'
-import { activeTraceLanes, laneDisplayName, traceActorLabel, traceLaneKey } from '../specialist-display.js'
+import { activeTraceLanes, laneDisplayName, offboardedLaneKeys, specialistActionDetail, traceActorLabel, traceLaneKey } from '../specialist-display.js'
 
 type KindFilter = 'all' | 'decision' | 'execution' | 'discovery' | 'qa' | 'exception'
 const KINDS: KindFilter[] = ['all', 'decision', 'execution', 'discovery', 'qa', 'exception']
@@ -64,8 +64,10 @@ export function TracePanel({ state, store, t }: TracePanelProps): ReactNode {
   const terminalTaskIds = useMemo(() => new Set([...state.tasks.values()]
     .filter((task) => task.status === 'passed' || task.status === 'failed' || task.status === 'canceled')
     .map((task) => task.id)), [state.tasks])
-  const layout = useMemo(() => buildLayout(visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds), [visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds])
-  const laneLabels = useMemo(() => buildLaneLabels(visible, laneKey), [visible, laneKey])
+  const layout = useMemo(() => buildLayout(visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds, state), [visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds, state])
+  const laneLabels = useMemo(() => buildLaneLabels(visible, laneKey, state, activeLanes), [visible, laneKey, state, activeLanes])
+  const leftLaneKeys = useMemo(() => offboardedLaneKeys(state), [state.agents])
+  const visibleLaneLabels = laneLabels.filter((lane) => !leftLaneKeys.has(lane.key))
   const actors = [...new Set(state.traces.map((trace) => trace.actor.name))].sort()
   const totalHeight = layout.totalHeight
   const graphWidth = layout.graphWidth
@@ -124,13 +126,13 @@ export function TracePanel({ state, store, t }: TracePanelProps): ReactNode {
         }),
         '隐藏角色')),
     lanesCollapsed ? null : h('div', { className: 'v-lane-legend', 'aria-label': 'lanes' },
-      laneLabels.map((lane) => h('button', {
+      visibleLaneLabels.map((lane) => h('button', {
         key: lane.key,
         type: 'button',
         className: 'v-lane-chip',
         'data-off': hiddenLanes[lane.key] === true ? 'true' : 'false',
         'data-live': activeLanes.has(lane.key) ? 'true' : 'false',
-        title: `${lane.count} 条轨迹${activeLanes.has(lane.key) ? ' · 运行中' : ''} · 点击隐藏/显示泳道`,
+        title: `${lane.count} 条轨迹${activeLanes.has(lane.key) ? ' · 运行中' : ''} · ${lane.detail} · 点击隐藏/显示泳道`,
         onClick: () => setHiddenLanes({ ...hiddenLanes, [lane.key]: hiddenLanes[lane.key] !== true }),
       },
       h('i', { style: { background: lane.color } }),
@@ -282,13 +284,14 @@ function traceContext(trace: TraceView, state: UiState): string {
 }
 
 function laneColor(key: string, index: number): string {
+  if (key.startsWith('specialist:agent:')) return LANE_PALETTE[index % LANE_PALETTE.length] ?? '#94a3b8'
   const specialistRole = /^specialist:role:(.+)$/.exec(key)?.[1]
   if (specialistRole !== undefined) return ROLE_COLORS[specialistRole] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? '#94a3b8'
   const kind = key.split(':')[0] ?? ''
   return ACTOR_COLOR[kind] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? '#94a3b8'
 }
 
-function buildLaneLabels(traces: TraceView[], laneKey: (trace: TraceView) => string): Array<{ key: string; name: string; color: string; count: number }> {
+function buildLaneLabels(traces: TraceView[], laneKey: (trace: TraceView) => string, state: UiState, activeLanes: ReadonlySet<string>): Array<{ key: string; name: string; detail: string; color: string; count: number }> {
   const order: string[] = []
   const counts = new Map<string, number>()
   for (const trace of traces) {
@@ -296,21 +299,34 @@ function buildLaneLabels(traces: TraceView[], laneKey: (trace: TraceView) => str
     if (!counts.has(key)) order.push(key)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
+  // A running agent must get a lane chip even before its first trace arrives,
+  // otherwise two same-role agents can still collapse into one visible light.
+  for (const key of activeLanes) {
+    if (!counts.has(key)) {
+      order.push(key)
+      counts.set(key, 0)
+    }
+  }
   const rank = (key: string): number => {
     const kind = key.split(':')[0] ?? ''
     const index = ACTOR_ORDER.indexOf(kind)
     return index === -1 ? 99 : index
   }
   order.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  return order.map((key, index) => ({
-    key,
-    name: laneDisplayName(key),
-    color: laneColor(key, index),
-    count: counts.get(key) ?? 0,
-  }))
+  return order.map((key, index) => {
+    const agentId = key.startsWith('specialist:agent:') ? key.slice('specialist:agent:'.length) : null
+    const agent = agentId === null ? undefined : state.agents.get(agentId)
+    return {
+      key,
+      name: laneDisplayName(key, state),
+      detail: agent === undefined ? laneDisplayName(key, state) : specialistActionDetail(state, agent),
+      color: laneColor(key, index),
+      count: counts.get(key) ?? 0,
+    }
+  })
 }
 
-function buildLayout(traces: TraceView[], expanded: Record<string, boolean>, hidden: Record<string, boolean>, activeLanes: ReadonlySet<string>, laneKey: (trace: TraceView) => string, terminalTaskIds: ReadonlySet<string>): {
+function buildLayout(traces: TraceView[], expanded: Record<string, boolean>, hidden: Record<string, boolean>, activeLanes: ReadonlySet<string>, laneKey: (trace: TraceView) => string, terminalTaskIds: ReadonlySet<string>, state: UiState): {
   rows: RowLayout[]
   links: Array<{ kind: 'lane' | 'cross'; x1: number; y1: number; x2: number; y2: number; color: string }>
   bursts: Array<{ top: number; height: number; actors: number }>
@@ -318,7 +334,7 @@ function buildLayout(traces: TraceView[], expanded: Record<string, boolean>, hid
   graphWidth: number
   totalHeight: number
 } {
-  const laneLabels = buildLaneLabels(traces, laneKey)
+  const laneLabels = buildLaneLabels(traces, laneKey, state, activeLanes)
   const laneKeys = laneLabels.map((lane) => lane.key)
   const laneIndex = new Map(laneKeys.map((key, index) => [key, index]))
   const laneColor = new Map(laneLabels.map((lane) => [lane.key, lane.color]))

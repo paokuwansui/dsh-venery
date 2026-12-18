@@ -181,6 +181,34 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 .v-banner[data-kind="error"] { color: var(--v-danger); border-bottom-color: rgba(251, 113, 133, 0.35);
   background: linear-gradient(90deg, rgba(251, 113, 133, 0.18), rgba(251, 113, 133, 0.02)); }
 
+.v-top-wrap { position: relative; flex: none; }
+.v-recovery-bubble {
+  position: absolute; z-index: 80; left: 12px; top: calc(var(--v-topbar) + 7px);
+  display: flex; align-items: flex-start; gap: 7px;
+  max-width: 236px; padding: 6px 10px 6px 9px;
+  border: 1px solid rgba(251, 191, 36, 0.28); border-left: 2px solid var(--v-warn);
+  border-radius: 2px 9px 9px 9px;
+  background: linear-gradient(180deg, rgba(24, 19, 8, 0.97), rgba(7, 13, 20, 0.97));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(251, 191, 36, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  color: #ffe6ad; font-size: 10.5px; line-height: 1.4; pointer-events: none;
+  transform-origin: left top; animation: v-recovery-pop 180ms ease-out both;
+}
+.v-recovery-bubble::after {
+  content: ""; position: absolute; left: 16px; top: -5px; width: 8px; height: 8px;
+  background: rgb(24, 19, 8); border-left: 1px solid rgba(251, 191, 36, 0.28);
+  border-top: 1px solid rgba(251, 191, 36, 0.28); transform: rotate(45deg);
+}
+.v-recovery-bubble-dot {
+  width: 5px; height: 5px; border-radius: 50%; flex: none; margin-top: 4px;
+  background: var(--v-warn); box-shadow: 0 0 7px rgba(251, 191, 36, 0.65);
+  animation: v-live-dot 1.4s ease-in-out infinite;
+}
+.v-recovery-bubble-text { min-width: 0; overflow-wrap: anywhere; }
+@keyframes v-recovery-pop {
+  from { opacity: 0; transform: translateY(-7px) scaleY(0.78); }
+  to { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+
 .v-top { display: flex; align-items: center; gap: 8px; padding: 0 14px; flex-wrap: nowrap; height: var(--v-topbar);
   border-bottom: 1px solid var(--v-line);
   background: linear-gradient(180deg, rgba(8, 20, 32, 0.95), rgba(6, 15, 25, 0.7));
@@ -444,6 +472,18 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
   background: rgba(12, 30, 46, 0.75); }
 .v-msg[data-notice="error"] { border-color: rgba(251, 113, 133, 0.55); color: #ffd9df; }
 .v-msg[data-notice="stopped"] { color: var(--v-warn); }
+.v-msg-streaming { border-color: rgba(34, 211, 238, 0.42); box-shadow: 0 0 18px rgba(34, 211, 238, 0.08); }
+.v-msg-streaming-head { margin-bottom: 4px; color: #67e8f9; opacity: 0.78; font-size: 10px; letter-spacing: 0.04em; }
+.v-msg-streaming-wait { color: var(--v-muted); font-size: 11px; }
+.v-msg-body { min-width: 0; }
+.v-msg-reasoning { margin: 0 0 7px; padding: 7px 9px; border-left: 2px solid rgba(103, 232, 249, 0.35);
+  border-radius: 3px; background: rgba(6, 20, 32, 0.52); color: #9fc4dd; font-size: 10.5px; }
+.v-msg-reasoning summary { cursor: pointer; color: #67e8f9; opacity: 0.85; font-size: 10.5px; margin-bottom: 4px; }
+.v-msg-reasoning-title { color: #67e8f9; opacity: 0.85; font-size: 10.5px; margin-bottom: 4px; }
+.v-msg-reasoning-body { white-space: pre-wrap; word-break: break-word; line-height: 1.55; max-height: 260px; overflow: auto; }
+.v-stream-caret { display: inline-block; width: 6px; height: 12px; margin-left: 2px; vertical-align: -2px;
+  background: #67e8f9; animation: v-stream-caret 1s steps(2, end) infinite; }
+@keyframes v-stream-caret { 50% { opacity: 0; } }
 .v-composer { border-top: 1px solid var(--v-line); padding: 8px 11px; display: flex; gap: 8px; align-items: flex-end;
   background: rgba(5, 14, 23, 0.6); }
 .v-composer textarea { flex: 1; min-height: 44px; max-height: 118px; }
@@ -756,10 +796,10 @@ var __VENERY_CLIENT_FACTORY__ = (() => {
 
 
 /* \u2500\u2500 configurable appearance & settings controls \u2500\u2500 */
-.venery-root[data-scanlines="false"]::after,
-.venery-root[data-scanlines="false"] .v-graph-body::before,
-.venery-root[data-scanlines="false"] .v-graph-body::after,
-.venery-root[data-scanlines="false"] .v-graph-sweep { display: none; }
+.venery-root[data-radar-scanline="false"] .v-graph-sweep { display: none; }
+.venery-root[data-vertical-scanline="false"]::after,
+.venery-root[data-vertical-scanline="false"] .v-graph-body::before,
+.venery-root[data-vertical-scanline="false"] .v-graph-body::after { display: none; }
 .venery-root[data-grid="false"]::before { display: none; }
 .venery-root[data-density="compact"] { font-size: 11.5px; }
 .venery-root[data-density="compact"] .v-panel-head { padding: 6px 9px 5px; }
@@ -1251,7 +1291,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
 .v-wechat-link { color: var(--v-accent); font-size: 11px; text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
-  .v-trace-pulse, .v-lane-chip[data-live="true"] i { animation: none; }
+  .v-trace-pulse, .v-lane-chip[data-live="true"] i, .v-recovery-bubble, .v-recovery-bubble-dot { animation: none; }
   .venery-root::after, .v-dot[data-live="true"], .v-progress > i { animation: none; }
   .venery-root * { transition: none; }
 }
@@ -1744,6 +1784,45 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     };
   }
 
+  // src/shared/streaming.ts
+  function applyAssistantStream(current, event) {
+    if (event.role !== "commander") return current;
+    if (event.type === "start") {
+      const baseContent = event.baseContent ?? "";
+      const baseReasoning = event.baseReasoning ?? "";
+      return {
+        runId: event.runId,
+        content: baseContent,
+        reasoning: baseReasoning,
+        baseContent,
+        baseReasoning,
+        status: "streaming"
+      };
+    }
+    if (event.type === "end" && (current === null || current.runId !== event.runId)) return current;
+    const active = current !== null && current.runId === event.runId ? current : {
+      runId: event.runId,
+      content: "",
+      reasoning: "",
+      baseContent: "",
+      baseReasoning: "",
+      status: "streaming"
+    };
+    if (event.type === "text") {
+      return { ...active, content: active.content + (event.delta ?? ""), status: "streaming" };
+    }
+    if (event.type === "reasoning") {
+      return { ...active, reasoning: active.reasoning + (event.delta ?? ""), status: "streaming" };
+    }
+    if (event.type === "end") {
+      if (event.outcome === "abandoned") {
+        return { ...active, content: active.baseContent, reasoning: active.baseReasoning, status: "done" };
+      }
+      return { ...active, status: "done" };
+    }
+    return current;
+  }
+
   // src/shared/protocol.ts
   var ROUTES = {
     bootstrap: "/recon/bootstrap",
@@ -1893,6 +1972,14 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
         } catch {
         }
       });
+      source.addEventListener("assistant-stream", (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          this.armWatchdog();
+          this.handlers.onAssistantStream(data);
+        } catch {
+        }
+      });
       source.addEventListener("heartbeat", () => {
         this.armWatchdog();
       });
@@ -2014,6 +2101,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       dockTab: "chat",
       dockCollapsed: false,
       chat: [],
+      streaming: null,
       needsSnapshot: false
     };
   }
@@ -2032,7 +2120,9 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     constructor() {
       this.sse = new SseClient({
         onProjection: (message) => this.applyProjection(message),
+        onAssistantStream: (event) => this.handleAssistantStream(event),
         onReset: () => {
+          this.set({ streaming: null });
           void this.reloadSnapshot();
         },
         onState: (state) => {
@@ -2113,7 +2203,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       const previousId = this.state.projectId;
       const previousConnection = this.state.connection;
       this.sse.close();
-      this.set({ connection: "loading" });
+      this.set({ connection: "loading", streaming: null });
       try {
         const snapshot = await this.api.selectProject(projectId);
         if (generation !== this.selectionGeneration) return;
@@ -2213,6 +2303,10 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       this.listeners.clear();
     }
     /* ---------------------------------------------------------------- projections */
+    handleAssistantStream(event) {
+      const next = applyAssistantStream(this.state.streaming, event);
+      if (next !== this.state.streaming) this.set({ streaming: next });
+    }
     applyProjection(message) {
       if (this.disposed) return;
       if (message.seq <= this.state.seq) return;
@@ -2349,12 +2443,12 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       const result = await this.run("task.assign", { taskId, agentId: agentId ?? "" });
       if (result !== null) this.toast("success", "Task \u5DF2\u6D3E\u53D1");
     }
-    async qaAccept(taskId, note) {
-      const result = await this.run("task.qaAccept", { taskId, note });
-      if (result !== null) this.toast("success", "\u5DF2\u901A\u8FC7\u9A8C\u6536");
+    async qaAccept(taskId, note, outcome = "completed") {
+      const result = await this.run("task.qaAccept", { taskId, note, outcome });
+      if (result !== null) this.toast("success", outcome === "unobtainable" ? "\u5DF2\u6309\u65E0\u6CD5\u5B8C\u6210\u901A\u8FC7\uFF0C\u4E0B\u6E38\u5DF2\u89E3\u9501" : "\u5DF2\u901A\u8FC7\u9A8C\u6536");
     }
-    async qaReject(taskId, reason2) {
-      const result = await this.run("task.qaReject", { taskId, reason: reason2 });
+    async qaReject(taskId, reason2, requiredEvidence) {
+      const result = await this.run("task.qaReject", { taskId, reason: reason2, requiredEvidence });
       if (result !== null) this.toast("info", "\u5DF2\u9A73\u56DE\u5E76\u751F\u6210\u8FD4\u5DE5");
     }
     async reopenTask(taskId, reason2) {
@@ -2525,6 +2619,27 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     async recommendCapability(input) {
       return this.run("ai.capability.recommend", input);
     }
+    async discoverModels(input) {
+      return this.run("model.discover", input);
+    }
+    async testModel(input) {
+      return this.run("model.test", input);
+    }
+    async listSecrets() {
+      return this.run("secret.list", {});
+    }
+    async saveSecret(input) {
+      const result = await this.run("secret.set", input);
+      if (result === null) return false;
+      this.toast("success", `\u5BC6\u94A5\u5DF2\u4FDD\u5B58\uFF1A${result.name}`);
+      return true;
+    }
+    async removeSecret(name) {
+      const result = await this.run("secret.remove", { name });
+      if (result === null) return false;
+      this.toast("info", `\u5BC6\u94A5\u5DF2\u79FB\u9664\uFF1A${name}`);
+      return true;
+    }
     async saveConfig(patch) {
       const result = await this.run("config.set", {
         ...patch,
@@ -2596,8 +2711,12 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     if (payload.exploration !== void 0) next.exploration = payload.exploration;
     if (payload.chat !== void 0) {
       next.chat = [...state.chat.filter((entry) => entry.id !== payload.chat?.id), payload.chat];
+      if (state.streaming !== null && payload.chat?.runId === state.streaming.runId) next.streaming = null;
     }
-    if (payload.cleared !== void 0) next.chat = [];
+    if (payload.cleared !== void 0) {
+      next.chat = [];
+      next.streaming = null;
+    }
     const changes = payload.changes;
     if (changes !== void 0) {
       if (changes.tasks !== void 0 || changes.removedTaskIds !== void 0) {
@@ -2868,6 +2987,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       className: "v-input",
       type: props.type ?? "text",
       value: props.value,
+      disabled: props.disabled === true,
       placeholder: props.placeholder ?? "",
       "aria-label": props.ariaLabel ?? props.placeholder ?? "input",
       onChange: (event) => props.onChange(event.target.value),
@@ -3221,6 +3341,15 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     meeting: "\u4F1A\u8BAE",
     note: "\u5907\u6CE8"
   };
+  var TERMINATION_LABEL = {
+    goal_reached: "\u76EE\u6807\u8FBE\u6210",
+    frontier_empty: "\u524D\u6CBF\u4E3A\u7A7A",
+    budget_exhausted: "\u9884\u7B97\u8017\u5C3D",
+    deadline: "\u5230\u8FBE\u622A\u6B62\u65F6\u95F4",
+    authorization_blocked: "\u6388\u6743\u963B\u65AD",
+    risk_blocked: "\u98CE\u9669\u4E0A\u9650",
+    human_stop: "\u4EBA\u7C7B\u505C\u6B62"
+  };
   var AUTOMATION_EVENT_LABEL = {
     "node.created": "\u8D44\u4EA7\u65B0\u589E",
     "node.updated": "\u8D44\u4EA7\u66F4\u65B0",
@@ -3426,6 +3555,41 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     }
     return roleFromFreeText(agent.name);
   }
+  function genericAgentName(agent, role) {
+    const raw = agent.name.trim();
+    if (raw.length === 0) return true;
+    const clean = raw.replace(/^(?:专员|specialist)[·\s_-]*/i, "").trim();
+    if (clean.length === 0) return true;
+    if (role === null) return clean === agent.name && /^(?:专员|specialist)/i.test(raw);
+    const roleTitle = specialistHandLabel(role);
+    const roleLabelText = roleLabel(role);
+    const generic = /* @__PURE__ */ new Set([role, roleTitle, roleLabelText, `${roleLabelText}\u4E13\u5458`]);
+    return generic.has(clean);
+  }
+  function agentTaskLabel(state, agent) {
+    const task = latestOwnedTask(state, agent.id);
+    return task?.title.trim() ?? "";
+  }
+  function compactActionLabel(title) {
+    const normalized = title.replace(/\s+/g, " ").trim();
+    if (normalized.length === 0) return "";
+    const colon = normalized.search(/[：:]/);
+    if (colon > 0 && colon <= 24) return normalized.slice(0, colon).trim();
+    return normalized;
+  }
+  function specialistActionLabel(state, agent) {
+    const taskTitle = agentTaskLabel(state, agent);
+    if (taskTitle.length > 0) return compactActionLabel(taskTitle);
+    const role = specialistRoleOfAgent(state, agent);
+    if (!genericAgentName(agent, role)) return agent.name.replace(/^(?:专员|specialist)[·\s_-]*/i, "").trim();
+    if (role !== null) return specialistHandLabel(role);
+    return agent.name.trim() || "\u4E13\u5458";
+  }
+  function specialistActionDetail(state, agent) {
+    const taskTitle = agentTaskLabel(state, agent);
+    if (taskTitle.length > 0) return taskTitle;
+    return specialistActionLabel(state, agent);
+  }
   function findAgentForTrace(state, trace) {
     if (trace.actor.agentId !== void 0) {
       const byId = state.agents.get(trace.actor.agentId);
@@ -3456,31 +3620,41 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     if (trace.actor.kind !== "specialist") {
       return `${trace.actor.kind}:${trace.actor.name || trace.actor.kind}`;
     }
-    const role = specialistRoleOfTrace(state, trace);
-    if (role !== null) return `specialist:role:${role}`;
+    const agent = findAgentForTrace(state, trace);
+    if (agent !== void 0) return agentLaneKey(agent);
     return `specialist:name:${trace.actor.name || "unknown"}`;
   }
-  function agentLaneKey(state, agent) {
+  function agentLaneKey(agent) {
     if (agent.role !== "specialist") return `${agent.role}:${agent.name}`;
-    const role = specialistRoleOfAgent(state, agent);
-    if (role !== null) return `specialist:role:${role}`;
-    return `specialist:name:${agent.name || "unknown"}`;
+    return `specialist:agent:${agent.id}`;
+  }
+  function offboardedLaneKeys(state) {
+    const keys = /* @__PURE__ */ new Set();
+    for (const agent of state.agents.values()) {
+      if (agent.status === "offboarded") keys.add(agentLaneKey(agent));
+    }
+    return keys;
   }
   function activeTraceLanes(state) {
     const active = /* @__PURE__ */ new Set();
     for (const agent of state.agents.values()) {
       if (agent.status === "running" || agent.currentTaskId !== null) {
-        active.add(agentLaneKey(state, agent));
+        active.add(agentLaneKey(agent));
       }
     }
     for (const task of state.tasks.values()) {
       if (task.status !== "running" || task.owner === null) continue;
       const agent = state.agents.get(task.owner);
-      if (agent !== void 0) active.add(agentLaneKey(state, agent));
+      if (agent !== void 0) active.add(agentLaneKey(agent));
     }
     return active;
   }
-  function laneDisplayName(key) {
+  function laneDisplayName(key, state) {
+    if (key.startsWith("specialist:agent:")) {
+      const agent = state?.agents.get(key.slice("specialist:agent:".length));
+      if (agent !== void 0) return specialistActionLabel(state, agent);
+      return "\u4E13\u5458";
+    }
     if (key.startsWith("specialist:role:")) return specialistHandLabel(key.slice("specialist:role:".length));
     if (key.startsWith("specialist:name:")) return key.slice("specialist:name:".length) || "\u4E13\u5458";
     const separator = key.indexOf(":");
@@ -3494,6 +3668,16 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     }
     return name || kind || "\u672A\u77E5";
   }
+  function traceTaskTitle(state, trace) {
+    for (const taskId of [trace.taskId, ...trace.refs.taskIds ?? []]) {
+      if (typeof taskId !== "string" || taskId.length === 0) continue;
+      const task = state.tasks.get(taskId);
+      if (task !== void 0 && task.title.trim().length > 0) return task.title.trim();
+    }
+    const agent = findAgentForTrace(state, trace);
+    if (agent !== void 0) return agentTaskLabel(state, agent);
+    return "";
+  }
   function traceActorLabel(state, trace) {
     if (trace.actor.kind === "system") return "\u7CFB\u7EDF";
     if (trace.actor.kind !== "specialist") return trace.actor.name || roleLabel(trace.actor.kind);
@@ -3502,6 +3686,8 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     const rawName = (agent?.name ?? trace.actor.name).trim();
     if (role === null) return rawName || "\u4E13\u5458";
     const title = specialistHandLabel(role);
+    const action = compactActionLabel(traceTaskTitle(state, trace));
+    if (action.length > 0 && action !== title) return `${title} \xB7 ${action}`;
     const cleanName = rawName.replace(/^(?:专员|specialist)[·\s_-]*/i, "").trim();
     const genericNames = /* @__PURE__ */ new Set([title, roleLabel(role), `${roleLabel(role)}\u4E13\u5458`, role, ""]);
     if (cleanName.length === 0 || genericNames.has(cleanName)) return title;
@@ -3557,8 +3743,10 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     const traces = useMemo(() => filteredTraces(state), [state]);
     const visible = traces.slice(-traceLimit);
     const terminalTaskIds = useMemo(() => new Set([...state.tasks.values()].filter((task) => task.status === "passed" || task.status === "failed" || task.status === "canceled").map((task) => task.id)), [state.tasks]);
-    const layout = useMemo(() => buildLayout(visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds), [visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds]);
-    const laneLabels = useMemo(() => buildLaneLabels(visible, laneKey), [visible, laneKey]);
+    const layout = useMemo(() => buildLayout(visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds, state), [visible, expanded, hiddenLanes, activeLanes, laneKey, terminalTaskIds, state]);
+    const laneLabels = useMemo(() => buildLaneLabels(visible, laneKey, state, activeLanes), [visible, laneKey, state, activeLanes]);
+    const leftLaneKeys = useMemo(() => offboardedLaneKeys(state), [state.agents]);
+    const visibleLaneLabels = laneLabels.filter((lane) => !leftLaneKeys.has(lane.key));
     const actors = [...new Set(state.traces.map((trace) => trace.actor.name))].sort();
     const totalHeight = layout.totalHeight;
     const graphWidth = layout.graphWidth;
@@ -3635,7 +3823,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       lanesCollapsed ? null : h(
         "div",
         { className: "v-lane-legend", "aria-label": "lanes" },
-        laneLabels.map((lane) => h(
+        visibleLaneLabels.map((lane) => h(
           "button",
           {
             key: lane.key,
@@ -3643,7 +3831,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
             className: "v-lane-chip",
             "data-off": hiddenLanes[lane.key] === true ? "true" : "false",
             "data-live": activeLanes.has(lane.key) ? "true" : "false",
-            title: `${lane.count} \u6761\u8F68\u8FF9${activeLanes.has(lane.key) ? " \xB7 \u8FD0\u884C\u4E2D" : ""} \xB7 \u70B9\u51FB\u9690\u85CF/\u663E\u793A\u6CF3\u9053`,
+            title: `${lane.count} \u6761\u8F68\u8FF9${activeLanes.has(lane.key) ? " \xB7 \u8FD0\u884C\u4E2D" : ""} \xB7 ${lane.detail} \xB7 \u70B9\u51FB\u9690\u85CF/\u663E\u793A\u6CF3\u9053`,
             onClick: () => setHiddenLanes({ ...hiddenLanes, [lane.key]: hiddenLanes[lane.key] !== true })
           },
           h("i", { style: { background: lane.color } }),
@@ -3819,12 +4007,13 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     return parts.length > 0 ? parts.slice(0, 2).join(" \xB7 ") : "\u7CFB\u7EDF\u8BB0\u5F55\uFF0C\u65E0\u989D\u5916\u5173\u8054\u5BF9\u8C61";
   }
   function laneColor(key, index) {
+    if (key.startsWith("specialist:agent:")) return LANE_PALETTE[index % LANE_PALETTE.length] ?? "#94a3b8";
     const specialistRole = /^specialist:role:(.+)$/.exec(key)?.[1];
     if (specialistRole !== void 0) return ROLE_COLORS[specialistRole] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? "#94a3b8";
     const kind = key.split(":")[0] ?? "";
     return ACTOR_COLOR[kind] ?? LANE_PALETTE[index % LANE_PALETTE.length] ?? "#94a3b8";
   }
-  function buildLaneLabels(traces, laneKey) {
+  function buildLaneLabels(traces, laneKey, state, activeLanes) {
     const order = [];
     const counts = /* @__PURE__ */ new Map();
     for (const trace of traces) {
@@ -3832,21 +4021,32 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       if (!counts.has(key)) order.push(key);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
+    for (const key of activeLanes) {
+      if (!counts.has(key)) {
+        order.push(key);
+        counts.set(key, 0);
+      }
+    }
     const rank = (key) => {
       const kind = key.split(":")[0] ?? "";
       const index = ACTOR_ORDER.indexOf(kind);
       return index === -1 ? 99 : index;
     };
     order.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    return order.map((key, index) => ({
-      key,
-      name: laneDisplayName(key),
-      color: laneColor(key, index),
-      count: counts.get(key) ?? 0
-    }));
+    return order.map((key, index) => {
+      const agentId = key.startsWith("specialist:agent:") ? key.slice("specialist:agent:".length) : null;
+      const agent = agentId === null ? void 0 : state.agents.get(agentId);
+      return {
+        key,
+        name: laneDisplayName(key, state),
+        detail: agent === void 0 ? laneDisplayName(key, state) : specialistActionDetail(state, agent),
+        color: laneColor(key, index),
+        count: counts.get(key) ?? 0
+      };
+    });
   }
-  function buildLayout(traces, expanded, hidden, activeLanes, laneKey, terminalTaskIds) {
-    const laneLabels = buildLaneLabels(traces, laneKey);
+  function buildLayout(traces, expanded, hidden, activeLanes, laneKey, terminalTaskIds, state) {
+    const laneLabels = buildLaneLabels(traces, laneKey, state, activeLanes);
     const laneKeys = laneLabels.map((lane) => lane.key);
     const laneIndex = new Map(laneKeys.map((key, index) => [key, index]));
     const laneColor2 = new Map(laneLabels.map((lane) => [lane.key, lane.color]));
@@ -4210,8 +4410,87 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
   var EXPLORATION_ROW_HEIGHT = 150;
   var CANDIDATE_ROW_HEIGHT = 112;
   var COLUMN_ORIGIN = -320;
+  var TASK_ROW_GAP = 160;
   function taskGroupId(nodeId) {
     return nodeId.startsWith("n_task_") ? nodeId.slice("n_task_".length) : nodeId;
+  }
+  function sortNodeIds(ids, nodeById) {
+    return [...ids].sort((a, b) => {
+      const left = nodeById.get(a);
+      const right = nodeById.get(b);
+      return (left?.createdAt ?? 0) - (right?.createdAt ?? 0) || a.localeCompare(b);
+    });
+  }
+  function buildForest(members, memberDepth, edges, nodeById) {
+    const set = new Set(members);
+    const parent = /* @__PURE__ */ new Map();
+    for (const member of members) {
+      const depth = memberDepth.get(member) ?? 0;
+      if (depth <= 0) continue;
+      const incoming = edges.filter((edge) => (edge.kind === "known" || edge.kind === "action") && edge.action !== "produce" && edge.to === member && set.has(edge.from) && (memberDepth.get(edge.from) ?? 0) < depth).sort((a, b) => (memberDepth.get(b.from) ?? 0) - (memberDepth.get(a.from) ?? 0) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
+      const chosen = incoming[0];
+      if (chosen !== void 0) parent.set(member, chosen.from);
+    }
+    const children = /* @__PURE__ */ new Map();
+    for (const member of members) children.set(member, []);
+    for (const [child, owner] of parent) {
+      const list = children.get(owner) ?? [];
+      list.push(child);
+      children.set(owner, list);
+    }
+    for (const [owner, list] of children) children.set(owner, sortNodeIds(list, nodeById));
+    const roots = sortNodeIds(members.filter((member) => !parent.has(member)), nodeById);
+    return { roots, children };
+  }
+  function layoutSiblingItems(items) {
+    const positions = /* @__PURE__ */ new Map();
+    let width = 0;
+    let height = 0;
+    let previous = null;
+    for (const item of items) {
+      let x = 0;
+      let y = 0;
+      if (previous !== null) {
+        if (previous.item.subtree.hasChildren) {
+          x = previous.x + previous.item.subtree.width;
+          y = previous.y;
+        } else {
+          x = previous.x;
+          y = previous.y + previous.item.subtree.height;
+        }
+      }
+      for (const [id, point] of item.subtree.positions) positions.set(id, { x: x + point.x, y: y + point.y });
+      width = Math.max(width, x + item.subtree.width);
+      height = Math.max(height, y + item.subtree.height);
+      previous = { x, y, item };
+    }
+    return { positions, width, height };
+  }
+  function layoutForest(roots, children) {
+    const layoutNode = (id) => {
+      const childIds = children.get(id) ?? [];
+      if (childIds.length === 0) {
+        return { positions: /* @__PURE__ */ new Map([[id, { x: 0, y: 0 }]]), width: 1, height: 1, hasChildren: false };
+      }
+      const childItems = childIds.map((childId) => ({ subtree: layoutNode(childId) }));
+      const siblings = layoutSiblingItems(childItems);
+      const positions = /* @__PURE__ */ new Map([[id, { x: 0, y: 0 }]]);
+      for (const [childId, point] of siblings.positions) positions.set(childId, { x: 1 + point.x, y: point.y });
+      return {
+        positions,
+        width: 1 + siblings.width,
+        height: Math.max(1, siblings.height),
+        hasChildren: true
+      };
+    };
+    const rootItems = roots.map((rootId) => ({ subtree: layoutNode(rootId) }));
+    return layoutSiblingItems(rootItems);
+  }
+  function isCandidateActionEdge(edge, nodeById) {
+    if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") return false;
+    if (edge.action === "produce" || edge.action.startsWith("task:")) return false;
+    if (edge.note === "plan task") return false;
+    return nodeById.get(edge.to)?.kind !== "task";
   }
   function explorationLayout(exploration, existing) {
     const positions = /* @__PURE__ */ new Map();
@@ -4305,48 +4584,60 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
       }
       groupDepths.set(group, memberDepth);
     }
+    const candidateTotals = /* @__PURE__ */ new Map();
+    for (const edge of exploration.edges) {
+      if (!isCandidateActionEdge(edge, nodeById)) continue;
+      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+    }
     const groups = taskNodes.map((task) => {
       const taskId = taskGroupId(task.id);
       const members = groupMembers.get(taskId) ?? [];
       const memberDepth = groupDepths.get(taskId) ?? /* @__PURE__ */ new Map();
-      const layers = /* @__PURE__ */ new Map();
-      let maxRows = 1;
-      for (const member of members) {
-        const layer = memberDepth.get(member) ?? 0;
-        layers.set(layer, [...layers.get(layer) ?? [], member]);
-        maxRows = Math.max(maxRows, layers.get(layer)?.length ?? 0);
+      const forest = buildForest(members, memberDepth, exploration.edges, nodeById);
+      const layout = layoutForest(forest.roots, forest.children);
+      let width = 1;
+      let height = EXPLORATION_ROW_HEIGHT;
+      for (const [id, point] of layout.positions) {
+        width = Math.max(width, point.x + 1 + ((candidateTotals.get(id) ?? 0) > 0 ? 1 : 0));
+        height = Math.max(height, point.y * EXPLORATION_ROW_HEIGHT + EXPLORATION_ROW_HEIGHT);
+        const count = candidateTotals.get(id) ?? 0;
+        if (count > 0) height = Math.max(height, point.y * EXPLORATION_ROW_HEIGHT + (count - 1) * CANDIDATE_ROW_HEIGHT + 92);
+      }
+      const taskCandidates = candidateTotals.get(task.id) ?? 0;
+      if (taskCandidates > 0) {
+        width = Math.max(width, 2);
+        height = Math.max(height, (taskCandidates - 1) * CANDIDATE_ROW_HEIGHT + 92);
       }
       return {
         taskId,
         taskNodeId: task.id,
         taskDepth: taskDepth.get(task.id) ?? 1,
-        members,
-        layers,
-        height: maxRows * EXPLORATION_ROW_HEIGHT
+        layout,
+        width,
+        height
       };
     }).sort((a, b) => a.taskDepth - b.taskDepth || a.taskId.localeCompare(b.taskId));
-    let offsetY = 0;
     if (root !== void 0) {
       positions.set(root.id, { x: COLUMN_ORIGIN, y: 0 });
       depths.set(root.id, 0);
     }
+    const taskXStart = COLUMN_ORIGIN + EXPLORATION_COLUMN_WIDTH;
+    let offsetY = 0;
+    let rowX = taskXStart;
+    const rowY = 0;
+    let rowHeight = 0;
     for (const group of groups) {
-      const taskX = group.taskDepth * EXPLORATION_COLUMN_WIDTH + COLUMN_ORIGIN;
-      const taskY = offsetY;
-      positions.set(group.taskNodeId, { x: taskX, y: taskY });
-      depths.set(group.taskNodeId, group.taskDepth);
-      for (const [layer, ids] of [...group.layers.entries()].sort((a, b) => a[0] - b[0])) {
-        ids.sort();
-        ids.forEach((id, row) => {
-          positions.set(id, {
-            x: taskX + EXPLORATION_HALF_GAP + layer * EXPLORATION_COLUMN_WIDTH,
-            y: taskY + row * EXPLORATION_ROW_HEIGHT
-          });
-          depths.set(id, group.taskDepth + 0.5 + layer);
+      positions.set(group.taskNodeId, { x: rowX, y: rowY });
+      for (const [id, point] of group.layout.positions) {
+        positions.set(id, {
+          x: rowX + EXPLORATION_HALF_GAP + point.x * EXPLORATION_COLUMN_WIDTH,
+          y: rowY + point.y * EXPLORATION_ROW_HEIGHT
         });
       }
-      offsetY += group.height + 140;
+      rowX += group.width * EXPLORATION_COLUMN_WIDTH;
+      rowHeight = Math.max(rowHeight, group.height);
     }
+    if (groups.length > 0) offsetY += rowHeight + TASK_ROW_GAP;
     const unassigned = exploration.nodes.filter((node) => node.kind !== "task" && node.kind !== "root" && !groupOf.has(node.id));
     const unassignedIds = new Set(unassigned.map((node) => node.id));
     const neighbors = /* @__PURE__ */ new Map();
@@ -4400,42 +4691,42 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
         }
         if (!changed) break;
       }
-      const layers = /* @__PURE__ */ new Map();
-      let maxRows = 1;
-      for (const member of component) {
-        const layer = memberDepth.get(member) ?? 0;
-        layers.set(layer, [...layers.get(layer) ?? [], member]);
-        maxRows = Math.max(maxRows, layers.get(layer)?.length ?? 0);
+      const forest = buildForest(component, memberDepth, exploration.edges, nodeById);
+      const layout = layoutForest(forest.roots, forest.children);
+      let height = EXPLORATION_ROW_HEIGHT;
+      for (const [id, point] of layout.positions) {
+        height = Math.max(height, point.y * EXPLORATION_ROW_HEIGHT + EXPLORATION_ROW_HEIGHT);
+        const count = candidateTotals.get(id) ?? 0;
+        if (count > 0) height = Math.max(height, point.y * EXPLORATION_ROW_HEIGHT + (count - 1) * CANDIDATE_ROW_HEIGHT + 92);
       }
-      for (const [layer, ids] of [...layers.entries()].sort((a, b) => a[0] - b[0])) {
-        ids.sort();
-        ids.forEach((id, row) => {
-          positions.set(id, { x: layer * EXPLORATION_COLUMN_WIDTH + COLUMN_ORIGIN, y: offsetY + row * EXPLORATION_ROW_HEIGHT });
-          depths.set(id, layer);
+      for (const [id, point] of layout.positions) {
+        positions.set(id, {
+          x: COLUMN_ORIGIN + point.x * EXPLORATION_COLUMN_WIDTH,
+          y: offsetY + point.y * EXPLORATION_ROW_HEIGHT
         });
       }
-      offsetY += maxRows * EXPLORATION_ROW_HEIGHT + 140;
-    }
-    const candidateTotals = /* @__PURE__ */ new Map();
-    for (const edge of exploration.edges) {
-      if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
-      candidateTotals.set(edge.from, (candidateTotals.get(edge.from) ?? 0) + 1);
+      offsetY += height + TASK_ROW_GAP;
     }
     const candidateRows = /* @__PURE__ */ new Map();
     for (const edge of exploration.edges) {
-      if (edge.status !== "candidate" && edge.status !== "active" && edge.status !== "dead" && edge.status !== "blocked") continue;
+      if (!isCandidateActionEdge(edge, nodeById)) continue;
       const parent = positions.get(edge.from);
       if (parent === void 0) continue;
       const row = candidateRows.get(edge.from) ?? 0;
       candidateRows.set(edge.from, row + 1);
-      const total = candidateTotals.get(edge.from) ?? 1;
       const key = `${edge.from}|${edge.action}`;
       candidatePositions.set(key, {
         x: parent.x + EXPLORATION_HALF_GAP,
-        y: parent.y + (row - (total - 1) / 2) * CANDIDATE_ROW_HEIGHT
+        y: parent.y + row * CANDIDATE_ROW_HEIGHT
       });
-      const parentDepth = depths.get(edge.from);
-      if (parentDepth !== void 0) depths.set(edge.id, parentDepth + 0.5);
+    }
+    for (const [id, point] of positions) depths.set(id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH);
+    for (const edge of exploration.edges) {
+      if (!isCandidateActionEdge(edge, nodeById)) continue;
+      const parent = positions.get(edge.from);
+      const point = candidatePositions.get(`${edge.from}|${edge.action}`);
+      if (parent === void 0 || point === void 0) continue;
+      depths.set(edge.id, (point.x - COLUMN_ORIGIN) / EXPLORATION_COLUMN_WIDTH);
     }
     return { positions, candidatePositions, depths };
   }
@@ -4505,6 +4796,7 @@ textarea.v-textarea[aria-label$="\u9ED8\u8BA4\u63D0\u793A\u8BCD"] { height: 200p
     pointerDown = null;
     hoverId = null;
     labels = true;
+    edgeFlowDots = true;
     disposed = false;
     frame = null;
     lastStatsAt = 0;
@@ -4791,6 +5083,10 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }
     setLabels(labels) {
       this.labels = labels;
+      this.schedule();
+    }
+    setEdgeFlowDots(enabled) {
+      this.edgeFlowDots = enabled;
       this.schedule();
     }
     setAnimationMode(mode) {
@@ -5096,7 +5392,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.fill();
         context.restore();
         const environmentDots = this.animationMode === "full" && this.assetNodes.length <= 250;
-        if (showFlowDots && animate && !dim && (hot || environmentDots)) {
+        if (this.edgeFlowDots && showFlowDots && animate && !dim && (hot || environmentDots)) {
           for (const offset of hot ? [0, 0.5] : [0]) {
             const dotPhase = (flowPhase + offset) % 1;
             const px = from.x + (to.x - from.x) * dotPhase;
@@ -5308,7 +5604,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         context.lineTo(endX - Math.cos(angle + 0.42) * arrow, endY - Math.sin(angle + 0.42) * arrow);
         context.closePath();
         context.fill();
-        const explorationDots = this.shouldAnimate() && !dim && (this.animationMode === "full" || edge.status === "active" || edge.best);
+        const explorationDots = this.edgeFlowDots && this.shouldAnimate() && !dim && (this.animationMode === "full" || edge.status === "active" || edge.best);
         if (explorationDots) {
           const dotPhase = phase / 5400 % 1;
           for (const offset of [0, 0.5]) {
@@ -6412,6 +6708,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       setLabels(appearance.labels);
       rendererRef.current?.setMinimap(appearance.minimap);
       rendererRef.current?.setAnimationMode(appearance.graphAnimation ?? "full");
+      rendererRef.current?.setEdgeFlowDots(appearance.edgeFlowDots ?? true);
     }, [state.settings?.appearance]);
     useEffect(() => {
       const close = () => setMenu(null);
@@ -6425,7 +6722,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const selected = state.selected;
     const detail = selected === null || selected.kind !== "asset" && selected.kind !== "edge" ? null : selected.kind === "asset" ? h(AssetDetail, { state, store, t, id: selected.id }) : h(EdgeDetail, { state, store, t, id: selected.id });
     const exploration = state.exploration;
-    const activeTasks = state.view === "exploration" ? [...state.tasks.values()].filter((task) => ["approved", "ready", "running", "review", "blocked"].includes(task.status)).sort((a, b) => a.createdAt - b.createdAt).slice(0, 4) : [];
+    const activeTasks = state.view === "exploration" ? [...state.tasks.values()].filter((task) => ["approved", "ready", "running", "review"].includes(task.status)).sort((a, b) => a.createdAt - b.createdAt).slice(0, 4) : [];
     const frontier = exploration === null ? [] : exploration.frontier.map((id) => exploration.edges.find((edge) => edge.id === id)).filter((edge) => edge !== void 0).sort((a, b) => b.utility - a.utility).slice(0, 6);
     return h(
       "section",
@@ -6539,7 +6836,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
               h("span", null, exploration?.goal.text || "\u5C1A\u672A\u8BBE\u7F6E\u63A2\u7D22\u76EE\u6807"),
               exploration?.goal.status === "reached" ? h("em", { className: "v-marquee-state", "data-tone": "success" }, "\u5DF2\u8FBE\u6210") : null,
               exploration?.goal.status === "blocked" ? h("em", { className: "v-marquee-state", "data-tone": "danger" }, "\u5DF2\u963B\u65AD") : null,
-              exploration?.termination !== null && exploration?.termination !== void 0 ? h("span", { className: "v-marquee-muted" }, `\u7EC8\u6B62\uFF1A${exploration.termination}`) : null,
+              exploration?.termination !== null && exploration?.termination !== void 0 ? h("span", { className: "v-marquee-muted" }, `\u72B6\u6001\uFF1A${TERMINATION_LABEL[exploration.termination] ?? exploration.termination}`) : null,
               h("i", { className: "v-marquee-sep" }),
               h("span", { className: "v-marquee-label" }, "\u5F53\u524D\u4EFB\u52A1"),
               activeTasks.length === 0 ? h("span", { className: "v-marquee-muted" }, "\u6682\u65E0\u8FDB\u884C\u4E2D\u7684\u4EFB\u52A1") : activeTasks.map((task) => h(
@@ -6557,7 +6854,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
               h("span", null, exploration?.goal.text || "\u5C1A\u672A\u8BBE\u7F6E\u63A2\u7D22\u76EE\u6807"),
               exploration?.goal.status === "reached" ? h("em", { className: "v-marquee-state", "data-tone": "success" }, "\u5DF2\u8FBE\u6210") : null,
               exploration?.goal.status === "blocked" ? h("em", { className: "v-marquee-state", "data-tone": "danger" }, "\u5DF2\u963B\u65AD") : null,
-              exploration?.termination !== null && exploration?.termination !== void 0 ? h("span", { className: "v-marquee-muted" }, `\u7EC8\u6B62\uFF1A${exploration.termination}`) : null,
+              exploration?.termination !== null && exploration?.termination !== void 0 ? h("span", { className: "v-marquee-muted" }, `\u72B6\u6001\uFF1A${TERMINATION_LABEL[exploration.termination] ?? exploration.termination}`) : null,
               h("i", { className: "v-marquee-sep" }),
               h("span", { className: "v-marquee-label" }, "\u5F53\u524D\u4EFB\u52A1"),
               activeTasks.length === 0 ? h("span", { className: "v-marquee-muted" }, "\u6682\u65E0\u8FDB\u884C\u4E2D\u7684\u4EFB\u52A1") : activeTasks.map((task) => h(
@@ -7383,14 +7680,39 @@ ${node.sublabel}`.toLowerCase().includes(search));
       )
     );
   }
+  function ReasoningBlock({ reasoning, live }) {
+    if (live) {
+      return h(
+        "div",
+        { className: "v-msg-reasoning", "data-live": "true" },
+        h("div", { className: "v-msg-reasoning-title" }, "\u601D\u8003\u8FC7\u7A0B"),
+        h("div", { className: "v-msg-reasoning-body" }, reasoning)
+      );
+    }
+    return h(
+      "details",
+      { className: "v-msg-reasoning", open: true },
+      h("summary", null, "\u601D\u8003\u8FC7\u7A0B"),
+      h("div", { className: "v-msg-reasoning-body" }, reasoning)
+    );
+  }
+  function MessageBody({ message }) {
+    return h(
+      "div",
+      { className: "v-msg-body" },
+      message.reasoning !== void 0 && message.reasoning.length > 0 ? h(ReasoningBlock, { reasoning: message.reasoning, live: false }) : null,
+      h("div", { className: "v-msg-content" }, message.content)
+    );
+  }
   function ChatPanel({ state, store, t }) {
     const [text, setText] = useState("");
     const [chatTier, setChatTier] = useState("");
     const logRef = useRef(null);
+    const streaming = state.streaming;
     useEffect(() => {
       const element = logRef.current;
       if (element !== null) element.scrollTop = element.scrollHeight;
-    }, [state.chat.length]);
+    }, [state.chat.length, streaming?.content.length, streaming?.reasoning.length]);
     const send = () => {
       if (text.trim().length === 0) return;
       void store.sendChat(text, chatTier).then((ok) => {
@@ -7406,12 +7728,25 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(
         "div",
         { className: "v-chat-log", ref: logRef, role: "log", "aria-label": t("dock.chat") },
-        state.chat.length === 0 ? h(Empty, { text: t("chat.empty") }) : state.chat.map((message) => h("div", {
+        state.chat.length === 0 && streaming === null ? h(Empty, { text: t("chat.empty") }) : state.chat.map((message) => h("div", {
           key: message.id,
           className: "v-msg",
           "data-role": message.role,
           "data-notice": message.notice
-        }, message.content))
+        }, h(MessageBody, { message }))),
+        streaming !== null ? h(
+          "div",
+          {
+            key: `stream:${streaming.runId}`,
+            className: "v-msg v-msg-streaming",
+            "data-role": "commander",
+            "data-streaming": "true",
+            "aria-live": "polite"
+          },
+          h("div", { className: "v-msg-streaming-head" }, streaming.status === "done" ? "\u603B\u6307\u6325\u5DF2\u8F93\u51FA\uFF0C\u7B49\u5F85\u5199\u5165\u5BF9\u8BDD\u2026" : "\u603B\u6307\u6325\u6B63\u5728\u56DE\u590D\u2026"),
+          streaming.reasoning.length > 0 ? h(ReasoningBlock, { reasoning: streaming.reasoning, live: true }) : null,
+          streaming.content.length > 0 ? h("div", { className: "v-msg-content" }, streaming.content, streaming.status === "streaming" ? h("span", { className: "v-stream-caret", "aria-hidden": "true" }) : null) : streaming.status === "streaming" ? h("div", { className: "v-msg-streaming-wait" }, streaming.reasoning.length > 0 ? "\u6B63\u5728\u751F\u6210\u56DE\u590D\u2026" : "\u6B63\u5728\u601D\u8003\u2026") : null
+        ) : null
       ),
       h(
         "div",
@@ -7668,9 +8003,30 @@ ${node.sublabel}`.toLowerCase().includes(search));
         task.status === "review" ? h(Button, { label: t("tasks.qaAccept"), variant: "primary", onClick: () => {
           void store.qaAccept(task.id, "UI \u9A8C\u6536");
         }, state: { ...selectQaAccept(task, state, t), visible: state.capabilities.includes("task.qaAccept") } }) : null,
-        task.status === "review" ? h(Button, { label: t("tasks.qaReject"), variant: "danger", onClick: () => {
-          void store.qaReject(task.id, "UI \u9A73\u56DE\uFF1A\u8BC1\u636E\u4E0D\u8DB3");
-        }, state: { ...selectQaReject(task, state, t), visible: state.capabilities.includes("task.qaReject") } }) : null,
+        task.status === "review" ? h(Button, {
+          label: t("tasks.qaReject"),
+          variant: "danger",
+          onClick: () => {
+            const reason2 = window.prompt("\u8BF7\u6307\u51FA\u5177\u4F53\u54EA\u5757\u6709\u9519\u8BEF/\u758F\u6F0F\uFF08\u5FC5\u586B\uFF09\uFF1A", "");
+            if (reason2 === null || reason2.trim().length === 0) return;
+            const raw = window.prompt("\u8BF7\u5217\u51FA\u81F3\u5C11\u4E00\u6761\u6210\u529F\u6761\u4EF6/\u5FC5\u987B\u8865\u5145\u7684\u8BC1\u636E\uFF08\u6BCF\u884C\u4E00\u6761\uFF09\uFF1A", "");
+            if (raw === null) return;
+            const required = raw.split(/\r?\n/).map((item) => item.trim()).filter((item) => item.length > 0);
+            if (required.length === 0) return;
+            void store.qaReject(task.id, reason2.trim(), required);
+          },
+          state: { ...selectQaReject(task, state, t), visible: state.capabilities.includes("task.qaReject") }
+        }) : null,
+        task.status === "review" && task.lastSubmissionOutcome === "unobtainable" ? h(Button, {
+          label: "\u65E0\u6CD5\u5B8C\u6210\u901A\u8FC7",
+          variant: "ghost",
+          onClick: () => {
+            const note = window.prompt("\u8BF7\u5199\u660E\u4F9D\u636E\uFF1A\u4E13\u5458\u63D0\u4EA4\u7684\u54EA\u4E9B\u8BC1\u636E\u8BC1\u660E\u76EE\u6807\u4E0D\u53EF\u8FBE/\u5B9E\u5728\u65E0\u6CD5\u5B8C\u6210\uFF1F", "");
+            if (note === null || note.trim().length === 0) return;
+            void store.qaAccept(task.id, note.trim(), "unobtainable");
+          },
+          state: { ...selectQaAccept(task, state, t), visible: state.capabilities.includes("task.qaAccept") }
+        }) : null,
         (task.status === "proposed" || task.status === "ready") && !state.capabilities.includes("task.assign") ? h(Button, {
           label: "\u4EA4\u7ED9\u603B\u6307\u6325",
           variant: "ghost",
@@ -8160,7 +8516,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
       tab === "mcp" ? h(
         "div",
         null,
-        h("p", { className: "v-muted" }, "MCP \u670D\u52A1\u7531 DSH \u5168\u5C40\u7BA1\u7406\u3002\u672C\u9875\u53EA\u8BFB\u53D6\u72B6\u6001\u3001\u63A2\u6D4B/\u91CD\u542F\uFF0C\u5E76\u51B3\u5B9A\u54EA\u4E9B Agent \u53EF\u4EE5\u4F7F\u7528\u3002"),
+        h("p", { className: "v-muted" }, "MCP \u670D\u52A1\u7531 DSH \u5168\u5C40\u7BA1\u7406\u3002\u672C\u9875\u53EA\u8BFB\u53D6\u72B6\u6001\u3001\u63A2\u6D4B/\u91CD\u542F\uFF0C\u5E76\u51B3\u5B9A\u54EA\u4E9B Agent \u53EF\u4EE5\u4F7F\u7528\u3002\u73AF\u5883\u53D8\u91CF/\u8BF7\u6C42\u5934\u4E2D\u53EF\u7528 ${secret:FOFA_KEY} \u5F15\u7528\u201C\u8BBE\u7F6E \u2192 \u5BC6\u94A5\u4E0E\u4EE4\u724C\u201D\u4FDD\u5B58\u7684\u503C\uFF1B\u8FD9\u4E9B\u503C\u4E0D\u4F1A\u5199\u8FDB MCP \u914D\u7F6E\u672C\u8EAB\u3002"),
         h(
           "div",
           { className: "v-inline", style: { marginBottom: "10px" } },
@@ -8297,7 +8653,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
             const parseMap = (value) => Object.fromEntries(String(value ?? "").split("\n").map((line) => line.split("=")).filter((parts) => parts.length >= 2).map(([key, ...rest]) => [key.trim(), rest.join("=").trim()]));
             const envMap = parseMap(serverDraft.env);
             const headerMap = parseMap(serverDraft.headers);
-            const secretLike = Object.entries({ ...envMap, ...headerMap }).some(([key, value]) => !value.includes("${credential:") && (/authorization|cookie|token|secret|password|api[-_]?key/i.test(key) || /^(bearer\s+)?[A-Za-z0-9_\-]{24,}$/.test(value)));
+            const secretLike = Object.entries({ ...envMap, ...headerMap }).some(([key, value]) => !value.includes("${credential:") && !value.includes("${secret:") && (/authorization|cookie|token|secret|password|api[-_]?key/i.test(key) || /^(bearer\s+)?[A-Za-z0-9_\-]{24,}$/.test(value)));
             if (secretLike) store.notify("info", "\u68C0\u6D4B\u5230\u7591\u4F3C\u660E\u6587\u51ED\u636E\uFF1A\u5C06\u6309\u5F53\u524D\u4E2A\u4EBA\u672C\u5730\u63D2\u4EF6\u7B56\u7565\u660E\u6587\u4FDD\u5B58\uFF0C\u8BF7\u6CE8\u610F settings.json \u672C\u673A\u53EF\u89C1\u3002");
             const nextServer = { name, enabled: true, transport, command: String(serverDraft.command ?? ""), args: String(serverDraft.args ?? "").split(/\s+/).filter(Boolean), env: envMap, cwd: "", url: String(serverDraft.url ?? ""), headers: headerMap, startupTimeoutMs: Number(serverDraft.startupTimeoutMs) || 3e4 };
             setServers(editingServer === null ? [...servers, nextServer] : servers.map((row) => row.name === editingServer ? { ...nextServer, enabled: row.enabled !== false } : row));
@@ -8321,12 +8677,12 @@ ${node.sublabel}`.toLowerCase().includes(search));
           null,
           h(Field, { label: "\u547D\u4EE4" }, h(TextInput, { value: String(serverDraft.command ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, command: value }), ariaLabel: "MCP \u547D\u4EE4" })),
           h(Field, { label: "\u53C2\u6570\uFF08\u7A7A\u683C\u5206\u9694\uFF09" }, h(TextInput, { value: String(serverDraft.args ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, args: value }), ariaLabel: "MCP \u53C2\u6570" })),
-          h(Field, { label: "\u73AF\u5883\u53D8\u91CF\uFF08\u6BCF\u884C key=value\uFF09" }, h(TextArea, { value: String(serverDraft.env ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, env: value }), rows: 3, ariaLabel: "MCP \u73AF\u5883\u53D8\u91CF" }))
+          h(Field, { label: "\u73AF\u5883\u53D8\u91CF\uFF08\u6BCF\u884C key=value\uFF1B\u53EF\u7528 ${secret:KEY}\uFF09" }, h(TextArea, { value: String(serverDraft.env ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, env: value }), rows: 3, ariaLabel: "MCP \u73AF\u5883\u53D8\u91CF" }))
         ) : h(
           Fragment,
           null,
           h(Field, { label: "MCP URL" }, h(TextInput, { value: String(serverDraft.url ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, url: value }), ariaLabel: "MCP URL", placeholder: "https://host/mcp" })),
-          h(Field, { label: "\u8BF7\u6C42\u5934\uFF08\u6BCF\u884C key=value\uFF09" }, h(TextArea, { value: String(serverDraft.headers ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, headers: value }), rows: 3, ariaLabel: "MCP \u8BF7\u6C42\u5934" }))
+          h(Field, { label: "\u8BF7\u6C42\u5934\uFF08\u6BCF\u884C key=value\uFF1B\u53EF\u7528 ${secret:KEY}\uFF09" }, h(TextArea, { value: String(serverDraft.headers ?? ""), onChange: (value) => setServerDraft({ ...serverDraft, headers: value }), rows: 3, ariaLabel: "MCP \u8BF7\u6C42\u5934" }))
         ),
         h(Field, { label: "\u542F\u52A8\u8D85\u65F6\uFF08\u6BEB\u79D2\uFF09" }, h(TextInput, { value: String(serverDraft.startupTimeoutMs ?? 3e4), onChange: (value) => setServerDraft({ ...serverDraft, startupTimeoutMs: value }), ariaLabel: "MCP \u542F\u52A8\u8D85\u65F6" }))
       )) : null,
@@ -8492,9 +8848,51 @@ ${node.sublabel}`.toLowerCase().includes(search));
   }
 
   // src/client/components/SettingsDrawer.tsx
-  var TABS2 = ["operator", "custom", "models", "roles", "prompts", "agents", "capability", "skills", "mcp", "wechat", "security", "exploration", "environment", "memory", "report", "automation", "board", "appearance"];
+  var CORE_AUTOMATION_ROLE_KEYS = ["commander", "staff"];
+  var AUTOMATION_COMMANDER_INSTRUCTION = [
+    "\u5B9A\u65F6\u5DE1\u68C0\uFF1A\u53EA\u8BFB\u67E5\u770B\u5F53\u524D\u8BA1\u5212\u3001Task\u3001\u63A2\u7D22\u56FE\u3001\u8D44\u4EA7\u4E0E\u6700\u8FD1\u8F68\u8FF9\uFF0C\u8BC6\u522B\u5F85\u6279\u51C6\u3001\u5F85\u6D3E\u53D1\u3001\u963B\u585E\u548C\u8FD4\u5DE5\u4EFB\u52A1\u3002",
+    "\u6309\u5F53\u524D\u6388\u6743\u8BBE\u7F6E\u5904\u7406\uFF1A\u6388\u6743\u5168\u90E8\u5F00\u542F\u65F6\uFF0C\u6279\u51C6\u5E76\u6D3E\u53D1\u5DF2\u5C31\u7EEA\u4EFB\u52A1\u3001\u5904\u7406\u963B\u585E\uFF1B\u5E76\u8C03\u7528 venery_request_staff_review \u8BF7\u53C2\u8C0B\u68C0\u67E5\u5E76\u4F18\u5316\u5F53\u524D\u4EFB\u52A1\u6D41\u7A0B\uFF08\u53C2\u8C0B\u5FD9\u65F6\u7CFB\u7EDF\u4F1A\u6392\u961F\uFF09\u3002",
+    "\u6388\u6743\u5168\u90E8\u5173\u95ED\u65F6\uFF0C\u53EA\u5411\u4EBA\u7C7B\u63D0\u51FA\u5EFA\u8BAE\u5E76\u7B49\u5F85\u786E\u8BA4\u3002\u4E0D\u8981\u6267\u884C\u626B\u63CF\uFF0C\u4E0D\u8981\u4EE3\u66FF QA \u9A8C\u6536\u3002"
+  ].join("\n");
+  var AUTOMATION_STAFF_INSTRUCTION = [
+    "\u5B9A\u65F6\u6D41\u7A0B\u4F18\u5316\uFF1A\u53EA\u8BFB\u68C0\u67E5\u5F53\u524D\u8BA1\u5212\u3001Task DAG\u3001\u963B\u585E/\u8FD4\u5DE5\u3001\u63A2\u7D22\u56FE\u3001\u8D44\u4EA7\u4E0E\u6700\u8FD1\u8F68\u8FF9\u3002",
+    "\u8BC6\u522B\u6D41\u7A0B\u7F3A\u53E3\uFF1A\u53EF\u5E76\u884C\u6216\u91CD\u590D\u4EFB\u52A1\u3001\u7F3A\u5931\u9636\u6BB5\u3001\u957F\u671F\u963B\u585E\u3001QA \u53CD\u590D\u9A73\u56DE\u3001\u5019\u9009\u52A8\u4F5C\u4E0D\u8DB3\u3001\u9884\u7B97\u98CE\u9669\u3002",
+    "\u7528\u770B\u677F\u8BB0\u5F55\u53D1\u73B0\uFF1B\u6709\u660E\u786E\u9AD8\u4EF7\u503C\u8865\u5145\u65F6\uFF0C\u8C03\u7528 venery_task_create \u521B\u5EFA proposed \u4EFB\u52A1\u5E76\u8BF4\u660E\u7406\u7531\uFF1B\u8BC1\u636E\u5145\u5206\u65F6\u8C03\u7528 venery_candidate_propose\u3002",
+    "\u4E0D\u8981\u6267\u884C\u547D\u4EE4\u6216\u626B\u63CF\uFF0C\u4E0D\u8981\u4FEE\u6539\u5DF2\u6279\u51C6\u8BA1\u5212\uFF0C\u4E0D\u8981\u76F4\u63A5\u6D3E\u53D1\uFF0C\u4E0D\u8981\u9A8C\u6536\u3002"
+  ].join("\n");
+  function coreAutomationRole(role) {
+    return role === "commander" || role === "staff";
+  }
+  function automationTargetLabel(role) {
+    return coreAutomationRole(role) ? `\u5524\u9192${roleLabel(role)}` : `\u521B\u5EFA${roleLabel(role)}\u4EFB\u52A1`;
+  }
+  function coreAutomationPreset(role) {
+    const staff = role === "staff";
+    return {
+      id: staff ? "rule_core_staff_10m" : "rule_core_commander_10m",
+      enabled: true,
+      eventType: "interval.tick",
+      filters: { kind: "", valuePattern: "", tag: "", status: "", minSeverity: "" },
+      role,
+      taskTemplate: {
+        titleTemplate: staff ? "\u6BCF 10 \u5206\u949F\u68C0\u67E5\u5E76\u4F18\u5316\u4EFB\u52A1\u6D41\u7A0B" : "\u6BCF 10 \u5206\u949F\u5DE1\u68C0\u5E76\u6D3E\u53D1\u4EFB\u52A1",
+        goalTemplate: staff ? AUTOMATION_STAFF_INSTRUCTION : AUTOMATION_COMMANDER_INSTRUCTION,
+        acceptanceTemplate: staff ? "\u7531\u53C2\u8C0B\u7ED9\u51FA\u53EF\u6267\u884C\u7684\u6D41\u7A0B\u4F18\u5316\u5EFA\u8BAE" : "\u7531\u603B\u6307\u6325\u6309\u5F53\u524D\u6388\u6743\u63A8\u8FDB"
+      },
+      modelTier: "",
+      skills: [],
+      mcp: [],
+      cooldownMs: 0,
+      intervalMs: 6e5,
+      dedupeKey: "",
+      requiresApproval: false,
+      maxAutomationDepth: 0,
+      riskLevel: 0
+    };
+  }
+  var TABS2 = ["operator", "custom", "models", "roles", "prompts", "agents", "capability", "skills", "mcp", "wechat", "security", "secrets", "exploration", "environment", "memory", "report", "automation", "board", "appearance"];
   var TAB_GROUPS = [
-    { id: "identity", label: "\u8EAB\u4EFD\u4E0E\u6388\u6743", icon: "\u25C7", tabs: ["operator", "security"] },
+    { id: "identity", label: "\u8EAB\u4EFD\u4E0E\u6388\u6743", icon: "\u25C7", tabs: ["operator", "security", "secrets"] },
     { id: "models", label: "\u6A21\u578B\u4E0E Agent", icon: "\u2B21", tabs: ["custom", "models", "roles", "agents", "capability", "skills", "mcp", "wechat", "prompts"] },
     { id: "runtime", label: "\u8FD0\u884C\u4E0E\u81EA\u52A8\u5316", icon: "\u2630", tabs: ["exploration", "environment", "automation"] },
     { id: "content", label: "\u5185\u5BB9\u4E0E\u62A5\u544A", icon: "\u25A4", tabs: ["memory", "board", "report"] },
@@ -8503,6 +8901,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
   var TAB_DESC = {
     operator: "\u64CD\u4F5C\u8005\u8EAB\u4EFD\u3001\u6388\u6743\u8303\u56F4\u4E0E\u786E\u8BA4\u7B56\u7565",
     security: "\u547D\u4EE4\u6388\u6743\u6A21\u5F0F\u3001\u8D85\u65F6\u4E0E Docker/sudo \u8FB9\u754C",
+    secrets: "\u672C\u5730\u5DE5\u5177\u4EE4\u724C\u4E0E API Key\uFF08\u660E\u6587\u5199\u5165\u672C\u673A\uFF0C\u4E0D\u8FDB\u5165\u6A21\u578B\u4E0A\u4E0B\u6587\uFF09",
     custom: "\u81EA\u5B9A\u4E49\u6A21\u578B\u3001Base URL\u3001API Key \u4E0E\u534F\u8BAE",
     models: "\u6863\u4F4D\u7ED1\u5B9A\u3001\u8DEF\u7531\u9884\u89C8\u4E0E\u5B8C\u6574\u66FF\u6362\u4FDD\u5B58",
     roles: "\u89D2\u8272\u6863\u4F4D\u3001\u76F4\u63A5\u8986\u76D6\u4E0E\u89E3\u6790\u7ED3\u679C",
@@ -8516,7 +8915,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
     environment: "\u6267\u884C\u540E\u7AEF\u3001Docker \u6C99\u7BB1\u3001\u5DE5\u5177\u5B89\u88C5\u4E0E\u80FD\u529B\u7F3A\u53E3",
     memory: "\u6CE8\u5165\u4E0A\u9650\u4E0E\u9879\u76EE\u8BB0\u5FC6",
     report: "\u62A5\u544A\u6807\u9898\u3001\u8BED\u8A00\u3001\u9875\u811A\u4E0E\u8BC1\u636E\u9644\u5F55",
-    automation: "\u81EA\u52A8\u521B\u5EFA\u4EFB\u52A1\u7684\u4E8B\u4EF6\u89C4\u5219",
+    automation: "\u81EA\u52A8\u521B\u5EFA\u4E13\u5458\u4EFB\u52A1\uFF0C\u6216\u5B9A\u65F6\u5524\u9192\u603B\u6307\u6325/\u53C2\u8C0B\u5904\u7406",
     board: "\u770B\u677F\u4E0A\u9650\u4E0E\u538B\u7F29\u8BF4\u660E",
     appearance: "\u4E3B\u9898\u3001\u753B\u5E03\u3001\u8F68\u8FF9\u4E0E\u7CFB\u7EDF\u8BCA\u65AD"
   };
@@ -8531,6 +8930,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
   var TAB_LABEL = {
     operator: "\u64CD\u4F5C\u8005\u8EAB\u4EFD",
     security: "\u547D\u4EE4\u4E0E\u5B89\u5168",
+    secrets: "\u5BC6\u94A5\u4E0E\u4EE4\u724C",
     custom: "\u6A21\u578B\u6CE8\u518C\u8868",
     models: "\u6A21\u578B\u6863\u4F4D",
     roles: "\u89D2\u8272\u8DEF\u7531",
@@ -8734,6 +9134,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         return h(WechatPanel, { config, store, t });
       case "security":
         return h(SecurityTab, { config, store, t });
+      case "secrets":
+        return h(SecretsTab, { store });
       case "exploration":
         return h(ExplorationTab, { config, store, t });
       case "environment":
@@ -9213,7 +9615,9 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(
         "div",
         { className: "v-inline" },
-        h(Check2, { label: "\u626B\u63CF\u7EBF", checked: form.scanlines, onChange: (value) => setForm({ ...form, scanlines: value }) }),
+        h(Check2, { label: "\u96F7\u8FBE\u626B\u63CF\u7EBF", checked: form.radarScanline, onChange: (value) => setForm({ ...form, radarScanline: value }) }),
+        h(Check2, { label: "\u4ECE\u4E0A\u81F3\u4E0B\u626B\u63CF\u7EBF", checked: form.verticalScanline, onChange: (value) => setForm({ ...form, verticalScanline: value }) }),
+        h(Check2, { label: "\u8FDE\u63A5\u7EBF\u79FB\u52A8\u70B9", checked: form.edgeFlowDots, onChange: (value) => setForm({ ...form, edgeFlowDots: value }) }),
         h(Check2, { label: "\u7F51\u683C\u80CC\u666F", checked: form.grid, onChange: (value) => setForm({ ...form, grid: value }) }),
         h(Check2, { label: "\u5BFC\u822A\u5C0F\u5730\u56FE", checked: form.minimap, onChange: (value) => setForm({ ...form, minimap: value }) }),
         h(Check2, { label: "\u8282\u70B9\u6807\u7B7E", checked: form.labels, onChange: (value) => setForm({ ...form, labels: value }) }),
@@ -9231,10 +9635,146 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h(SaveButton, { store, t, patch: { appearance: form } })
     );
   }
+  var SECRET_PRESETS = [
+    { name: "FOFA_KEY", description: "FOFA API Key\uFF08fofa-recon \u8D44\u4EA7\u6D4B\u7ED8\uFF09" },
+    { name: "GITHUB_TOKEN", description: "GitHub Token\uFF08GitHub API / \u811A\u672C\uFF09" },
+    { name: "GH_TOKEN", description: "GitHub CLI token\uFF08gh \u547D\u4EE4\uFF09" },
+    { name: "REDTEAM_VPS_HOST", description: "VPS \u767B\u5F55\u5730\u5740 user@host\uFF08redteam \u6280\u80FD\uFF09" },
+    { name: "REDTEAM_VPS_KEY", description: "VPS \u79C1\u94A5\u6587\u4EF6\u8DEF\u5F84\uFF08redteam \u6280\u80FD\uFF09" }
+  ];
+  function SecretsTab({ store }) {
+    const [items, setItems] = useState([]);
+    const [name, setName] = useState("");
+    const [description, setDescription] = useState("");
+    const [value, setValue] = useState("");
+    const [editing, setEditing] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const refresh = async () => {
+      setLoading(true);
+      const result = await store.listSecrets();
+      if (result !== null) setItems(result.secrets);
+      setLoading(false);
+    };
+    useEffect(() => {
+      void refresh();
+    }, []);
+    const reset = () => {
+      setEditing(null);
+      setName("");
+      setDescription("");
+      setValue("");
+    };
+    const choosePreset = (preset) => {
+      setEditing(null);
+      setName(preset.name);
+      setDescription(preset.description);
+      setValue("");
+    };
+    const edit = (row) => {
+      setEditing(row.name);
+      setName(row.name);
+      setDescription(row.description);
+      setValue("");
+    };
+    const save = async () => {
+      const trimmedName = name.trim().toUpperCase();
+      if (trimmedName.length === 0) {
+        store.notify("error", "\u8BF7\u5148\u586B\u5199\u5BC6\u94A5\u540D\uFF0C\u4F8B\u5982 FOFA_KEY");
+        return;
+      }
+      if (editing === null && value.trim().length === 0) {
+        store.notify("error", "\u65B0\u5BC6\u94A5\u5FC5\u987B\u586B\u5199\u503C");
+        return;
+      }
+      const ok = await store.saveSecret({
+        name: trimmedName,
+        description,
+        ...value.length === 0 ? {} : { value }
+      });
+      if (ok) {
+        reset();
+        await refresh();
+      }
+    };
+    const remove = async (row) => {
+      if (!window.confirm(`\u5220\u9664\u5BC6\u94A5 ${row.name}\uFF1F`)) return;
+      if (await store.removeSecret(row.name)) {
+        if (editing === row.name) reset();
+        await refresh();
+      }
+    };
+    return h(
+      "div",
+      null,
+      h("p", { className: "v-muted" }, "\u5728\u8FD9\u91CC\u4FDD\u5B58 FOFA_KEY\u3001GitHub Token\u3001VPS \u767B\u5F55\u4FE1\u606F\u7B49\u5DE5\u5177\u5BC6\u94A5\u3002\u4FDD\u5B58\u540E\u660E\u6587\u5199\u5165\u672C\u673A secrets.json\uFF08\u6743\u9650 600\uFF09\uFF0C\u5E76\u5728\u4E13\u5458\u6267\u884C\u547D\u4EE4\u65F6\u4F5C\u4E3A\u540C\u540D\u73AF\u5883\u53D8\u91CF\u6CE8\u5165\uFF1B\u5BC6\u94A5\u503C\u4E0D\u4F1A\u8FDB\u5165\u6A21\u578B\u4E0A\u4E0B\u6587\uFF0C\u53EA\u5411 Agent \u66B4\u9732\u53D8\u91CF\u540D\u3002"),
+      h("div", { className: "v-warning-box" }, "\u6CE8\u610F\uFF1A\u8FD9\u662F\u672C\u673A\u660E\u6587\u5BC6\u94A5\u3002\u80FD\u8BFB\u53D6\u672C\u673A\u6587\u4EF6\u7684\u4EBA\u53EF\u4EE5\u8BFB\u53D6\u8FD9\u4E9B\u503C\uFF1B\u4E0D\u8981\u628A\u8FD9\u91CC\u7528\u4E8E\u5171\u4EAB\u8D26\u6237\u6216\u751F\u4EA7\u4E3B\u5BC6\u94A5\u3002\u6A21\u578B API Key \u4ECD\u5728\u201C\u6A21\u578B\u6CE8\u518C\u8868\u201D\u4E2D\u7531 DSH credentials \u7BA1\u7406\u3002"),
+      h(
+        "div",
+        { className: "v-inline", style: { alignItems: "center", flexWrap: "wrap", marginBottom: "10px" } },
+        h("span", { className: "v-muted" }, "\u5FEB\u6377\u6DFB\u52A0\uFF1A"),
+        ...SECRET_PRESETS.map((preset) => h(Button, { key: preset.name, label: preset.name, size: "sm", variant: "ghost", onClick: () => choosePreset(preset) }))
+      ),
+      h(
+        "div",
+        { className: "v-card", style: { marginBottom: "12px" } },
+        h("div", { className: "v-card-head" }, h("strong", { className: "v-card-title", style: { flex: 1 } }, editing === null ? "\u6DFB\u52A0\u5BC6\u94A5" : `\u4FEE\u6539\u5BC6\u94A5\uFF1A${editing}`)),
+        h(
+          "div",
+          { className: "v-inline" },
+          h(Field, { label: "\u5BC6\u94A5\u540D\uFF08\u5199\u5165\u547D\u4EE4\u73AF\u5883\u53D8\u91CF\uFF0C\u5339\u914D\u65F6\u53EF\u7528 $FOFA_KEY \u7B49\u5F15\u7528\uFF09" }, h(TextInput, { value: name, onChange: (next) => setName(next.toUpperCase()), placeholder: "FOFA_KEY", ariaLabel: "\u5BC6\u94A5\u540D", disabled: editing !== null })),
+          h(Field, { label: "\u8BF4\u660E\uFF08\u53EF\u9009\uFF09" }, h(TextInput, { value: description, onChange: setDescription, placeholder: "\u8FD9\u4E2A\u5BC6\u94A5\u7528\u4E8E\u4EC0\u4E48", ariaLabel: "\u5BC6\u94A5\u8BF4\u660E" }))
+        ),
+        h(
+          Field,
+          { label: editing === null ? "\u5BC6\u94A5\u503C\uFF08\u660E\u6587\u4FDD\u5B58\uFF09" : "\u65B0\u5BC6\u94A5\u503C\uFF08\u7559\u7A7A\u8868\u793A\u4FDD\u6301\u539F\u503C\uFF1B\u4E0D\u4F1A\u56DE\u663E\u65E7\u503C\uFF09" },
+          h(TextArea, { value, onChange: setValue, rows: 3, placeholder: "\u7C98\u8D34 token / API key / \u79C1\u94A5\u5185\u5BB9\uFF1B\u4FDD\u5B58\u540E\u53EA\u5728\u547D\u4EE4\u73AF\u5883\u53D8\u91CF\u4E2D\u51FA\u73B0", ariaLabel: "\u5BC6\u94A5\u503C" })
+        ),
+        h(
+          "div",
+          { className: "v-model-actions" },
+          h(Button, { label: editing === null ? "\u4FDD\u5B58\u65B0\u5BC6\u94A5" : "\u4FDD\u5B58\u4FEE\u6539", variant: "primary", onClick: () => {
+            void save();
+          }, loading, disabled: name.trim().length === 0, disabledReason: name.trim().length === 0 ? "\u5148\u586B\u5199\u5BC6\u94A5\u540D" : null }),
+          editing === null ? null : h(Button, { label: "\u53D6\u6D88\u4FEE\u6539", variant: "ghost", onClick: reset })
+        )
+      ),
+      h("div", { className: "v-card-sub", style: { marginBottom: "6px" } }, `\u5DF2\u4FDD\u5B58\u5BC6\u94A5\uFF08${items.length}\uFF09`),
+      items.length === 0 ? h("p", { className: "v-muted" }, "\u8FD8\u6CA1\u6709\u4FDD\u5B58\u4EFB\u4F55\u5DE5\u5177\u5BC6\u94A5\u3002") : h("div", { style: { display: "grid", gap: "6px" } }, ...items.map((row) => h(
+        "div",
+        { key: row.name, className: "v-card", style: { marginBottom: 0 } },
+        h(
+          "div",
+          { className: "v-card-head" },
+          h("strong", { className: "v-card-title", style: { flex: 1 } }, row.name),
+          h("span", { className: "v-chip" }, row.masked),
+          h(Button, { label: "\u4FEE\u6539", size: "sm", variant: "ghost", onClick: () => edit(row) }),
+          h(Button, { label: "\u5220\u9664", size: "sm", variant: "danger", onClick: () => {
+            void remove(row);
+          } })
+        ),
+        row.description.length === 0 ? null : h("div", { className: "v-card-sub" }, row.description)
+      )))
+    );
+  }
   function CustomModelsTab({ config, store, t }) {
     const [rows, setRows] = useState(() => config.customModels.map((row) => ({ ...row, apiKey: "" })));
+    const [modelLists, setModelLists] = useState({});
+    const [modelTests, setModelTests] = useState({});
     const update = (index, patch) => {
-      setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+      const row = rows[index];
+      setRows(rows.map((candidate, i) => i === index ? { ...candidate, ...patch } : candidate));
+      if (row === void 0) return;
+      if ("baseURL" in patch || "protocol" in patch || "apiKey" in patch) {
+        setModelLists((current) => {
+          if (!(row.id in current)) return current;
+          const next = { ...current };
+          delete next[row.id];
+          return next;
+        });
+        setModelTests((current) => ({ ...current, [row.id]: { status: "idle", message: "" } }));
+      } else if ("model" in patch) {
+        setModelTests((current) => ({ ...current, [row.id]: { status: "idle", message: "" } }));
+      }
     };
     const save = () => {
       void store.saveConfig({
@@ -9251,50 +9791,137 @@ ${node.sublabel}`.toLowerCase().includes(search));
         }))
       });
     };
+    const discover = async (row) => {
+      setModelLists((current) => ({ ...current, [row.id]: { status: "loading", models: current[row.id]?.models ?? [], message: "\u6B63\u5728\u83B7\u53D6\u6A21\u578B\u5217\u8868\u2026" } }));
+      const result = await store.discoverModels({
+        baseURL: row.baseURL,
+        protocol: row.protocol,
+        apiKey: row.apiKey.trim(),
+        keyRef: row.keyRef
+      });
+      if (result === null) {
+        const message = store.getSnapshot().lastError?.message ?? "\u83B7\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25";
+        setModelLists((current) => ({ ...current, [row.id]: { status: "error", models: [], message } }));
+        return;
+      }
+      if (result.error !== null) {
+        setModelLists((current) => ({ ...current, [row.id]: { status: "error", models: [], message: result.error ?? "\u83B7\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25" } }));
+        store.notify("error", result.error);
+        return;
+      }
+      setModelLists((current) => ({ ...current, [row.id]: { status: "ok", models: result.models, message: `\u83B7\u53D6\u5230 ${result.models.length} \u4E2A\u6A21\u578B` } }));
+      store.notify("success", `\u83B7\u53D6\u5230 ${result.models.length} \u4E2A\u6A21\u578B`);
+    };
+    const test = async (row) => {
+      setModelTests((current) => ({ ...current, [row.id]: { status: "loading", message: "\u6B63\u5728\u8BA9\u6A21\u578B\u56DE\u590D\u201C\u6D4B\u8BD5\u6210\u529F\u201D\u2026" } }));
+      const result = await store.testModel({
+        baseURL: row.baseURL,
+        protocol: row.protocol,
+        apiKey: row.apiKey.trim(),
+        keyRef: row.keyRef,
+        model: row.model
+      });
+      if (result === null) {
+        const message = store.getSnapshot().lastError?.message ?? "\u6A21\u578B\u6D4B\u8BD5\u5931\u8D25";
+        setModelTests((current) => ({ ...current, [row.id]: { status: "error", message } }));
+        return;
+      }
+      if (!result.ok) {
+        const message = result.error ?? "\u6A21\u578B\u6CA1\u6709\u56DE\u590D\u201C\u6D4B\u8BD5\u6210\u529F\u201D";
+        setModelTests((current) => ({ ...current, [row.id]: { status: "error", message } }));
+        store.notify("error", message);
+        return;
+      }
+      setModelTests((current) => ({ ...current, [row.id]: { status: "ok", message: `\u6A21\u578B\u56DE\u590D\u300C${result.reply}\u300D\uFF0C\u7528\u65F6 ${result.elapsedMs}ms` } }));
+      store.notify("success", "\u6A21\u578B\u6D4B\u8BD5\u901A\u8FC7\uFF1A\u6A21\u578B\u5DF2\u56DE\u590D\u201C\u6D4B\u8BD5\u6210\u529F\u201D");
+    };
     return h(
       "div",
       null,
       h("p", { className: "v-muted" }, "\u6DFB\u52A0\u6A21\u578B\uFF1A\u540D\u79F0 \u2192 Base URL \u2192 API Key \u2192 \u534F\u8BAE \u2192 \u6A21\u578B id \u2192 \u601D\u8003\u6DF1\u5EA6\u3002\u4FDD\u5B58\u540E\u4F1A\u6CE8\u518C\u5230 DSH \u7684 llm-pi-ai provider\uFF1B\u6863\u4F4D\u518D\u6309\u540D\u79F0\u7ED1\u5B9A\u3002API Key \u53EA\u5199\u5165 DSH \u51ED\u636E\u5E93\uFF0C\u4E0D\u5199\u8FDB\u63D2\u4EF6\u8BBE\u7F6E\u3002"),
-      ...rows.map((row, index) => h(
-        "div",
-        { key: row.id, className: "v-card", style: { marginBottom: "8px" } },
-        h(
+      h("p", { className: "v-muted" }, "\u201C\u83B7\u53D6\u6A21\u578B\u201D\u4F1A\u8BF7\u6C42\u5F53\u524D Base URL \u7684\u6A21\u578B\u5217\u8868\uFF1B\u201C\u6D4B\u8BD5\u6A21\u578B\u201D\u4F1A\u53D1\u9001\u6D4B\u8BD5\u8BF7\u6C42\uFF0C\u53EA\u6709\u6A21\u578B\u56DE\u590D\u201C\u6D4B\u8BD5\u6210\u529F\u201D\u624D\u7B97\u914D\u7F6E\u6210\u529F\u3002\u6D4B\u8BD5\u4F7F\u7528\u7684\u662F\u5F53\u524D\u8868\u5355\u503C\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u4FDD\u5B58\u3002"),
+      ...rows.map((row, index) => {
+        const keyReady = row.apiKey.trim().length > 0 || row.hasKey;
+        const baseReady = row.baseURL.trim().length > 0;
+        const listState = modelLists[row.id];
+        const testState = modelTests[row.id];
+        const testTone = testState?.status === "ok" ? "success" : testState?.status === "error" ? "danger" : testState?.status === "loading" ? "info" : "neutral";
+        const testLabel = testState?.status === "ok" ? "\u914D\u7F6E\u6210\u529F" : testState?.status === "error" ? "\u914D\u7F6E\u5931\u8D25" : testState?.status === "loading" ? "\u6D4B\u8BD5\u4E2D" : "\u672A\u6D4B\u8BD5";
+        return h(
           "div",
-          { className: "v-card-head" },
-          h("strong", { className: "v-card-title", style: { flex: 1 } }, row.name || "\u672A\u547D\u540D\u6A21\u578B"),
-          h("span", { className: "v-chip" }, row.hasKey ? "Key \u5DF2\u4FDD\u5B58" : "Key \u672A\u4FDD\u5B58"),
-          h(Button, { label: "\u5220\u9664", variant: "ghost", onClick: () => setRows(rows.filter((_, i) => i !== index)) })
-        ),
-        h(Field, { label: "\u540D\u79F0\uFF08\u6863\u4F4D\u4E0B\u62C9\u663E\u793A\uFF0C\u5FC5\u987B\u552F\u4E00\uFF09" }, h(TextInput, { value: row.name, onChange: (value) => update(index, { name: value }), ariaLabel: "\u6A21\u578B\u540D\u79F0" })),
-        h(
-          "div",
-          { className: "v-inline" },
-          h(Field, { label: "Base URL" }, h(TextInput, { value: row.baseURL, onChange: (value) => update(index, { baseURL: value }), placeholder: "https://api.example.com/v1", ariaLabel: "Base URL" })),
-          h(Field, { label: "\u6A21\u578B id" }, h(TextInput, { value: row.model, onChange: (value) => update(index, { model: value }), placeholder: "gpt-4o-mini", ariaLabel: "\u6A21\u578B id" }))
-        ),
-        h(
-          "div",
-          { className: "v-inline" },
-          h(Field, { label: "\u534F\u8BAE" }, h(
-            "select",
-            { className: "v-select", value: row.protocol, onChange: (event) => update(index, { protocol: event.target.value }) },
-            h("option", { value: "openai-completions" }, "OpenAI Completions"),
-            h("option", { value: "openai-responses" }, "OpenAI Responses"),
-            h("option", { value: "anthropic-messages" }, "Anthropic Messages")
-          )),
-          h(Field, { label: "\u601D\u8003\u6DF1\u5EA6" }, h(
-            "select",
-            { className: "v-select", value: row.reasoning, onChange: (event) => update(index, { reasoning: event.target.value }) },
-            h("option", { value: "off" }, "off"),
-            h("option", { value: "low" }, "low"),
-            h("option", { value: "medium" }, "medium"),
-            h("option", { value: "high" }, "high"),
-            h("option", { value: "max" }, "max")
-          ))
-        ),
-        h(Field, { label: "API Key" }, h(TextInput, { value: row.apiKey, onChange: (value) => update(index, { apiKey: value }), placeholder: row.hasKey ? "\u5DF2\u4FDD\u5B58\uFF0C\u7559\u7A7A\u4E0D\u4FEE\u6539" : "\u5FC5\u586B", ariaLabel: "API Key", type: "password" })),
-        h("div", { className: "v-card-sub" }, `provider \u8DEF\u7531\uFF1A${row.provider || "\u4FDD\u5B58\u540E\u751F\u6210"}`)
-      )),
+          { key: row.id, className: "v-card", style: { marginBottom: "8px" } },
+          h(
+            "div",
+            { className: "v-card-head" },
+            h("strong", { className: "v-card-title", style: { flex: 1 } }, row.name || "\u672A\u547D\u540D\u6A21\u578B"),
+            h("span", { className: "v-chip" }, row.hasKey ? "Key \u5DF2\u4FDD\u5B58" : "Key \u672A\u4FDD\u5B58"),
+            h("span", { className: "v-badge", "data-tone": testTone }, testLabel),
+            h(Button, { label: "\u5220\u9664", variant: "ghost", onClick: () => setRows(rows.filter((_, i) => i !== index)) })
+          ),
+          h(Field, { label: "\u540D\u79F0\uFF08\u6863\u4F4D\u4E0B\u62C9\u663E\u793A\uFF0C\u5FC5\u987B\u552F\u4E00\uFF09" }, h(TextInput, { value: row.name, onChange: (value) => update(index, { name: value }), ariaLabel: "\u6A21\u578B\u540D\u79F0" })),
+          h(
+            "div",
+            { className: "v-inline" },
+            h(Field, { label: "Base URL" }, h(TextInput, { value: row.baseURL, onChange: (value) => update(index, { baseURL: value }), placeholder: "https://api.example.com/v1", ariaLabel: "Base URL" })),
+            h(Field, { label: "\u6A21\u578B id" }, h(TextInput, { value: row.model, onChange: (value) => update(index, { model: value }), placeholder: "gpt-4o-mini", ariaLabel: "\u6A21\u578B id" }))
+          ),
+          h(
+            "div",
+            { className: "v-inline" },
+            h(Field, { label: "\u534F\u8BAE" }, h(
+              "select",
+              { className: "v-select", value: row.protocol, onChange: (event) => update(index, { protocol: event.target.value }) },
+              h("option", { value: "openai-completions" }, "OpenAI Completions"),
+              h("option", { value: "openai-responses" }, "OpenAI Responses"),
+              h("option", { value: "anthropic-messages" }, "Anthropic Messages")
+            )),
+            h(Field, { label: "\u601D\u8003\u6DF1\u5EA6" }, h(
+              "select",
+              { className: "v-select", value: row.reasoning, onChange: (event) => update(index, { reasoning: event.target.value }) },
+              h("option", { value: "off" }, "off"),
+              h("option", { value: "low" }, "low"),
+              h("option", { value: "medium" }, "medium"),
+              h("option", { value: "high" }, "high"),
+              h("option", { value: "max" }, "max")
+            ))
+          ),
+          h(Field, { label: "API Key" }, h(TextInput, { value: row.apiKey, onChange: (value) => update(index, { apiKey: value }), placeholder: row.hasKey ? "\u5DF2\u4FDD\u5B58\uFF0C\u7559\u7A7A\u4E0D\u4FEE\u6539" : "\u5FC5\u586B", ariaLabel: "API Key", type: "password" })),
+          h(
+            "div",
+            { className: "v-inline", style: { alignItems: "center", flexWrap: "wrap" } },
+            h(Button, {
+              label: "\u83B7\u53D6\u6A21\u578B",
+              onClick: () => {
+                void discover(row);
+              },
+              loading: listState?.status === "loading",
+              disabled: !baseReady || !keyReady,
+              disabledReason: !baseReady ? "\u5148\u586B\u5199 Base URL" : !keyReady ? "\u5148\u586B\u5199\u6216\u4FDD\u5B58 API Key" : null
+            }),
+            h(Button, {
+              label: "\u6D4B\u8BD5\u6A21\u578B",
+              onClick: () => {
+                void test(row);
+              },
+              loading: testState?.status === "loading",
+              disabled: !baseReady || !keyReady || row.model.trim().length === 0,
+              disabledReason: !baseReady ? "\u5148\u586B\u5199 Base URL" : !keyReady ? "\u5148\u586B\u5199\u6216\u4FDD\u5B58 API Key" : row.model.trim().length === 0 ? "\u5148\u586B\u5199\u6A21\u578B id" : null
+            }),
+            listState !== void 0 ? h("span", { className: "v-card-sub", style: { margin: 0 } }, listState.message) : null
+          ),
+          listState !== void 0 && listState.models.length > 0 ? h(
+            Field,
+            { label: "\u53EF\u7528\u6A21\u578B\uFF08\u4ECE\u5F53\u524D Base URL \u83B7\u53D6\uFF0C\u9009\u62E9\u540E\u586B\u5165\u6A21\u578B id\uFF09" },
+            h("select", {
+              className: "v-select",
+              value: listState.models.includes(row.model) ? row.model : "",
+              onChange: (event) => update(index, { model: event.target.value })
+            }, h("option", { value: "" }, "\u9009\u62E9\u6A21\u578B"), ...listState.models.map((model) => h("option", { key: model, value: model }, model)))
+          ) : null,
+          testState !== void 0 && testState.message.length > 0 ? h("div", { className: "v-card-sub", "data-tone": testTone }, testState.message) : null,
+          h("div", { className: "v-card-sub" }, `provider \u8DEF\u7531\uFF1A${row.provider || "\u4FDD\u5B58\u540E\u751F\u6210"}`)
+        );
+      }),
       h(
         "div",
         { className: "v-model-actions" },
@@ -9796,7 +10423,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
     const [skills, setSkills] = useState("");
     const [mcp, setMcp] = useState("");
     const [requiresApproval, setRequiresApproval] = useState(true);
-    const valid = title.trim().length > 0 && goal.trim().length > 0 && acceptance.trim().length > 0;
+    const isCore = coreAutomationRole(role);
+    const valid = title.trim().length > 0 && goal.trim().length > 0 && (isCore || acceptance.trim().length > 0);
     const canWrite = state.capabilities.includes("automation.write");
     return h(
       "div",
@@ -9807,7 +10435,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(
           "div",
           { className: "v-card-head" },
-          h("span", { className: "v-card-title", style: { flex: 1 } }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}\u65F6 \xB7 \u521B\u5EFA${roleLabel(rule.role)}\u4EFB\u52A1`),
+          h("span", { className: "v-card-title", style: { flex: 1 } }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}\u65F6 \xB7 ${automationTargetLabel(rule.role)}`),
           h("button", {
             type: "button",
             className: "v-btn",
@@ -9819,17 +10447,39 @@ ${node.sublabel}`.toLowerCase().includes(search));
             }
           }, rule.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u505C\u7528")
         ),
-        h("div", { className: "v-card-sub" }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType} \u2192 ${roleLabel(rule.role)} \xB7 \u98CE\u9669 ${rule.riskLevel} \xB7 \u51B7\u5374 ${Math.round(rule.cooldownMs / 1e3)} \u79D2`),
+        h("div", { className: "v-card-sub" }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType} \u2192 ${automationTargetLabel(rule.role)} \xB7 \u51B7\u5374 ${Math.round(rule.cooldownMs / 1e3)} \u79D2${coreAutomationRole(rule.role) ? ` \xB7 \u95F4\u9694 ${Math.round((rule.intervalMs ?? 6e4) / 1e3)} \u79D2` : ` \xB7 \u98CE\u9669 ${rule.riskLevel}`}`),
         h("div", { className: "v-muted" }, rule.taskTemplate.titleTemplate),
         h(Button, {
           label: t("settings.automation.remove"),
           variant: "danger",
           onClick: () => {
-            if (store.getSnapshot().settings?.operator.confirmDestructive === false || window.confirm(`\u786E\u8BA4\u5220\u9664\u81EA\u52A8\u5316\u89C4\u5219\u300C${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}\u65F6 \xB7 \u521B\u5EFA${roleLabel(rule.role)}\u4EFB\u52A1\u300D\uFF1F\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002`)) void store.removeRule(rule.id);
+            if (store.getSnapshot().settings?.operator.confirmDestructive === false || window.confirm(`\u786E\u8BA4\u5220\u9664\u81EA\u52A8\u5316\u89C4\u5219\u300C${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}\u65F6 \xB7 ${automationTargetLabel(rule.role)}\u300D\uFF1F\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002`)) void store.removeRule(rule.id);
           },
           state: { visible: true, enabled: canWrite, loading: false, disabledReason: canWrite ? null : t("reason.permission") }
         })
       )),
+      h(SectionTitle, { text: "\u5FEB\u6377\u6A21\u677F" }),
+      h(
+        "div",
+        { className: "v-inline", style: { marginBottom: "8px" } },
+        h(Button, {
+          label: "\u6BCF 10 \u5206\u949F \xB7 \u603B\u6307\u6325\u5DE1\u68C0\u5E76\u6D3E\u53D1",
+          variant: "ghost",
+          onClick: () => {
+            void store.upsertRule(coreAutomationPreset("commander"));
+          },
+          state: { visible: true, enabled: canWrite, loading: state.pending.has("automation.upsert"), disabledReason: canWrite ? null : t("reason.permission") }
+        }),
+        h(Button, {
+          label: "\u6BCF 10 \u5206\u949F \xB7 \u53C2\u8C0B\u4F18\u5316\u4EFB\u52A1\u6D41\u7A0B",
+          variant: "ghost",
+          onClick: () => {
+            void store.upsertRule(coreAutomationPreset("staff"));
+          },
+          state: { visible: true, enabled: canWrite, loading: state.pending.has("automation.upsert"), disabledReason: canWrite ? null : t("reason.permission") }
+        })
+      ),
+      h("p", { className: "v-muted" }, "\u6838\u5FC3\u5E2D\u4F4D\u89C4\u5219\u4E0D\u4F1A\u521B\u5EFA\u4E13\u5458 Task\uFF0C\u800C\u662F\u5524\u9192\u603B\u6307\u6325/\u53C2\u8C0B\u5904\u7406\uFF1B\u603B\u6307\u6325\u662F\u5426\u76F4\u63A5\u6279\u51C6\u6D3E\u53D1\u53D6\u51B3\u4E8E\u5F53\u524D\u201C\u6388\u6743\u5168\u90E8\u201D\u8BBE\u7F6E\u3002"),
       h(SectionTitle, { text: t("settings.automation.add") }),
       h(
         "div",
@@ -9845,12 +10495,16 @@ ${node.sublabel}`.toLowerCase().includes(search));
           value: canonicalSpecialistRole(role) ?? role,
           "aria-label": t("settings.automation.role"),
           onChange: (event) => setRole(event.target.value)
-        }, SPECIALIST_ROLE_KEYS.map((value) => h("option", { key: value, value }, roleLabel(value)))),
-        h(TextInput, { value: risk, onChange: setRisk, ariaLabel: t("settings.automation.risk") })
+        }, [...CORE_AUTOMATION_ROLE_KEYS, ...SPECIALIST_ROLE_KEYS].map((value) => h(
+          "option",
+          { key: value, value },
+          coreAutomationRole(value) ? `${roleLabel(value)}\uFF08\u5524\u9192\uFF09` : `${roleLabel(value)}\uFF08\u4EFB\u52A1\uFF09`
+        ))),
+        isCore ? null : h(TextInput, { value: risk, onChange: setRisk, ariaLabel: t("settings.automation.risk") })
       ),
-      h(Field, { label: t("settings.automation.titleTemplate") }, h(TextInput, { value: title, onChange: setTitle, ariaLabel: t("settings.automation.titleTemplate") })),
-      h(Field, { label: t("settings.automation.goalTemplate") }, h(TextArea, { value: goal, onChange: setGoal, ariaLabel: t("settings.automation.goalTemplate"), rows: 2 })),
-      h(Field, { label: t("settings.automation.acceptanceTemplate") }, h(TextInput, { value: acceptance, onChange: setAcceptance, ariaLabel: t("settings.automation.acceptanceTemplate") })),
+      h(Field, { label: isCore ? "\u89C4\u5219\u540D\u79F0 / \u6307\u4EE4\u6807\u9898" : t("settings.automation.titleTemplate") }, h(TextInput, { value: title, onChange: setTitle, ariaLabel: isCore ? "\u89C4\u5219\u540D\u79F0 / \u6307\u4EE4\u6807\u9898" : t("settings.automation.titleTemplate") })),
+      h(Field, { label: isCore ? "\u5524\u9192\u6307\u4EE4\uFF08\u652F\u6301 {{value}} \u7B49\u4E8B\u4EF6\u5360\u4F4D\uFF09" : t("settings.automation.goalTemplate") }, h(TextArea, { value: goal, onChange: setGoal, ariaLabel: isCore ? "\u5524\u9192\u6307\u4EE4" : t("settings.automation.goalTemplate"), rows: 4 })),
+      isCore ? null : h(Field, { label: t("settings.automation.acceptanceTemplate") }, h(TextInput, { value: acceptance, onChange: setAcceptance, ariaLabel: t("settings.automation.acceptanceTemplate") })),
       h(
         "div",
         { className: "v-inline" },
@@ -9870,7 +10524,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
           onChange: (event) => setFilterSeverity(event.target.value)
         }, h("option", { value: "" }, "\u4E0D\u9650\u5236"), ...Object.entries(SEVERITY_LABEL).map(([value, label]) => h("option", { key: value, value }, label))))
       ),
-      h(
+      isCore ? null : h(
         "div",
         { className: "v-inline" },
         h(Field, { label: "\u6A21\u578B\u6863\u4F4D" }, h(
@@ -9882,7 +10536,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
         h(Field, { label: "\u6280\u80FD\uFF08\u9017\u53F7\uFF09" }, h(TextInput, { value: skills, onChange: setSkills, ariaLabel: "\u81EA\u52A8\u5316\u6280\u80FD" })),
         h(Field, { label: "MCP\uFF08\u9017\u53F7\uFF09" }, h(TextInput, { value: mcp, onChange: setMcp, ariaLabel: "\u81EA\u52A8\u5316 MCP" }))
       ),
-      h(Check2, { label: "\u9700\u8981\u4EBA\u7C7B/\u603B\u6307\u6325\u6279\u51C6\u540E\u624D\u6D3E\u53D1", checked: requiresApproval, onChange: setRequiresApproval }),
+      isCore ? null : h(Check2, { label: "\u9700\u8981\u4EBA\u7C7B/\u603B\u6307\u6325\u6279\u51C6\u540E\u624D\u6D3E\u53D1", checked: requiresApproval, onChange: setRequiresApproval }),
       h(Button, {
         label: t("settings.automation.add"),
         variant: "primary",
@@ -9894,7 +10548,7 @@ ${node.sublabel}`.toLowerCase().includes(search));
             eventType,
             filters: { kind: filterKind, valuePattern: "", tag: "", status: "", minSeverity: filterSeverity },
             role,
-            taskTemplate: { titleTemplate: title, goalTemplate: goal, acceptanceTemplate: acceptance },
+            taskTemplate: { titleTemplate: title, goalTemplate: goal, acceptanceTemplate: isCore ? `\u7531${roleLabel(role)}\u6309\u6307\u4EE4\u81EA\u884C\u5904\u7406` : acceptance },
             modelTier,
             skills: skills.split(",").map((item) => item.trim()).filter(Boolean),
             mcp: mcp.split(",").map((item) => item.trim()).filter(Boolean),
@@ -10124,12 +10778,14 @@ ${node.sublabel}`.toLowerCase().includes(search));
       h("section", { className: "v-detail-section" }, h("h4", null, "\u76EE\u6807"), h("p", { className: "v-detail-para" }, task.goal || "\u6682\u65E0\u76EE\u6807")),
       h("section", { className: "v-detail-section" }, h("h4", null, "\u9A8C\u6536\u6807\u51C6"), h("p", { className: "v-detail-para" }, task.acceptance || "\u6682\u65E0\u9A8C\u6536\u6807\u51C6")),
       task.blockedReason === null ? null : h("section", { className: "v-detail-section" }, h("h4", null, "\u963B\u585E\u539F\u56E0"), h("p", { className: "v-danger-text" }, task.blockedReason)),
+      task.lastSubmissionOutcome === "unobtainable" ? h("section", { className: "v-detail-section" }, h("h4", null, "\u63D0\u4EA4\u7ED3\u8BBA"), h("p", { className: "v-detail-para" }, "\u4E13\u5458\u5DF2\u63D0\u4EA4\u76EE\u6807\u4E0D\u53EF\u8FBE/\u5B9E\u5728\u65E0\u6CD5\u5B8C\u6210\u7684\u7ED3\u8BBA\uFF0C\u7B49\u5F85 QA \u5224\u65AD\u662F\u5426\u6309\u901A\u8FC7\u5904\u7406\u3002")) : null,
       task.lastSubmissionSummary === void 0 || task.lastSubmissionSummary.trim().length === 0 ? null : h(
         "section",
         { className: "v-detail-section" },
         h("h4", null, "\u63D0\u4EA4\u6458\u8981"),
         h("p", { className: "v-detail-para", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, task.lastSubmissionSummary)
       ),
+      task.lastAcceptanceOutcome === "unobtainable" ? h("section", { className: "v-detail-section" }, h("h4", null, "QA \u9A8C\u6536\u7ED3\u8BBA"), h("p", { className: "v-detail-para" }, "\u76EE\u6807\u4E0D\u53EF\u8FBE/\u65E0\u6CD5\u5B8C\u6210\uFF0CQA \u5DF2\u6309\u901A\u8FC7\u5904\u7406\uFF0C\u4E0B\u6E38\u4E32\u884C\u4EFB\u52A1\u53EF\u4EE5\u7EE7\u7EED\u3002")) : null,
       task.lastAcceptanceNote === void 0 || task.lastAcceptanceNote === null || task.lastAcceptanceNote.trim().length === 0 ? null : h(
         "section",
         { className: "v-detail-section" },
@@ -11277,7 +11933,6 @@ ${node.sublabel}`.toLowerCase().includes(search));
     }, [state.settingsOpen, auditOpen]);
     const banner = state.connection === "offline" ? t("connection.offline") : state.connection === "reconnecting" ? t("connection.reconnecting") : null;
     const recovery = state.runtime.recovery;
-    const bootstrapBanner = state.mission?.status === "bootstrapping" ? "\u73AF\u5883\u521D\u59CB\u5316\uFF1A\u7B2C\u4E00\u4E2A\u4EFB\u52A1\u6B63\u5728\u63A2\u6D4B\u672C\u673A\u3001DSH\u3001Docker \u6C99\u7BB1\u3001\u6280\u80FD\u548C\u5DE5\u5177\u3002\u5B8C\u6210\u540E\u53C2\u8C0B\u624D\u80FD\u5236\u5B9A\u8BA1\u5212\u3002" : null;
     const recoveryBanner = recovery === void 0 || recovery.marker !== 1 ? null : recovery.phase === "commander_check" || recovery.phase === "commander_answered" ? "\u6062\u590D\u68C0\u67E5\uFF1A\u603B\u6307\u6325\u6B63\u5728\u786E\u8BA4\u662F\u5426\u7ED3\u675F" : recovery.phase === "meeting_pending" ? "\u6062\u590D\u68C0\u67E5\uFF1A\u51C6\u5907\u53EC\u5F00\u5168\u5458\u5927\u4F1A" : recovery.phase === "meeting_reports" ? "\u5168\u5458\u5927\u4F1A\uFF1A\u4E13\u5458\u6C47\u62A5\u5361\u58F3\u70B9" : recovery.phase === "meeting_synthesis" ? "\u5168\u5458\u5927\u4F1A\uFF1A\u53C2\u8C0B\u6B63\u5728\u7EFC\u5408\u65B9\u6848" : recovery.phase === "meeting_decision" ? "\u5168\u5458\u5927\u4F1A\uFF1A\u603B\u6307\u6325\u6B63\u5728\u51B3\u7B56" : recovery.phase === "waiting_human" ? "\u6062\u590D\u5DF2\u6682\u505C\uFF0C\u7B49\u5F85\u4EBA\u7C7B\u786E\u8BA4" : null;
     const appearance = state.settings?.appearance;
     const rootStyle = {
@@ -11291,7 +11946,8 @@ ${node.sublabel}`.toLowerCase().includes(search));
         className: "venery-root",
         lang: "zh-CN",
         style: rootStyle,
-        "data-scanlines": appearance?.scanlines === false ? "false" : "true",
+        "data-radar-scanline": appearance?.radarScanline === false ? "false" : "true",
+        "data-vertical-scanline": appearance?.verticalScanline === false ? "false" : "true",
         "data-grid": appearance?.grid === false ? "false" : "true",
         "data-density": appearance?.density ?? "normal",
         "data-follow-theme": appearance?.followTheme === true ? "true" : "false"
@@ -11305,23 +11961,32 @@ ${node.sublabel}`.toLowerCase().includes(search));
           void store.reloadSnapshot();
         } }) : null
       ),
-      recoveryBanner === null ? null : h(
+      h(
         "div",
-        { className: "v-banner", "data-kind": "info", role: "status" },
-        h("span", null, recoveryBanner),
-        recovery !== void 0 && recovery.meetingId !== null ? h("span", { className: "v-muted" }, `\u4F1A\u8BAE ${recovery.meetingId}`) : null
+        { className: "v-top-wrap" },
+        h(TopBar, {
+          state,
+          store,
+          t,
+          onNewProject: () => setDialog("create"),
+          onEditScope: () => setDialog("scope"),
+          onDeleteProject: () => setDialog("delete"),
+          auditOpen,
+          onOpenAudit: () => setAuditOpen(true)
+        }),
+        recoveryBanner === null ? null : h(
+          "div",
+          {
+            key: recovery?.phase ?? "",
+            className: "v-recovery-bubble",
+            "data-phase": recovery?.phase ?? "",
+            role: "status",
+            "aria-live": "polite"
+          },
+          h("span", { className: "v-recovery-bubble-dot", "aria-hidden": "true" }),
+          h("span", { className: "v-recovery-bubble-text" }, recoveryBanner)
+        )
       ),
-      bootstrapBanner === null ? null : h("div", { className: "v-banner", "data-kind": "info", role: "status" }, h("span", null, bootstrapBanner)),
-      h(TopBar, {
-        state,
-        store,
-        t,
-        onNewProject: () => setDialog("create"),
-        onEditScope: () => setDialog("scope"),
-        onDeleteProject: () => setDialog("delete"),
-        auditOpen,
-        onOpenAudit: () => setAuditOpen(true)
-      }),
       state.lastError === null ? null : h(
         "div",
         { className: "v-error-box", role: "alert" },

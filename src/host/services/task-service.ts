@@ -37,6 +37,7 @@ const SubmitSchema = obj({
   taskId: str({ min: 1 }),
   evidence: TaskEvidenceSchema,
   summary: str({ max: 4000 }).default(''),
+  outcome: oneOf(['completed', 'unobtainable'] as const).default('completed'),
 })
 
 const BlockSchema = obj({
@@ -329,7 +330,7 @@ export class TaskService {
         }
         return {
           data: { ...task, status: 'review', evidence },
-          events: [{ type: 'task.submitted', payload: { taskId: task.id, evidence, summary: ctx.payload.summary }, actor: ctx.actor }],
+          events: [{ type: 'task.submitted', payload: { taskId: task.id, evidence, summary: ctx.payload.summary, outcome: ctx.payload.outcome }, actor: ctx.actor }],
         }
       },
     })
@@ -648,14 +649,14 @@ export class TaskService {
     const root = this.env.store.state.tasks.get(rootId) ?? original
     const feedbackBlock = feedback.trim().length === 0
       ? ''
-      : `\n\n【返工要求】\n轮次：${original.reworkDepth + 1} / ${this.env.settings.get().agents.maxReworkDepth}\n上一次 QA 驳回原因：\n${feedback}${requiredEvidence.length > 0 ? `\n\n必须补充的最小证据：\n${requiredEvidence.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : ''}`
+      : `\n\n【返工要求】\n轮次：${original.reworkDepth + 1} / ${this.env.settings.get().agents.maxReworkDepth}\n\n【本次错误/疏漏】\n${feedback}${requiredEvidence.length > 0 ? `\n\n【成功条件（必须逐项满足/补充）】\n${requiredEvidence.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : ''}`
     const built = makeTask({
       id: this.env.ids.task(),
       missionId: original.missionId,
       planId: original.planId,
       title: `返工 #${original.reworkDepth + 1}：${root.title}`,
       goal: `${original.goal}${feedbackBlock}`,
-      acceptance: requiredEvidence.length > 0 ? `${original.acceptance}\n\n本次必须逐项补充：${requiredEvidence.map((item) => `- ${item}`).join('；')}` : original.acceptance,
+      acceptance: requiredEvidence.length > 0 ? `${original.acceptance}\n\n【成功条件（本次必须逐项满足/补充）】\n${requiredEvidence.map((item) => `- ${item}`).join('\n')}` : original.acceptance,
       role: canonicalSpecialistRole(suggestedRole ?? '') ?? original.role,
       dependsOn: [...original.dependsOn],
       assetIds: original.assetIds,

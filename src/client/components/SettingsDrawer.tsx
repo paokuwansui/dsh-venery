@@ -10,9 +10,57 @@ import { previewRoute, routeSummary } from '../model-routing-preview.js'
 import { CapabilityPanel } from './CapabilityPanel.js'
 import { WechatPanel } from './WechatPanel.js'
 
-const TABS: SettingsTab[] = ['operator', 'custom', 'models', 'roles', 'prompts', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'security', 'exploration', 'environment', 'memory', 'report', 'automation', 'board', 'appearance']
+const CORE_AUTOMATION_ROLE_KEYS = ['commander', 'staff'] as const
+
+const AUTOMATION_COMMANDER_INSTRUCTION = [
+  '定时巡检：只读查看当前计划、Task、探索图、资产与最近轨迹，识别待批准、待派发、阻塞和返工任务。',
+  '按当前授权设置处理：授权全部开启时，批准并派发已就绪任务、处理阻塞；并调用 venery_request_staff_review 请参谋检查并优化当前任务流程（参谋忙时系统会排队）。',
+  '授权全部关闭时，只向人类提出建议并等待确认。不要执行扫描，不要代替 QA 验收。',
+].join('\n')
+
+const AUTOMATION_STAFF_INSTRUCTION = [
+  '定时流程优化：只读检查当前计划、Task DAG、阻塞/返工、探索图、资产与最近轨迹。',
+  '识别流程缺口：可并行或重复任务、缺失阶段、长期阻塞、QA 反复驳回、候选动作不足、预算风险。',
+  '用看板记录发现；有明确高价值补充时，调用 venery_task_create 创建 proposed 任务并说明理由；证据充分时调用 venery_candidate_propose。',
+  '不要执行命令或扫描，不要修改已批准计划，不要直接派发，不要验收。',
+].join('\n')
+
+function coreAutomationRole(role: string): role is 'commander' | 'staff' {
+  return role === 'commander' || role === 'staff'
+}
+
+function automationTargetLabel(role: string): string {
+  return coreAutomationRole(role) ? `唤醒${roleLabel(role)}` : `创建${roleLabel(role)}任务`
+}
+
+function coreAutomationPreset(role: 'commander' | 'staff'): AutomationRule {
+  const staff = role === 'staff'
+  return {
+    id: staff ? 'rule_core_staff_10m' : 'rule_core_commander_10m',
+    enabled: true,
+    eventType: 'interval.tick',
+    filters: { kind: '', valuePattern: '', tag: '', status: '', minSeverity: '' },
+    role,
+    taskTemplate: {
+      titleTemplate: staff ? '每 10 分钟检查并优化任务流程' : '每 10 分钟巡检并派发任务',
+      goalTemplate: staff ? AUTOMATION_STAFF_INSTRUCTION : AUTOMATION_COMMANDER_INSTRUCTION,
+      acceptanceTemplate: staff ? '由参谋给出可执行的流程优化建议' : '由总指挥按当前授权推进',
+    },
+    modelTier: '',
+    skills: [],
+    mcp: [],
+    cooldownMs: 0,
+    intervalMs: 600_000,
+    dedupeKey: '',
+    requiresApproval: false,
+    maxAutomationDepth: 0,
+    riskLevel: 0,
+  }
+}
+
+const TABS: SettingsTab[] = ['operator', 'custom', 'models', 'roles', 'prompts', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'security', 'secrets', 'exploration', 'environment', 'memory', 'report', 'automation', 'board', 'appearance']
 const TAB_GROUPS: Array<{ id: string; label: string; icon: string; tabs: SettingsTab[] }> = [
-  { id: 'identity', label: '身份与授权', icon: '◇', tabs: ['operator', 'security'] },
+  { id: 'identity', label: '身份与授权', icon: '◇', tabs: ['operator', 'security', 'secrets'] },
   { id: 'models', label: '模型与 Agent', icon: '⬡', tabs: ['custom', 'models', 'roles', 'agents', 'capability', 'skills', 'mcp', 'wechat', 'prompts'] },
   { id: 'runtime', label: '运行与自动化', icon: '☰', tabs: ['exploration', 'environment', 'automation'] },
   { id: 'content', label: '内容与报告', icon: '▤', tabs: ['memory', 'board', 'report'] },
@@ -21,6 +69,7 @@ const TAB_GROUPS: Array<{ id: string; label: string; icon: string; tabs: Setting
 const TAB_DESC: Record<SettingsTab, string> = {
   operator: '操作者身份、授权范围与确认策略',
   security: '命令授权模式、超时与 Docker/sudo 边界',
+  secrets: '本地工具令牌与 API Key（明文写入本机，不进入模型上下文）',
   custom: '自定义模型、Base URL、API Key 与协议',
   models: '档位绑定、路由预览与完整替换保存',
   roles: '角色档位、直接覆盖与解析结果',
@@ -34,7 +83,7 @@ const TAB_DESC: Record<SettingsTab, string> = {
   environment: '执行后端、Docker 沙箱、工具安装与能力缺口',
   memory: '注入上限与项目记忆',
   report: '报告标题、语言、页脚与证据附录',
-  automation: '自动创建任务的事件规则',
+  automation: '自动创建专员任务，或定时唤醒总指挥/参谋处理',
   board: '看板上限与压缩说明',
   appearance: '主题、画布、轨迹与系统诊断',
 }
@@ -48,7 +97,7 @@ function confidenceLabel(value: number): string {
   return `${pct}%（${tier}）`
 }
 const TAB_LABEL: Record<SettingsTab, string> = {
-  operator: '操作者身份', security: '命令与安全', custom: '模型注册表', models: '模型档位', roles: '角色路由', prompts: '提示词中心',
+  operator: '操作者身份', security: '命令与安全', secrets: '密钥与令牌', custom: '模型注册表', models: '模型档位', roles: '角色路由', prompts: '提示词中心',
   agents: 'Agent 默认配置', capability: '技能与 MCP', wechat: '微信 ClawBot', skills: '技能', mcp: 'MCP', exploration: '探索策略', environment: '环境与能力', memory: '记忆', report: '报告输出',
   automation: '自动化规则', board: '看板与会议', appearance: '外观与主题',
 }
@@ -226,6 +275,7 @@ function SettingsPageContent({ tab, config, state, store, t }: SettingsProps & {
     case 'capability': return h(CapabilityPanel, { config, store, t })
     case 'wechat': return h(WechatPanel, { config, store, t })
     case 'security': return h(SecurityTab, { config, store, t })
+    case 'secrets': return h(SecretsTab, { store })
     case 'exploration': return h(ExplorationTab, { config, store, t })
     case 'environment': return h(EnvironmentTab, { config, state, store, t })
     case 'report': return h(ReportTab, { config, store, t })
@@ -568,7 +618,9 @@ function AppearanceTab({ config, store, t }: { config: ConfigView; store: UiStor
       h(Field, { label: '主色' }, h('input', { type: 'color', value: form.accent, onChange: (event: { target: { value: string } }) => setForm({ ...form, accent: event.target.value }) })),
       h(Field, { label: '辅色' }, h('input', { type: 'color', value: form.accent2, onChange: (event: { target: { value: string } }) => setForm({ ...form, accent2: event.target.value }) }))),
     h('div', { className: 'v-inline' },
-      h(Check, { label: '扫描线', checked: form.scanlines, onChange: (value) => setForm({ ...form, scanlines: value }) }),
+      h(Check, { label: '雷达扫描线', checked: form.radarScanline, onChange: (value) => setForm({ ...form, radarScanline: value }) }),
+      h(Check, { label: '从上至下扫描线', checked: form.verticalScanline, onChange: (value) => setForm({ ...form, verticalScanline: value }) }),
+      h(Check, { label: '连接线移动点', checked: form.edgeFlowDots, onChange: (value) => setForm({ ...form, edgeFlowDots: value }) }),
       h(Check, { label: '网格背景', checked: form.grid, onChange: (value) => setForm({ ...form, grid: value }) }),
       h(Check, { label: '导航小地图', checked: form.minimap, onChange: (value) => setForm({ ...form, minimap: value }) }),
       h(Check, { label: '节点标签', checked: form.labels, onChange: (value) => setForm({ ...form, labels: value }) }),
@@ -580,10 +632,97 @@ function AppearanceTab({ config, store, t }: { config: ConfigView; store: UiStor
     h(SaveButton, { store, t, patch: { appearance: form } }))
 }
 
+const SECRET_PRESETS: Array<{ name: string; description: string }> = [
+  { name: 'FOFA_KEY', description: 'FOFA API Key（fofa-recon 资产测绘）' },
+  { name: 'GITHUB_TOKEN', description: 'GitHub Token（GitHub API / 脚本）' },
+  { name: 'GH_TOKEN', description: 'GitHub CLI token（gh 命令）' },
+  { name: 'REDTEAM_VPS_HOST', description: 'VPS 登录地址 user@host（redteam 技能）' },
+  { name: 'REDTEAM_VPS_KEY', description: 'VPS 私钥文件路径（redteam 技能）' },
+]
+type SecretRow = { name: string; description: string; masked: string; updatedAt: number }
+
+function SecretsTab({ store }: { store: UiStore }): ReactNode {
+  const [items, setItems] = useState<SecretRow[]>([])
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [value, setValue] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const refresh = async (): Promise<void> => {
+    setLoading(true)
+    const result = await store.listSecrets()
+    if (result !== null) setItems(result.secrets)
+    setLoading(false)
+  }
+  useEffect(() => { void refresh() }, [])
+  const reset = (): void => { setEditing(null); setName(''); setDescription(''); setValue('') }
+  const choosePreset = (preset: { name: string; description: string }): void => { setEditing(null); setName(preset.name); setDescription(preset.description); setValue('') }
+  const edit = (row: SecretRow): void => { setEditing(row.name); setName(row.name); setDescription(row.description); setValue('') }
+  const save = async (): Promise<void> => {
+    const trimmedName = name.trim().toUpperCase()
+    if (trimmedName.length === 0) { store.notify('error', '请先填写密钥名，例如 FOFA_KEY'); return }
+    if (editing === null && value.trim().length === 0) { store.notify('error', '新密钥必须填写值'); return }
+    const ok = await store.saveSecret({
+      name: trimmedName,
+      description,
+      ...(value.length === 0 ? {} : { value }),
+    })
+    if (ok) { reset(); await refresh() }
+  }
+  const remove = async (row: SecretRow): Promise<void> => {
+    if (!window.confirm(`删除密钥 ${row.name}？`)) return
+    if (await store.removeSecret(row.name)) {
+      if (editing === row.name) reset()
+      await refresh()
+    }
+  }
+  return h('div', null,
+    h('p', { className: 'v-muted' }, '在这里保存 FOFA_KEY、GitHub Token、VPS 登录信息等工具密钥。保存后明文写入本机 secrets.json（权限 600），并在专员执行命令时作为同名环境变量注入；密钥值不会进入模型上下文，只向 Agent 暴露变量名。'),
+    h('div', { className: 'v-warning-box' }, '注意：这是本机明文密钥。能读取本机文件的人可以读取这些值；不要把这里用于共享账户或生产主密钥。模型 API Key 仍在“模型注册表”中由 DSH credentials 管理。'),
+    h('div', { className: 'v-inline', style: { alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' } },
+      h('span', { className: 'v-muted' }, '快捷添加：'),
+      ...SECRET_PRESETS.map((preset) => h(Button, { key: preset.name, label: preset.name, size: 'sm', variant: 'ghost', onClick: () => choosePreset(preset) }))),
+    h('div', { className: 'v-card', style: { marginBottom: '12px' } },
+      h('div', { className: 'v-card-head' }, h('strong', { className: 'v-card-title', style: { flex: 1 } }, editing === null ? '添加密钥' : `修改密钥：${editing}`)),
+      h('div', { className: 'v-inline' },
+        h(Field, { label: '密钥名（写入命令环境变量，匹配时可用 $FOFA_KEY 等引用）' }, h(TextInput, { value: name, onChange: (next) => setName(next.toUpperCase()), placeholder: 'FOFA_KEY', ariaLabel: '密钥名', disabled: editing !== null })),
+        h(Field, { label: '说明（可选）' }, h(TextInput, { value: description, onChange: setDescription, placeholder: '这个密钥用于什么', ariaLabel: '密钥说明' }))),
+      h(Field, { label: editing === null ? '密钥值（明文保存）' : '新密钥值（留空表示保持原值；不会回显旧值）' },
+        h(TextArea, { value, onChange: setValue, rows: 3, placeholder: '粘贴 token / API key / 私钥内容；保存后只在命令环境变量中出现', ariaLabel: '密钥值' })),
+      h('div', { className: 'v-model-actions' },
+        h(Button, { label: editing === null ? '保存新密钥' : '保存修改', variant: 'primary', onClick: () => { void save() }, loading: loading, disabled: name.trim().length === 0, disabledReason: name.trim().length === 0 ? '先填写密钥名' : null }),
+        editing === null ? null : h(Button, { label: '取消修改', variant: 'ghost', onClick: reset }))),
+    h('div', { className: 'v-card-sub', style: { marginBottom: '6px' } }, `已保存密钥（${items.length}）`),
+    items.length === 0
+      ? h('p', { className: 'v-muted' }, '还没有保存任何工具密钥。')
+      : h('div', { style: { display: 'grid', gap: '6px' } }, ...items.map((row) => h('div', { key: row.name, className: 'v-card', style: { marginBottom: 0 } },
+        h('div', { className: 'v-card-head' },
+          h('strong', { className: 'v-card-title', style: { flex: 1 } }, row.name),
+          h('span', { className: 'v-chip' }, row.masked),
+          h(Button, { label: '修改', size: 'sm', variant: 'ghost', onClick: () => edit(row) }),
+          h(Button, { label: '删除', size: 'sm', variant: 'danger', onClick: () => { void remove(row) } })),
+        row.description.length === 0 ? null : h('div', { className: 'v-card-sub' }, row.description)))))
+}
+
 function CustomModelsTab({ config, store, t }: { config: ConfigView; store: UiStore; t: Translator }): ReactNode {
   const [rows, setRows] = useState(() => config.customModels.map((row) => ({ ...row, apiKey: '' })))
+  const [modelLists, setModelLists] = useState<Record<string, { status: 'idle' | 'loading' | 'ok' | 'error'; models: string[]; message: string }>>({})
+  const [modelTests, setModelTests] = useState<Record<string, { status: 'idle' | 'loading' | 'ok' | 'error'; message: string }>>({})
   const update = (index: number, patch: Record<string, unknown>): void => {
-    setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
+    const row = rows[index]
+    setRows(rows.map((candidate, i) => i === index ? { ...candidate, ...patch } : candidate))
+    if (row === undefined) return
+    if ('baseURL' in patch || 'protocol' in patch || 'apiKey' in patch) {
+      setModelLists((current) => {
+        if (!(row.id in current)) return current
+        const next = { ...current }
+        delete next[row.id]
+        return next
+      })
+      setModelTests((current) => ({ ...current, [row.id]: { status: 'idle', message: '' } }))
+    } else if ('model' in patch) {
+      setModelTests((current) => ({ ...current, [row.id]: { status: 'idle', message: '' } }))
+    }
   }
   const save = (): void => {
     void store.saveConfig({
@@ -594,24 +733,94 @@ function CustomModelsTab({ config, store, t }: { config: ConfigView; store: UiSt
       })),
     })
   }
+  const discover = async (row: typeof rows[number]): Promise<void> => {
+    setModelLists((current) => ({ ...current, [row.id]: { status: 'loading', models: current[row.id]?.models ?? [], message: '正在获取模型列表…' } }))
+    const result = await store.discoverModels({
+      baseURL: row.baseURL, protocol: row.protocol, apiKey: row.apiKey.trim(), keyRef: row.keyRef,
+    })
+    if (result === null) {
+      const message = store.getSnapshot().lastError?.message ?? '获取模型列表失败'
+      setModelLists((current) => ({ ...current, [row.id]: { status: 'error', models: [], message } }))
+      return
+    }
+    if (result.error !== null) {
+      setModelLists((current) => ({ ...current, [row.id]: { status: 'error', models: [], message: result.error ?? '获取模型列表失败' } }))
+      store.notify('error', result.error)
+      return
+    }
+    setModelLists((current) => ({ ...current, [row.id]: { status: 'ok', models: result.models, message: `获取到 ${result.models.length} 个模型` } }))
+    store.notify('success', `获取到 ${result.models.length} 个模型`)
+  }
+  const test = async (row: typeof rows[number]): Promise<void> => {
+    setModelTests((current) => ({ ...current, [row.id]: { status: 'loading', message: '正在让模型回复“测试成功”…' } }))
+    const result = await store.testModel({
+      baseURL: row.baseURL, protocol: row.protocol, apiKey: row.apiKey.trim(), keyRef: row.keyRef, model: row.model,
+    })
+    if (result === null) {
+      const message = store.getSnapshot().lastError?.message ?? '模型测试失败'
+      setModelTests((current) => ({ ...current, [row.id]: { status: 'error', message } }))
+      return
+    }
+    if (!result.ok) {
+      const message = result.error ?? '模型没有回复“测试成功”'
+      setModelTests((current) => ({ ...current, [row.id]: { status: 'error', message } }))
+      store.notify('error', message)
+      return
+    }
+    setModelTests((current) => ({ ...current, [row.id]: { status: 'ok', message: `模型回复「${result.reply}」，用时 ${result.elapsedMs}ms` } }))
+    store.notify('success', '模型测试通过：模型已回复“测试成功”')
+  }
   return h('div', null,
     h('p', { className: 'v-muted' }, '添加模型：名称 → Base URL → API Key → 协议 → 模型 id → 思考深度。保存后会注册到 DSH 的 llm-pi-ai provider；档位再按名称绑定。API Key 只写入 DSH 凭据库，不写进插件设置。'),
-    ...rows.map((row, index) => h('div', { key: row.id, className: 'v-card', style: { marginBottom: '8px' } },
-      h('div', { className: 'v-card-head' },
-        h('strong', { className: 'v-card-title', style: { flex: 1 } }, row.name || '未命名模型'),
-        h('span', { className: 'v-chip' }, row.hasKey ? 'Key 已保存' : 'Key 未保存'),
-        h(Button, { label: '删除', variant: 'ghost', onClick: () => setRows(rows.filter((_, i) => i !== index)) })),
-      h(Field, { label: '名称（档位下拉显示，必须唯一）' }, h(TextInput, { value: row.name, onChange: (value) => update(index, { name: value }), ariaLabel: '模型名称' })),
-      h('div', { className: 'v-inline' },
-        h(Field, { label: 'Base URL' }, h(TextInput, { value: row.baseURL, onChange: (value) => update(index, { baseURL: value }), placeholder: 'https://api.example.com/v1', ariaLabel: 'Base URL' })),
-        h(Field, { label: '模型 id' }, h(TextInput, { value: row.model, onChange: (value) => update(index, { model: value }), placeholder: 'gpt-4o-mini', ariaLabel: '模型 id' }))),
-      h('div', { className: 'v-inline' },
-        h(Field, { label: '协议' }, h('select', { className: 'v-select', value: row.protocol, onChange: (event: { target: { value: string } }) => update(index, { protocol: event.target.value }) },
-          h('option', { value: 'openai-completions' }, 'OpenAI Completions'), h('option', { value: 'openai-responses' }, 'OpenAI Responses'), h('option', { value: 'anthropic-messages' }, 'Anthropic Messages'))),
-        h(Field, { label: '思考深度' }, h('select', { className: 'v-select', value: row.reasoning, onChange: (event: { target: { value: string } }) => update(index, { reasoning: event.target.value }) },
-          h('option', { value: 'off' }, 'off'), h('option', { value: 'low' }, 'low'), h('option', { value: 'medium' }, 'medium'), h('option', { value: 'high' }, 'high'), h('option', { value: 'max' }, 'max')))),
-      h(Field, { label: 'API Key' }, h(TextInput, { value: row.apiKey, onChange: (value) => update(index, { apiKey: value }), placeholder: row.hasKey ? '已保存，留空不修改' : '必填', ariaLabel: 'API Key', type: 'password' })),
-      h('div', { className: 'v-card-sub' }, `provider 路由：${row.provider || '保存后生成'}`))),
+    h('p', { className: 'v-muted' }, '“获取模型”会请求当前 Base URL 的模型列表；“测试模型”会发送测试请求，只有模型回复“测试成功”才算配置成功。测试使用的是当前表单值，不会自动保存。'),
+    ...rows.map((row, index) => {
+      const keyReady = row.apiKey.trim().length > 0 || row.hasKey
+      const baseReady = row.baseURL.trim().length > 0
+      const listState = modelLists[row.id]
+      const testState = modelTests[row.id]
+      const testTone = testState?.status === 'ok' ? 'success' : testState?.status === 'error' ? 'danger' : testState?.status === 'loading' ? 'info' : 'neutral'
+      const testLabel = testState?.status === 'ok' ? '配置成功' : testState?.status === 'error' ? '配置失败' : testState?.status === 'loading' ? '测试中' : '未测试'
+      return h('div', { key: row.id, className: 'v-card', style: { marginBottom: '8px' } },
+        h('div', { className: 'v-card-head' },
+          h('strong', { className: 'v-card-title', style: { flex: 1 } }, row.name || '未命名模型'),
+          h('span', { className: 'v-chip' }, row.hasKey ? 'Key 已保存' : 'Key 未保存'),
+          h('span', { className: 'v-badge', 'data-tone': testTone }, testLabel),
+          h(Button, { label: '删除', variant: 'ghost', onClick: () => setRows(rows.filter((_, i) => i !== index)) })),
+        h(Field, { label: '名称（档位下拉显示，必须唯一）' }, h(TextInput, { value: row.name, onChange: (value) => update(index, { name: value }), ariaLabel: '模型名称' })),
+        h('div', { className: 'v-inline' },
+          h(Field, { label: 'Base URL' }, h(TextInput, { value: row.baseURL, onChange: (value) => update(index, { baseURL: value }), placeholder: 'https://api.example.com/v1', ariaLabel: 'Base URL' })),
+          h(Field, { label: '模型 id' }, h(TextInput, { value: row.model, onChange: (value) => update(index, { model: value }), placeholder: 'gpt-4o-mini', ariaLabel: '模型 id' }))),
+        h('div', { className: 'v-inline' },
+          h(Field, { label: '协议' }, h('select', { className: 'v-select', value: row.protocol, onChange: (event: { target: { value: string } }) => update(index, { protocol: event.target.value }) },
+            h('option', { value: 'openai-completions' }, 'OpenAI Completions'), h('option', { value: 'openai-responses' }, 'OpenAI Responses'), h('option', { value: 'anthropic-messages' }, 'Anthropic Messages'))),
+          h(Field, { label: '思考深度' }, h('select', { className: 'v-select', value: row.reasoning, onChange: (event: { target: { value: string } }) => update(index, { reasoning: event.target.value }) },
+            h('option', { value: 'off' }, 'off'), h('option', { value: 'low' }, 'low'), h('option', { value: 'medium' }, 'medium'), h('option', { value: 'high' }, 'high'), h('option', { value: 'max' }, 'max')))),
+        h(Field, { label: 'API Key' }, h(TextInput, { value: row.apiKey, onChange: (value) => update(index, { apiKey: value }), placeholder: row.hasKey ? '已保存，留空不修改' : '必填', ariaLabel: 'API Key', type: 'password' })),
+        h('div', { className: 'v-inline', style: { alignItems: 'center', flexWrap: 'wrap' } },
+          h(Button, {
+            label: '获取模型', onClick: () => { void discover(row) }, loading: listState?.status === 'loading',
+            disabled: !baseReady || !keyReady,
+            disabledReason: !baseReady ? '先填写 Base URL' : (!keyReady ? '先填写或保存 API Key' : null),
+          }),
+          h(Button, {
+            label: '测试模型', onClick: () => { void test(row) }, loading: testState?.status === 'loading',
+            disabled: !baseReady || !keyReady || row.model.trim().length === 0,
+            disabledReason: !baseReady ? '先填写 Base URL' : (!keyReady ? '先填写或保存 API Key' : (row.model.trim().length === 0 ? '先填写模型 id' : null)),
+          }),
+          listState !== undefined ? h('span', { className: 'v-card-sub', style: { margin: 0 } }, listState.message) : null),
+        listState !== undefined && listState.models.length > 0
+          ? h(Field, { label: '可用模型（从当前 Base URL 获取，选择后填入模型 id）' },
+            h('select', {
+              className: 'v-select',
+              value: listState.models.includes(row.model) ? row.model : '',
+              onChange: (event: { target: { value: string } }) => update(index, { model: event.target.value }),
+            }, h('option', { value: '' }, '选择模型'), ...listState.models.map((model) => h('option', { key: model, value: model }, model))))
+          : null,
+        testState !== undefined && testState.message.length > 0
+          ? h('div', { className: 'v-card-sub', 'data-tone': testTone }, testState.message)
+          : null,
+        h('div', { className: 'v-card-sub' }, `provider 路由：${row.provider || '保存后生成'}`))
+    }),
     h('div', { className: 'v-model-actions' },
       h(Button, {
         label: '添加模型', onClick: () => {
@@ -1000,14 +1209,15 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
   const [skills, setSkills] = useState('')
   const [mcp, setMcp] = useState('')
   const [requiresApproval, setRequiresApproval] = useState(true)
-  const valid = title.trim().length > 0 && goal.trim().length > 0 && acceptance.trim().length > 0
+  const isCore = coreAutomationRole(role)
+  const valid = title.trim().length > 0 && goal.trim().length > 0 && (isCore || acceptance.trim().length > 0)
   const canWrite = state.capabilities.includes('automation.write')
   return h('div', null,
     rules.length === 0
       ? h(Empty, { text: t('settings.automation.empty') })
       : rules.map((rule) => h('div', { key: rule.id, className: 'v-card', style: { marginBottom: '6px' } },
         h('div', { className: 'v-card-head' },
-          h('span', { className: 'v-card-title', style: { flex: 1 } }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}时 · 创建${roleLabel(rule.role)}任务`),
+          h('span', { className: 'v-card-title', style: { flex: 1 } }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}时 · ${automationTargetLabel(rule.role)}`),
           h('button', {
             type: 'button',
             className: 'v-btn',
@@ -1016,16 +1226,31 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
             title: canWrite ? t('settings.automation.enabled') : t('reason.permission'),
             onClick: () => { void store.toggleRule(rule.id, !rule.enabled) },
           }, rule.enabled ? '已启用' : '已停用')),
-        h('div', { className: 'v-card-sub' }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType} → ${roleLabel(rule.role)} · 风险 ${rule.riskLevel} · 冷却 ${Math.round(rule.cooldownMs / 1000)} 秒`),
+        h('div', { className: 'v-card-sub' }, `${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType} → ${automationTargetLabel(rule.role)} · 冷却 ${Math.round(rule.cooldownMs / 1000)} 秒${coreAutomationRole(rule.role) ? ` · 间隔 ${Math.round((rule.intervalMs ?? 60_000) / 1000)} 秒` : ` · 风险 ${rule.riskLevel}`}`),
         h('div', { className: 'v-muted' }, rule.taskTemplate.titleTemplate),
         h(Button, {
           label: t('settings.automation.remove'),
           variant: 'danger',
           onClick: () => {
-            if (store.getSnapshot().settings?.operator.confirmDestructive === false || window.confirm(`确认删除自动化规则「${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}时 · 创建${roleLabel(rule.role)}任务」？此操作不可撤销。`)) void store.removeRule(rule.id)
+            if (store.getSnapshot().settings?.operator.confirmDestructive === false || window.confirm(`确认删除自动化规则「${AUTOMATION_EVENT_LABEL[rule.eventType] ?? rule.eventType}时 · ${automationTargetLabel(rule.role)}」？此操作不可撤销。`)) void store.removeRule(rule.id)
           },
           state: { visible: true, enabled: canWrite, loading: false, disabledReason: canWrite ? null : t('reason.permission') },
         }))),
+    h(SectionTitle, { text: '快捷模板' }),
+    h('div', { className: 'v-inline', style: { marginBottom: '8px' } },
+      h(Button, {
+        label: '每 10 分钟 · 总指挥巡检并派发',
+        variant: 'ghost',
+        onClick: () => { void store.upsertRule(coreAutomationPreset('commander')) },
+        state: { visible: true, enabled: canWrite, loading: state.pending.has('automation.upsert'), disabledReason: canWrite ? null : t('reason.permission') },
+      }),
+      h(Button, {
+        label: '每 10 分钟 · 参谋优化任务流程',
+        variant: 'ghost',
+        onClick: () => { void store.upsertRule(coreAutomationPreset('staff')) },
+        state: { visible: true, enabled: canWrite, loading: state.pending.has('automation.upsert'), disabledReason: canWrite ? null : t('reason.permission') },
+      })),
+    h('p', { className: 'v-muted' }, '核心席位规则不会创建专员 Task，而是唤醒总指挥/参谋处理；总指挥是否直接批准派发取决于当前“授权全部”设置。'),
     h(SectionTitle, { text: t('settings.automation.add') }),
     h('div', { className: 'v-inline' },
       h('select', {
@@ -1039,11 +1264,12 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
         value: canonicalSpecialistRole(role) ?? role,
         'aria-label': t('settings.automation.role'),
         onChange: (event: { target: { value: string } }) => setRole(event.target.value),
-      }, SPECIALIST_ROLE_KEYS.map((value) => h('option', { key: value, value }, roleLabel(value)))),
-      h(TextInput, { value: risk, onChange: setRisk, ariaLabel: t('settings.automation.risk') })),
-    h(Field, { label: t('settings.automation.titleTemplate') }, h(TextInput, { value: title, onChange: setTitle, ariaLabel: t('settings.automation.titleTemplate') })),
-    h(Field, { label: t('settings.automation.goalTemplate') }, h(TextArea, { value: goal, onChange: setGoal, ariaLabel: t('settings.automation.goalTemplate'), rows: 2 })),
-    h(Field, { label: t('settings.automation.acceptanceTemplate') }, h(TextInput, { value: acceptance, onChange: setAcceptance, ariaLabel: t('settings.automation.acceptanceTemplate') })),
+      }, [...CORE_AUTOMATION_ROLE_KEYS, ...SPECIALIST_ROLE_KEYS].map((value) => h('option', { key: value, value },
+        coreAutomationRole(value) ? `${roleLabel(value)}（唤醒）` : `${roleLabel(value)}（任务）`))),
+      isCore ? null : h(TextInput, { value: risk, onChange: setRisk, ariaLabel: t('settings.automation.risk') })),
+    h(Field, { label: isCore ? '规则名称 / 指令标题' : t('settings.automation.titleTemplate') }, h(TextInput, { value: title, onChange: setTitle, ariaLabel: isCore ? '规则名称 / 指令标题' : t('settings.automation.titleTemplate') })),
+    h(Field, { label: isCore ? '唤醒指令（支持 {{value}} 等事件占位）' : t('settings.automation.goalTemplate') }, h(TextArea, { value: goal, onChange: setGoal, ariaLabel: isCore ? '唤醒指令' : t('settings.automation.goalTemplate'), rows: 4 })),
+    isCore ? null : h(Field, { label: t('settings.automation.acceptanceTemplate') }, h(TextInput, { value: acceptance, onChange: setAcceptance, ariaLabel: t('settings.automation.acceptanceTemplate') })),
     h('div', { className: 'v-inline' },
       h(Field, { label: '冷却（秒）' }, h(TextInput, { value: cooldown, onChange: setCooldown, ariaLabel: '冷却秒' })),
       h(Field, { label: '间隔（秒，interval.tick 用）' }, h(TextInput, { value: interval, onChange: setInterval, ariaLabel: '间隔秒' })),
@@ -1056,12 +1282,12 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
         className: 'v-select', value: filterSeverity, ariaLabel: '最低严重度',
         onChange: (event: { target: { value: string } }) => setFilterSeverity(event.target.value),
       }, h('option', { value: '' }, '不限制'), ...Object.entries(SEVERITY_LABEL).map(([value, label]) => h('option', { key: value, value }, label))))),
-    h('div', { className: 'v-inline' },
+    isCore ? null : h('div', { className: 'v-inline' },
       h(Field, { label: '模型档位' }, h('select', { className: 'v-select', value: modelTier, onChange: (event: { target: { value: string } }) => setModelTier(event.target.value) },
         h('option', { value: '' }, '跟随角色档位'), ...Object.entries(config.modelTiers).map(([key, tier]) => h('option', { key, value: key }, `${key} · ${tier.label}`)))),
       h(Field, { label: '技能（逗号）' }, h(TextInput, { value: skills, onChange: setSkills, ariaLabel: '自动化技能' })),
       h(Field, { label: 'MCP（逗号）' }, h(TextInput, { value: mcp, onChange: setMcp, ariaLabel: '自动化 MCP' }))),
-    h(Check, { label: '需要人类/总指挥批准后才派发', checked: requiresApproval, onChange: setRequiresApproval }),
+    isCore ? null : h(Check, { label: '需要人类/总指挥批准后才派发', checked: requiresApproval, onChange: setRequiresApproval }),
     h(Button, {
       label: t('settings.automation.add'),
       variant: 'primary',
@@ -1073,7 +1299,7 @@ function AutomationTab({ config, store, state, t }: { config: ConfigView; store:
           eventType,
           filters: { kind: filterKind, valuePattern: '', tag: '', status: '', minSeverity: filterSeverity },
           role,
-          taskTemplate: { titleTemplate: title, goalTemplate: goal, acceptanceTemplate: acceptance },
+          taskTemplate: { titleTemplate: title, goalTemplate: goal, acceptanceTemplate: isCore ? `由${roleLabel(role)}按指令自行处理` : acceptance },
           modelTier,
           skills: skills.split(',').map((item) => item.trim()).filter(Boolean),
           mcp: mcp.split(',').map((item) => item.trim()).filter(Boolean),

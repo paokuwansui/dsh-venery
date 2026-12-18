@@ -57,7 +57,7 @@ export function createVeneryPlugin(ctx: DshContext, config: PluginConfig): Vener
         }
       }
     }
-    const result = applyMcpRegistry(ctx, settings)
+    const result = await applyMcpRegistry(ctx, settings, manager.secrets)
     if (!result.ok) log('warn', 'MCP startup registration incomplete', { errors: result.errors })
   })
   const gateway = new HttpGateway({

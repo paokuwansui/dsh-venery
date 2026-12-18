@@ -73,6 +73,48 @@ export function specialistRoleOfAgent(state: SpecialistDisplayState, agent: Agen
   return roleFromFreeText(agent.name)
 }
 
+function genericAgentName(agent: AgentSpecView, role: SpecialistRoleKey | null): boolean {
+  const raw = agent.name.trim()
+  if (raw.length === 0) return true
+  const clean = raw.replace(/^(?:专员|specialist)[·\s_-]*/i, '').trim()
+  if (clean.length === 0) return true
+  if (role === null) return clean === agent.name && /^(?:专员|specialist)/i.test(raw)
+  const roleTitle = specialistHandLabel(role)
+  const roleLabelText = roleLabel(role)
+  const generic = new Set([role, roleTitle, roleLabelText, `${roleLabelText}专员`])
+  return generic.has(clean)
+}
+
+function agentTaskLabel(state: SpecialistDisplayState, agent: AgentSpecView): string {
+  const task = latestOwnedTask(state, agent.id)
+  return task?.title.trim() ?? ''
+}
+
+function compactActionLabel(title: string): string {
+  const normalized = title.replace(/\s+/g, ' ').trim()
+  if (normalized.length === 0) return ''
+  const colon = normalized.search(/[：:]/)
+  if (colon > 0 && colon <= 24) return normalized.slice(0, colon).trim()
+  return normalized
+}
+
+/** Human-facing action label for an individual agent's lane. */
+export function specialistActionLabel(state: SpecialistDisplayState, agent: AgentSpecView): string {
+  const taskTitle = agentTaskLabel(state, agent)
+  if (taskTitle.length > 0) return compactActionLabel(taskTitle)
+  const role = specialistRoleOfAgent(state, agent)
+  if (!genericAgentName(agent, role)) return agent.name.replace(/^(?:专员|specialist)[·\s_-]*/i, '').trim()
+  if (role !== null) return specialistHandLabel(role)
+  return agent.name.trim() || '专员'
+}
+
+/** Full task/codename label for the lane chip tooltip. */
+export function specialistActionDetail(state: SpecialistDisplayState, agent: AgentSpecView): string {
+  const taskTitle = agentTaskLabel(state, agent)
+  if (taskTitle.length > 0) return taskTitle
+  return specialistActionLabel(state, agent)
+}
+
 function findAgentForTrace(state: SpecialistDisplayState, trace: TraceView): AgentSpecView | undefined {
   if (trace.actor.agentId !== undefined) {
     const byId = state.agents.get(trace.actor.agentId)
@@ -103,24 +145,31 @@ export function specialistRoleOfTrace(state: SpecialistDisplayState, trace: Trac
 }
 
 /**
- * Stable trace lane key. Non-specialist lanes keep actor-kind + actor-name.
- * Specialist lanes are grouped by concrete business role so the legend can
- * show 信息收集手 / 漏洞探测手 / 逆向审计手 instead of generic 专员 1..N.
+ * Stable trace lane key. Every specialist agent gets its own lane, even when
+ * two agents share the same business role; the lane label comes from the
+ * agent's current task/action instead of the role name.
  */
 export function traceLaneKey(state: SpecialistDisplayState, trace: TraceView): string {
   if (trace.actor.kind !== 'specialist') {
     return `${trace.actor.kind}:${trace.actor.name || trace.actor.kind}`
   }
-  const role = specialistRoleOfTrace(state, trace)
-  if (role !== null) return `specialist:role:${role}`
+  const agent = findAgentForTrace(state, trace)
+  if (agent !== undefined) return agentLaneKey(agent)
   return `specialist:name:${trace.actor.name || 'unknown'}`
 }
 
-function agentLaneKey(state: SpecialistDisplayState, agent: AgentSpecView): string {
+export function agentLaneKey(agent: AgentSpecView): string {
   if (agent.role !== 'specialist') return `${agent.role}:${agent.name}`
-  const role = specialistRoleOfAgent(state, agent)
-  if (role !== null) return `specialist:role:${role}`
-  return `specialist:name:${agent.name || 'unknown'}`
+  return `specialist:agent:${agent.id}`
+}
+
+/** Lane keys belonging to agents that have already left the roster. */
+export function offboardedLaneKeys(state: SpecialistDisplayState): ReadonlySet<string> {
+  const keys = new Set<string>()
+  for (const agent of state.agents.values()) {
+    if (agent.status === 'offboarded') keys.add(agentLaneKey(agent))
+  }
+  return keys
 }
 
 /**
@@ -134,7 +183,7 @@ export function activeTraceLanes(state: SpecialistDisplayState): ReadonlySet<str
   const active = new Set<string>()
   for (const agent of state.agents.values()) {
     if (agent.status === 'running' || agent.currentTaskId !== null) {
-      active.add(agentLaneKey(state, agent))
+      active.add(agentLaneKey(agent))
     }
   }
   // Defensive: a running task must always light its owner lane even if the
@@ -142,13 +191,18 @@ export function activeTraceLanes(state: SpecialistDisplayState): ReadonlySet<str
   for (const task of state.tasks.values()) {
     if (task.status !== 'running' || task.owner === null) continue
     const agent = state.agents.get(task.owner)
-    if (agent !== undefined) active.add(agentLaneKey(state, agent))
+    if (agent !== undefined) active.add(agentLaneKey(agent))
   }
   return active
 }
 
 /** Target/legend display name for a lane key. */
-export function laneDisplayName(key: string): string {
+export function laneDisplayName(key: string, state?: SpecialistDisplayState): string {
+  if (key.startsWith('specialist:agent:')) {
+    const agent = state?.agents.get(key.slice('specialist:agent:'.length))
+    if (agent !== undefined) return specialistActionLabel(state as SpecialistDisplayState, agent)
+    return '专员'
+  }
   if (key.startsWith('specialist:role:')) return specialistHandLabel(key.slice('specialist:role:'.length))
   if (key.startsWith('specialist:name:')) return key.slice('specialist:name:'.length) || '专员'
   const separator = key.indexOf(':')
@@ -163,7 +217,18 @@ export function laneDisplayName(key: string): string {
   return name || kind || '未知'
 }
 
-/** Trace-row actor label: concrete role first, optional custom codename second. */
+function traceTaskTitle(state: SpecialistDisplayState, trace: TraceView): string {
+  for (const taskId of [trace.taskId, ...(trace.refs.taskIds ?? [])]) {
+    if (typeof taskId !== 'string' || taskId.length === 0) continue
+    const task = state.tasks.get(taskId)
+    if (task !== undefined && task.title.trim().length > 0) return task.title.trim()
+  }
+  const agent = findAgentForTrace(state, trace)
+  if (agent !== undefined) return agentTaskLabel(state, agent)
+  return ''
+}
+
+/** Trace-row actor label: concrete role plus the trace task/action (or codename when no task exists). */
 export function traceActorLabel(state: SpecialistDisplayState, trace: TraceView): string {
   if (trace.actor.kind === 'system') return '系统'
   if (trace.actor.kind !== 'specialist') return trace.actor.name || roleLabel(trace.actor.kind)
@@ -172,6 +237,8 @@ export function traceActorLabel(state: SpecialistDisplayState, trace: TraceView)
   const rawName = (agent?.name ?? trace.actor.name).trim()
   if (role === null) return rawName || '专员'
   const title = specialistHandLabel(role)
+  const action = compactActionLabel(traceTaskTitle(state, trace))
+  if (action.length > 0 && action !== title) return `${title} · ${action}`
   const cleanName = rawName.replace(/^(?:专员|specialist)[·\s_-]*/i, '').trim()
   const genericNames = new Set([title, roleLabel(role), `${roleLabel(role)}专员`, role, ''])
   if (cleanName.length === 0 || genericNames.has(cleanName)) return title

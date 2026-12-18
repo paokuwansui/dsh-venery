@@ -212,9 +212,6 @@ export function Root({ store, t }: RootProps): ReactNode {
       ? t('connection.reconnecting')
       : null
   const recovery = state.runtime.recovery
-  const bootstrapBanner = state.mission?.status === 'bootstrapping'
-    ? '环境初始化：第一个任务正在探测本机、DSH、Docker 沙箱、技能和工具。完成后参谋才能制定计划。'
-    : null
   const recoveryBanner = recovery === undefined || recovery.marker !== 1
     ? null
     : recovery.phase === 'commander_check' || recovery.phase === 'commander_answered'
@@ -241,7 +238,8 @@ export function Root({ store, t }: RootProps): ReactNode {
     className: 'venery-root',
     lang: 'zh-CN',
     style: rootStyle,
-    'data-scanlines': appearance?.scanlines === false ? 'false' : 'true',
+    'data-radar-scanline': appearance?.radarScanline === false ? 'false' : 'true',
+    'data-vertical-scanline': appearance?.verticalScanline === false ? 'false' : 'true',
     'data-grid': appearance?.grid === false ? 'false' : 'true',
     'data-density': appearance?.density ?? 'normal',
     'data-follow-theme': appearance?.followTheme === true ? 'true' : 'false',
@@ -250,20 +248,26 @@ export function Root({ store, t }: RootProps): ReactNode {
       h('span', null, banner),
       h('span', { className: 'v-spacer' }),
       state.connection === 'offline' ? h(Button, { label: t('common.retry'), variant: 'ghost', onClick: () => { void store.reloadSnapshot() } }) : null),
-    recoveryBanner === null ? null : h('div', { className: 'v-banner', 'data-kind': 'info', role: 'status' },
-      h('span', null, recoveryBanner),
-      recovery !== undefined && recovery.meetingId !== null ? h('span', { className: 'v-muted' }, `会议 ${recovery.meetingId}`) : null),
-    bootstrapBanner === null ? null : h('div', { className: 'v-banner', 'data-kind': 'info', role: 'status' }, h('span', null, bootstrapBanner)),
-    h(TopBar, {
-      state,
-      store,
-      t,
-      onNewProject: () => setDialog('create'),
-      onEditScope: () => setDialog('scope'),
-      onDeleteProject: () => setDialog('delete'),
-      auditOpen,
-      onOpenAudit: () => setAuditOpen(true),
-    }),
+    h('div', { className: 'v-top-wrap' },
+      h(TopBar, {
+        state,
+        store,
+        t,
+        onNewProject: () => setDialog('create'),
+        onEditScope: () => setDialog('scope'),
+        onDeleteProject: () => setDialog('delete'),
+        auditOpen,
+        onOpenAudit: () => setAuditOpen(true),
+      }),
+      recoveryBanner === null ? null : h('div', {
+        key: recovery?.phase ?? '',
+        className: 'v-recovery-bubble',
+        'data-phase': recovery?.phase ?? '',
+        role: 'status',
+        'aria-live': 'polite',
+      },
+      h('span', { className: 'v-recovery-bubble-dot', 'aria-hidden': 'true' }),
+      h('span', { className: 'v-recovery-bubble-text' }, recoveryBanner))),
     state.lastError === null ? null : h('div', { className: 'v-error-box', role: 'alert' },
       `${state.lastError.code}: ${state.lastError.message}`,
       h('span', { className: 'v-spacer' }),

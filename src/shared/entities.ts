@@ -207,7 +207,9 @@ export interface Task {
   createdBy: string
   qaAttempts: number
   lastSubmissionSummary?: string
+  lastSubmissionOutcome?: 'completed' | 'unobtainable'
   /** QA acceptance note for the last accepted submission. */
+  lastAcceptanceOutcome?: 'completed' | 'unobtainable'
   lastAcceptanceNote?: string | null
   lastRejectionReason?: string | null
   lastRejectedAt?: EpochMs | null
@@ -417,6 +419,8 @@ export interface ChatMessage {
   missionId: MissionId
   role: 'human' | 'commander'
   content: string
+  /** DSH reasoning blocks for this commander reply; display-only. */
+  reasoning?: string
   createdAt: EpochMs
   runId?: RunId
   notice?: 'error' | 'stopped'

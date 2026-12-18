@@ -5,6 +5,7 @@ import type { Clock, IdGenerator } from '../contracts/ids.js'
 import type { MissionStore } from '../storage/mission-store.js'
 import type { ProjectRegistry } from '../storage/project-registry.js'
 import type { SettingsStore } from '../storage/settings-store.js'
+import type { SecretStore } from '../storage/secret-store.js'
 import type { BlobStore } from '../storage/blob-store.js'
 import type { CommandBus } from './command-bus.js'
 import type { Actor } from '../../shared/entities.js'
@@ -23,6 +24,10 @@ export interface RuntimeHooks {
   requestPlan(goalText: string): void
   /** Ask staff to review targets and optionally submit candidate actions. */
   requestCandidateReview?(nodeIds: string[]): boolean
+  /** Wake a core seat from a scheduled automation rule. */
+  requestCoreAutomation?(role: 'commander' | 'staff', instruction: string, meta: { ruleId: string; title: string; dedupeKey: string }): void
+  /** Ask staff to inspect and optimize the current task flow. */
+  requestStaffReview?(instruction: string): boolean
   /** Whether a staff candidate review is currently in flight. */
   candidateReviewPending?(): boolean
   /** Wake the runtime scheduler (never a polling loop). */
@@ -33,7 +38,7 @@ export interface RuntimeHooks {
   abortAllRuns(reason: string): void
   abortTask?(taskId: string, reason: string): void
   killAllCommands?(reason: string): void
-  notifyCommander?(text: string): void
+  notifyCommander?(text: string, dedupeKey?: string): void
   notifyWeChat?(text: string, targetUserId?: string): void
 }
 
@@ -44,6 +49,7 @@ export interface ServiceEnv {
   ids: IdGenerator
   config: PluginConfig
   settings: SettingsStore
+  secrets: SecretStore
   ctx?: DshContext
   registry: ProjectRegistry
   blobs: BlobStore

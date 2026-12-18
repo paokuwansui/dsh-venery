@@ -37,6 +37,13 @@ export class ProjectionHub {
     this.options = options
   }
 
+  /** Live-only frames (assistant stream). Never sequenced, never retained in backlog. */
+  publishTransient(event: string, data: unknown): void {
+    if (this.disposed) return
+    const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+    for (const client of this.clients) this.send(client, frame)
+  }
+
   publish(message: ProjectionMessage): void {
     if (this.disposed) return
     if (message.seq <= this.lastSeq) return
